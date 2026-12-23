@@ -511,6 +511,27 @@ interface TranslationStrings {
     val privacyExportError: String
     val releaseNotesV190: String
 
+    // V1.10.0 Crash Recovery, Map Clustering/Radius, Pro Weekly Schedule, Request Reminders, Review Photos, Invoice PDF & Push Scheduling
+    val crashRecoveredBanner: String
+    val mapRadiusAllLabel: String
+    val mapClusterGroupLabel: String
+    val proScheduleTitle: String
+    val proScheduleSubtitle: String
+    val slotMorningLabel: String
+    val slotAfternoonLabel: String
+    val slotEmergencyLabel: String
+    val sendReminderBtn: String
+    val reminderSentMsg: String
+    val reminderMessageTemplate: String
+    val attachReviewPhotoBtn: String
+    val invoiceNumberPrefix: String
+    val pushScheduleLabel: String
+    val pushScheduleNow: String
+    val pushSchedule1h: String
+    val pushScheduleTomorrow: String
+    val pushPreviewTitle: String
+    val releaseNotesV1100: String
+
     // Common
     val cancel: String
     val save: String

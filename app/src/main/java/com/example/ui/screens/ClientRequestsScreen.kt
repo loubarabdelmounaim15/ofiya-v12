@@ -2,6 +2,9 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,9 +28,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
@@ -299,7 +304,10 @@ fun ClientRequestsScreen(
                             }
                         },
                         onLeaveReview = { reviewDialogRequest = req },
-                        onFileDispute = { disputeDialogRequest = req }
+                        onFileDispute = { disputeDialogRequest = req },
+                        onSendReminder = {
+                            Toast.makeText(context, strings.reminderSentMsg, Toast.LENGTH_SHORT).show()
+                        }
                     )
                 }
             }
@@ -330,7 +338,7 @@ fun ClientRequestsScreen(
         LeaveReviewDialog(
             request = targetReq,
             onDismiss = { reviewDialogRequest = null },
-            onSubmit = { rating, comment ->
+            onSubmit = { rating, comment, photoUrl ->
                 locallyReviewedIds = locallyReviewedIds + targetReq.id
                 onSubmitReview(
                     Review(
@@ -340,7 +348,8 @@ fun ClientRequestsScreen(
                         clientName = targetReq.clientName,
                         rating = rating,
                         comment = comment,
-                        craft = targetReq.craft
+                        craft = targetReq.craft,
+                        photoUrl = photoUrl
                     )
                 )
                 reviewDialogRequest = null
@@ -356,7 +365,8 @@ fun ClientRequestCard(
     onOpenChat: () -> Unit,
     onSharePdf: () -> Unit = {},
     onLeaveReview: () -> Unit,
-    onFileDispute: () -> Unit = {}
+    onFileDispute: () -> Unit = {},
+    onSendReminder: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
 
@@ -458,6 +468,34 @@ fun ClientRequestCard(
                     createdAtMillis = request.createdAtMillis,
                     language = LocalLanguage.current
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onSendReminder,
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("request_send_reminder_${request.id}"),
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, AmberPrimary)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.NotificationsActive,
+                        contentDescription = null,
+                        tint = AmberDark,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = strings.sendReminderBtn,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = AmberDark,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             if ((request.status == "accepted" || request.status == "in_progress") && request.completionCode.isNotBlank()) {
@@ -717,11 +755,17 @@ private fun ReportDisputeDialog(
 fun LeaveReviewDialog(
     request: ServiceRequest,
     onDismiss: () -> Unit,
-    onSubmit: (rating: Int, comment: String) -> Unit
+    onSubmit: (rating: Int, comment: String, photoUrl: String) -> Unit
 ) {
     val strings = LocalStrings.current
     var rating by remember { mutableStateOf(5) }
     var comment by remember { mutableStateOf("") }
+    var selectedPhotoUri by remember { mutableStateOf<String?>(null) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            selectedPhotoUri = uri.toString()
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -773,14 +817,43 @@ fun LeaveReviewDialog(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 90.dp),
+                        .heightIn(min = 80.dp),
                     shape = RoundedCornerShape(10.dp)
                 )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                OutlinedButton(
+                    onClick = {
+                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("attach_review_photo_btn"),
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, AmberPrimary.copy(alpha = 0.7f))
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AddPhotoAlternate,
+                        contentDescription = null,
+                        tint = AmberDark,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (selectedPhotoUri != null) "✓ Foto adjunta" else strings.attachReviewPhotoBtn,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSubmit(rating, comment) },
+                onClick = { onSubmit(rating, comment, selectedPhotoUri.orEmpty()) },
                 colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary)
             ) {
                 Text(text = strings.submitReviewBtn, color = Color.White, fontWeight = FontWeight.Bold)

@@ -40,6 +40,12 @@ object OfiYaPdfGenerator {
         )
     }
 
+    fun generateInvoiceNumber(requestId: String, date: Date = Date()): String {
+        val yyyyMm = SimpleDateFormat("yyyyMM", Locale.ROOT).format(date)
+        val cleanId = requestId.filter { it.isLetterOrDigit() }.take(6).ifBlank { "000001" }.uppercase()
+        return "Nº $yyyyMm-$cleanId"
+    }
+
     fun generateRequestSummaryPdf(
         context: Context,
         request: ServiceRequest,
@@ -89,19 +95,13 @@ object OfiYaPdfGenerator {
             isEn -> "Service Summary / Official Estimate"
             isFr -> "Résumé de service / Devis estimatif"
             isCa -> "Resum de servei / Pressupost"
-            else -> "Resumen de servicio / Presupuesto"
+            else -> "Resumen de servicio / Presupuesto Oficial"
         }
         val dateLabel = when {
             isEn -> "Date"
             isFr -> "Date"
             isCa -> "Data"
             else -> "Fecha"
-        }
-        val draftWord = when {
-            isEn -> "DRAFT"
-            isFr -> "BROUILLON"
-            isCa -> "ESBORRANY"
-            else -> "BORRADOR"
         }
 
         // Branded dark charcoal header
@@ -111,8 +111,9 @@ object OfiYaPdfGenerator {
         canvas.drawText(subtitleText, 42f, 80f, subtitlePaint)
 
         val dateStr = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.ROOT).format(Date())
-        canvas.drawText("$dateLabel: $dateStr", 400f, 58f, subtitlePaint)
-        canvas.drawText("Ref: ${request.id.take(12).ifBlank { draftWord }}", 400f, 80f, subtitlePaint)
+        val invoiceNumber = generateInvoiceNumber(request.id)
+        canvas.drawText("$dateLabel: $dateStr", 370f, 58f, subtitlePaint)
+        canvas.drawText(invoiceNumber, 370f, 80f, subtitlePaint)
 
         var y = 152f
         val detailsHeading = when {
@@ -128,6 +129,7 @@ object OfiYaPdfGenerator {
 
         val lines = when {
             isEn -> listOf(
+                "Document: $invoiceNumber",
                 "Title: ${request.title.ifBlank { "-" }}",
                 "Professional: ${request.craftsmanName.ifBlank { "-" }}",
                 "Client: ${request.clientName.ifBlank { "-" }}",
@@ -140,6 +142,7 @@ object OfiYaPdfGenerator {
                 "Completion code: ${request.completionCode.ifBlank { "Pending" }}"
             )
             isFr -> listOf(
+                "Document : $invoiceNumber",
                 "Titre : ${request.title.ifBlank { "-" }}",
                 "Professionnel : ${request.craftsmanName.ifBlank { "-" }}",
                 "Client : ${request.clientName.ifBlank { "-" }}",
@@ -152,6 +155,7 @@ object OfiYaPdfGenerator {
                 "Code de validation : ${request.completionCode.ifBlank { "En attente" }}"
             )
             isCa -> listOf(
+                "Document: $invoiceNumber",
                 "Títol: ${request.title.ifBlank { "-" }}",
                 "Professional: ${request.craftsmanName.ifBlank { "-" }}",
                 "Client: ${request.clientName.ifBlank { "-" }}",
@@ -164,6 +168,7 @@ object OfiYaPdfGenerator {
                 "Codi confirmació: ${request.completionCode.ifBlank { "Pendent" }}"
             )
             else -> listOf(
+                "Documento: $invoiceNumber",
                 "Título: ${request.title.ifBlank { "-" }}",
                 "Profesional: ${request.craftsmanName.ifBlank { "-" }}",
                 "Cliente: ${request.clientName.ifBlank { "-" }}",
@@ -206,7 +211,7 @@ object OfiYaPdfGenerator {
                 y += 18f
             }
 
-        // Totals box
+        // Totals box with 21% IVA breakdown
         y += 28f
         val totals = computeQuoteTotals(request.estimatedPrice, vatPercent)
         val boxPaint = Paint().apply { color = Color.parseColor("#FAF6EE") }
@@ -214,7 +219,7 @@ object OfiYaPdfGenerator {
         canvas.drawRect(42f, y, 48f, y + 92f, accentPaint)
 
         val baseLabel = when {
-            isEn -> "Estimated subtotal"
+            isEn -> "Estimated subtotal (excl. VAT)"
             isFr -> "Sous-total HT estimé"
             isCa -> "Base imposable estimada"
             else -> "Base imponible estimada"
@@ -225,27 +230,30 @@ object OfiYaPdfGenerator {
             else -> "IVA"
         }
         val totalLabel = when {
-            isEn -> "ESTIMATED TOTAL"
+            isEn -> "ESTIMATED TOTAL (incl. VAT)"
             isFr -> "TOTAL TTC ESTIMÉ"
-            isCa -> "TOTAL ESTIMAT"
-            else -> "TOTAL ESTIMADO"
+            isCa -> "TOTAL ESTIMAT (IVA inclòs)"
+            else -> "TOTAL ESTIMADO (IVA incl.)"
         }
         canvas.drawText(String.format(Locale.ROOT, "$baseLabel: €%.2f", totals.netEur), 64f, y + 28f, bodyPaint)
         canvas.drawText(String.format(Locale.ROOT, "$vatLabel (%d%%): €%.2f", totals.vatPercent, totals.vatEur), 64f, y + 50f, bodyPaint)
         canvas.drawText(String.format(Locale.ROOT, "$totalLabel: €%.2f", totals.totalEur), 64f, y + 76f, headingPaint)
 
-        val footerNote = when {
-            isEn -> "Informative document generated by OfiYa · Verify final amounts with the professional."
-            isFr -> "Document informatif généré par OfiYa · Vérifiez les montants finaux avec le professionnel."
-            isCa -> "Document informatiu generat per OfiYa · Verifiqueu els imports finals amb el professional."
-            else -> "Documento informativo generado por OfiYa · Verifique importes finales con el profesional."
+        val footerNote1 = when {
+            isEn -> "Informative document & estimate generated by OfiYa according to Spanish Consumer Protection regulations (RDL 1/2007)."
+            isFr -> "Document informatif et devis généré par OfiYa selon la réglementation espagnole de protection des consommateurs (RDL 1/2007)."
+            isCa -> "Document informatiu i pressupost estimatiu generat per OfiYa d'acord amb la normativa de consum (RDL 1/2007)."
+            else -> "Documento informativo y presupuesto estimativo según Ley General de Defensa de los Consumidores y Usuarios (RDL 1/2007)."
         }
-        canvas.drawText(
-            footerNote,
-            42f,
-            804f,
-            Paint().apply { color = Color.GRAY; textSize = 9.5f; isAntiAlias = true }
-        )
+        val footerNote2 = when {
+            isEn -> "Standard 21% VAT itemized. Final amount may vary based on materials or additional hours agreed with the professional."
+            isFr -> "TVA standard de 21% détaillée. Le montant final peut varier selon les matériaux ou heures supplémentaires convenus."
+            isCa -> "IVA general del 21% desglossat. L'import final pot variar segons materials o hores addicionals acordades amb el professional."
+            else -> "IVA general del 21% desglosado. El importe final puede variar según materiales u horas adicionales acordadas con el profesional."
+        }
+        val footerPaint = Paint().apply { color = Color.GRAY; textSize = 8.5f; isAntiAlias = true }
+        canvas.drawText(footerNote1, 42f, 794f, footerPaint)
+        canvas.drawText(footerNote2, 42f, 808f, footerPaint)
 
         val dir = File(context.cacheDir, "reports").apply { mkdirs() }
         val file = File(dir, "ofiya_resumen_${System.currentTimeMillis()}.pdf")

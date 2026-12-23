@@ -56,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,6 +94,8 @@ import com.example.ui.theme.Cream200
 import com.example.ui.theme.Cream50
 import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.StatusError
+import com.example.v5.MapClusterHelper
+import com.example.v5.MapClusterNode
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import org.maplibre.android.MapLibre
@@ -135,7 +138,9 @@ fun SpainInteractiveMap(
     var mapStyleRef by remember { mutableStateOf<Style?>(null) }
     var styleLoadError by remember { mutableStateOf(false) }
     var styleReloadToken by remember { mutableIntStateOf(0) }
-    val markerCraftsmanMap = remember { mutableMapOf<Long, Craftsman>() }
+    var selectedRadiusKm by remember { mutableStateOf<Int?>(null) }
+    var mapZoomLevel by remember { mutableDoubleStateOf(5.6) }
+    val markerNodeMap = remember { mutableMapOf<Long, MapClusterNode>() }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -164,16 +169,31 @@ fun SpainInteractiveMap(
         }
     }
 
+    val radiusFilteredCraftsmen = remember(craftsmen, userLocation, activeCity, selectedRadiusKm) {
+        val centerLat = userLocation?.latitude ?: activeCity?.latitude ?: 40.4168
+        val centerLon = userLocation?.longitude ?: activeCity?.longitude ?: -3.7038
+        MapClusterHelper.filterByRadius(
+            craftsmen = craftsmen,
+            centerLat = centerLat,
+            centerLon = centerLon,
+            maxRadiusKm = selectedRadiusKm
+        )
+    }
+
     // Sort craftsmen by distance from user if location is available
-    val sortedCraftsmen = remember(craftsmen, userLocation) {
+    val sortedCraftsmen = remember(radiusFilteredCraftsmen, userLocation) {
         val uLoc = userLocation
         if (uLoc != null) {
-            craftsmen.sortedBy { c ->
+            radiusFilteredCraftsmen.sortedBy { c ->
                 SpainData.calculateDistanceKm(uLoc.latitude, uLoc.longitude, c.latitude, c.longitude)
             }
         } else {
-            craftsmen
+            radiusFilteredCraftsmen
         }
+    }
+
+    val clusteredNodes = remember(sortedCraftsmen, mapZoomLevel) {
+        MapClusterHelper.clusterCraftsmen(sortedCraftsmen, mapZoomLevel)
     }
 
     // Keep focusedCraftsman synced when list loads or filters change
@@ -239,6 +259,12 @@ fun SpainInteractiveMap(
         val map = mapRef ?: return@LaunchedEffect
         styleLoadError = false
         try {
+            map.addOnCameraIdleListener {
+                val z = map.cameraPosition.zoom
+                if (kotlin.math.abs(z - mapZoomLevel) >= 0.45) {
+                    mapZoomLevel = z
+                }
+            }
             map.setStyle(OPENFREEMAP_LIBERTY_STYLE) { style ->
                 mapStyleRef = style
                 styleLoadError = false
@@ -247,6 +273,7 @@ fun SpainInteractiveMap(
                         .target(LatLng(40.4168, -3.7038))
                         .zoom(5.6)
                         .build()
+                    mapZoomLevel = 5.6
                 }
                 if (hasLocationPermission) {
                     enableLocationPuckIfPermitted(context, map, style)
@@ -257,34 +284,59 @@ fun SpainInteractiveMap(
         }
     }
 
-    // Dynamically update markers whenever craftsmen list changes
-    LaunchedEffect(mapRef, mapStyleRef, sortedCraftsmen) {
+    // Dynamically update clustered or individual markers whenever craftsmen or zoom changes
+    LaunchedEffect(mapRef, mapStyleRef, clusteredNodes, strings.mapClusterGroupLabel) {
         val map = mapRef ?: return@LaunchedEffect
         if (mapStyleRef == null) return@LaunchedEffect
         runCatching {
-            markerCraftsmanMap.clear()
+            markerNodeMap.clear()
             @Suppress("DEPRECATION")
             map.clear()
-            sortedCraftsmen.forEach { craftsman ->
+            clusteredNodes.forEach { node ->
+                val title = if (node.isCluster) {
+                    "${node.count} ${strings.mapActiveProsCount}"
+                } else {
+                    node.primaryCraftsman?.name.orEmpty()
+                }
+                val snippet = if (node.isCluster) {
+                    strings.mapClusterGroupLabel
+                } else {
+                    val c = node.primaryCraftsman
+                    if (c != null) "${c.city} • ${c.pricePerHour.toInt()} €/h" else ""
+                }
                 @Suppress("DEPRECATION")
                 val marker = map.addMarker(
                     MarkerOptions()
-                        .position(LatLng(craftsman.latitude, craftsman.longitude))
-                        .title(craftsman.name)
-                        .snippet("${craftsman.city} • ${craftsman.pricePerHour.toInt()} €/h")
+                        .position(LatLng(node.latitude, node.longitude))
+                        .title(title)
+                        .snippet(snippet)
                 )
-                markerCraftsmanMap[marker.id] = craftsman
+                markerNodeMap[marker.id] = node
             }
             @Suppress("DEPRECATION")
             map.setOnMarkerClickListener { marker ->
-                val match = markerCraftsmanMap[marker.id]
-                    ?: sortedCraftsmen.firstOrNull {
+                val node = markerNodeMap[marker.id]
+                if (node != null) {
+                    if (node.isCluster) {
+                        val nextZoom = (map.cameraPosition.zoom + 2.4).coerceAtMost(12.0)
+                        map.animateCamera(
+                            CameraUpdateFactory.newLatLngZoom(
+                                LatLng(node.latitude, node.longitude),
+                                nextZoom
+                            ),
+                            if (reducedMotion) 0 else 650
+                        )
+                        focusedCraftsman = node.primaryCraftsman
+                    } else {
+                        focusedCraftsman = node.primaryCraftsman
+                    }
+                } else {
+                    val fallback = sortedCraftsmen.firstOrNull {
                         it.name == marker.title &&
                             kotlin.math.abs(it.latitude - marker.position.latitude) < 0.01 &&
                             kotlin.math.abs(it.longitude - marker.position.longitude) < 0.01
                     }
-                if (match != null) {
-                    focusedCraftsman = match
+                    if (fallback != null) focusedCraftsman = fallback
                 }
                 true
             }
@@ -424,6 +476,39 @@ fun SpainInteractiveMap(
                             softWrap = false
                         )
                     }
+                }
+            }
+        }
+
+        // Interactive Radius Filter Row (All Spain / 10 / 25 / 50 / 100 km)
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(bottom = 8.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(MapClusterHelper.RADIUS_OPTIONS_KM, key = { it ?: -1 }) { radiusOpt ->
+                val isSelected = selectedRadiusKm == radiusOpt
+                val label = if (radiusOpt == null) strings.mapRadiusAllLabel else "$radiusOpt ${strings.kmAway}"
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (isSelected) Charcoal900 else MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clickable { selectedRadiusKm = radiusOpt }
+                        .testTag("map_radius_chip_${radiusOpt ?: "all"}")
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
                 }
             }
         }

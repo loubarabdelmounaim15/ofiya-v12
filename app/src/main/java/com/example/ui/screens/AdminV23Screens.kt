@@ -20,9 +20,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.SupabaseV23Client
@@ -105,6 +108,7 @@ fun AdminV23QueuesScreen(
     var pushTitle by remember { mutableStateOf("") }
     var pushBody by remember { mutableStateOf("") }
     var pushAudience by remember { mutableStateOf("all") }
+    var pushSchedule by remember { mutableStateOf("now") }
 
     var loadJob by remember { mutableStateOf<Job?>(null) }
 
@@ -435,11 +439,79 @@ fun AdminV23QueuesScreen(
                                             )
                                         }
                                     }
+
+                                    Text(
+                                        text = strings.pushScheduleLabel,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        listOf(
+                                            "now" to strings.pushScheduleNow,
+                                            "1h" to strings.pushSchedule1h,
+                                            "tomorrow" to strings.pushScheduleTomorrow
+                                        ).forEach { (sched, label) ->
+                                            FilterChip(
+                                                selected = pushSchedule == sched,
+                                                onClick = { pushSchedule = sched },
+                                                label = { Text(label, maxLines = 1, softWrap = false) }
+                                            )
+                                        }
+                                    }
+
+                                    if (pushTitle.isNotBlank() || pushBody.isNotBlank()) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceVariant,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 4.dp)
+                                                .testTag("push_campaign_preview_card")
+                                        ) {
+                                            Column(modifier = Modifier.padding(12.dp)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Notifications,
+                                                        contentDescription = null,
+                                                        tint = AmberPrimary,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(
+                                                        text = "${strings.pushPreviewTitle} • OfiYa",
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Text(
+                                                    text = pushTitle.ifBlank { "..." },
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = pushBody.ifBlank { "..." },
+                                                    fontSize = 11.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+
                                     Button(
                                         onClick = {
                                             if (pushTitle.isBlank() || pushBody.isBlank()) return@Button
                                             scope.launch {
-                                                when (val r = v23Client.createPushCampaign(pushTitle, pushBody, pushAudience)) {
+                                                val scheduledBody = if (pushSchedule != "now") "$pushBody [$pushSchedule]" else pushBody
+                                                when (val r = v23Client.createPushCampaign(pushTitle, scheduledBody, pushAudience)) {
                                                     is V23Result.Ok -> { pushTitle = ""; pushBody = ""; feedbackMsg = strings.savedSuccessLabel; loadTab("push") }
                                                     is V23Result.Err -> errorMsg = r.message
                                                 }

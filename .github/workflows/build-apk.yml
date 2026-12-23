@@ -153,7 +153,7 @@ jobs:
           fi
           sha256sum OfiYa.apk | tee OfiYa.apk.sha256
           {
-            echo "### OfiYa v1.9.0 APK"
+            echo "### OfiYa v1.10.0 APK"
             echo "- Verified APK SHA-1: \`$EXPECTED_SHA1\`"
             echo "- Verified APK SHA-256: \`$EXPECTED_SHA256\`"
             echo '```'
@@ -164,17 +164,17 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OfiYa-v1.9.0-APK
+          name: OfiYa-v1.10.0-APK
           path: |
             OfiYa.apk
             OfiYa.apk.sha256
 
-      - name: Publish or update GitHub Release v1.9.0
+      - name: Publish or update GitHub Release v1.10.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v1.9.0 >/dev/null 2>&1 || \
-            gh release create v1.9.0 \
-              --title "OfiYa v1.9.0" \
-              --notes "OfiYa 1.9.0 (versionCode 11). Installs seamlessly over v1.8.0 using the permanent CI keystore (SHA-1 50:8F:4A:D1:81:36:C3:20:9B:64:00:1C:84:F2:A8:60:D3:F2:7E:42). Adds disk offline cache (craftsmen, requests, messages) with stale banners & retry, Coil disk+memory caching, Android Photo Picker chat photo & pro portfolio uploads, in-app dispute filing, admin KPI analytics + status filters, live saved search matching counts & alerts, referral sharing, and RGPD JSON/CSV personal data export."
-          gh release upload v1.9.0 OfiYa.apk OfiYa.apk.sha256 --clobber
+          gh release view v1.10.0 >/dev/null 2>&1 || \
+            gh release create v1.10.0 \
+              --title "OfiYa v1.10.0" \
+              --notes "OfiYa 1.10.0 (versionCode 12). Installs over v1.9.0 with permanent keystore."
+          gh release upload v1.10.0 OfiYa.apk OfiYa.apk.sha256 --clobber

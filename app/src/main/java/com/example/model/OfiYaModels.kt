@@ -46,6 +46,7 @@ data class Craftsman(
     val trialUsed: Boolean = true,
     val trialDaysRemaining: Int = 14,
     val iban: String = "", // Intentionally empty by default (placeholder only)
+    val weeklySchedule: String = "morning,afternoon",
     val createdAtMillis: Long = System.currentTimeMillis()
 ) {
     fun isProAccessAllowed(nowMillis: Long = System.currentTimeMillis()): Boolean {
@@ -94,6 +95,7 @@ data class Review(
     val rating: Int = 5,
     val comment: String = "",
     val craft: String = "",
+    val photoUrl: String = "",
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 

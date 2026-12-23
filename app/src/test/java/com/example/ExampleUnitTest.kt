@@ -30,6 +30,8 @@ import com.example.update.RemoteConfigUpdateKeys
 import com.example.update.UpdateManager
 import com.example.v5.AdminAnalyticsAggregator
 import com.example.v5.ChatAttachmentHelper
+import com.example.v5.CrashGuard
+import com.example.v5.MapClusterHelper
 import com.example.v5.OfiYaCsvExporter
 import com.example.v5.OfiYaPdfGenerator
 import com.example.v5.OfiYaPrivacyExporter
@@ -45,8 +47,8 @@ import org.junit.Test
 class ExampleUnitTest {
     @Test
     fun testApkVersionBump() {
-        assertEquals(11, BuildConfig.VERSION_CODE)
-        assertEquals("1.9.0", BuildConfig.VERSION_NAME)
+        assertEquals(12, BuildConfig.VERSION_CODE)
+        assertEquals("1.10.0", BuildConfig.VERSION_NAME)
         assertEquals("com.aistudio.ofiya.kxmpzq", BuildConfig.APPLICATION_ID)
     }
 
@@ -856,7 +858,7 @@ class ExampleUnitTest {
         assertTrue(raw.contains("EXPECTED_SHA256: \"BE:71:F2:63:86:38:79:4D:F9:53:D9:A8:45:95:3E:5C:88:BF:08:30:89:07:69:9A:83:F5:7F:FA:FF:72:77:FC\""))
         assertTrue(raw.contains("apksigner"))
         assertTrue(raw.contains("google-services.json"))
-        assertTrue(raw.contains("v1.9.0"))
+        assertTrue(raw.contains("v1.10.0"))
         assertFalse("CI must never generate a throwaway keystore", raw.contains("keytool -genkeypair"))
         assertFalse("CI must not rely on evictable keystore cache", raw.contains("ofiya-debug-keystore"))
 
@@ -1302,5 +1304,122 @@ class ExampleUnitTest {
         assertFalse(SpanishStrings.offlineCachedBanner == EnglishStrings.offlineCachedBanner)
         assertFalse(SpanishStrings.fileDisputeBtn == EnglishStrings.fileDisputeBtn)
         assertFalse(SpanishStrings.exportDataJsonBtn == FrenchStrings.exportDataJsonBtn)
+    }
+
+    @Test
+    fun testCrashGuardFormattingAndSafeJsonParsing() {
+        val summary = CrashGuard.formatCrashSummary("main", NullPointerException("Missing token"))
+        assertTrue(summary.contains("NullPointerException"))
+        assertTrue(summary.contains("main"))
+        assertTrue(summary.contains("Missing token"))
+
+        assertNull(CrashGuard.safeParseJsonObject(null))
+        assertNull(CrashGuard.safeParseJsonObject(""))
+        assertNull(CrashGuard.safeParseJsonObject("not-json"))
+        val jsonObj = CrashGuard.safeParseJsonObject("{\"status\": \"ok\", \"count\": 42}")
+        assertNotNull(jsonObj)
+        assertEquals("ok", jsonObj?.optString("status"))
+        assertEquals(42, jsonObj?.optInt("count"))
+
+        val emptyArr = CrashGuard.safeParseJsonArray("invalid")
+        assertEquals(0, emptyArr.length())
+        val validArr = CrashGuard.safeParseJsonArray("[\"madrid\", \"barcelona\", \"valencia\"]")
+        assertEquals(3, validArr.length())
+        assertEquals("barcelona", validArr.getString(1))
+    }
+
+    @Test
+    fun testMapClusterHelperClusteringAndRadiusDistance() {
+        val c1 = Craftsman(id = "c1", name = "Juan", city = "Madrid", latitude = 40.4168, longitude = -3.7038)
+        val c2 = Craftsman(id = "c2", name = "Pedro", city = "Madrid", latitude = 40.4170, longitude = -3.7040)
+        val c3 = Craftsman(id = "c3", name = "Luis", city = "Toledo", latitude = 39.8628, longitude = -4.0273)
+
+        // At low zoom, c1 and c2 should cluster together
+        val clustersLowZoom = MapClusterHelper.clusterCraftsmen(listOf(c1, c2, c3), zoomLevel = 5.0)
+        assertTrue(clustersLowZoom.size <= 2)
+
+        // At high zoom, they should be distinct individual markers
+        val clustersHighZoom = MapClusterHelper.clusterCraftsmen(listOf(c1, c2, c3), zoomLevel = 15.0)
+        assertEquals(3, clustersHighZoom.size)
+
+        // Radius distance calculation
+        val distToledo = MapClusterHelper.distanceKm(40.4168, -3.7038, 39.8628, -4.0273)
+        assertTrue("Madrid to Toledo should be ~65-75 km", distToledo in 60.0..80.0)
+
+        // Radius filter
+        val within25 = MapClusterHelper.filterByRadius(listOf(c1, c2, c3), 40.4168, -3.7038, radiusKm = 25.0)
+        assertEquals(2, within25.size)
+        assertTrue(within25.none { it.id == "c3" })
+
+        val within100 = MapClusterHelper.filterByRadius(listOf(c1, c2, c3), 40.4168, -3.7038, radiusKm = 100.0)
+        assertEquals(3, within100.size)
+    }
+
+    @Test
+    fun testSpanishColloquialSynonymsExpansion() {
+        val expandedGotera = TradeCatalog.expandSpanishSynonyms("gotera")
+        assertTrue(expandedGotera.contains("fontanero") || expandedGotera.contains("tuberias"))
+
+        val expandedCaldera = TradeCatalog.expandSpanishSynonyms("caldera")
+        assertTrue(expandedCaldera.contains("calefaccion") || expandedCaldera.contains("climatizacion"))
+
+        val expandedCerradura = TradeCatalog.expandSpanishSynonyms("bombín")
+        assertTrue(expandedCerradura.contains("cerrajero"))
+
+        // Search with colloquial slang term finds matching trade entries
+        val searchGotera = TradeCatalog.search("gotera", "es")
+        assertTrue("Searching gotera should match plumbing/roofing trades", searchGotera.isNotEmpty())
+        assertTrue(searchGotera.any { it.categoryEs == "Agua y Sanitarios" || it.id.contains("plumb") || it.id.contains("roof") })
+    }
+
+    @Test
+    fun testOfiYaPdfGeneratorInvoiceNumberingAndTotals() {
+        val invNumber = OfiYaPdfGenerator.generateInvoiceNumber("abc12345")
+        assertTrue(invNumber.startsWith("Nº "))
+        assertTrue(invNumber.contains("-ABC123"))
+
+        val totals = OfiYaPdfGenerator.computeQuoteTotals(100.0, vatPercent = 21)
+        assertEquals(100.0, totals.netEur, 0.001)
+        assertEquals(21, totals.vatPercent)
+        assertEquals(21.0, totals.vatEur, 0.001)
+        assertEquals(121.0, totals.totalEur, 0.001)
+    }
+
+    @Test
+    fun testV1100StringsCompletenessAndParity() {
+        val langs: List<TranslationStrings> = listOf(SpanishStrings, CatalanStrings, EnglishStrings, FrenchStrings)
+        langs.forEach { s ->
+            assertTrue(s.crashRecoveredBanner.isNotBlank())
+            assertTrue(s.mapRadiusAllLabel.isNotBlank())
+            assertTrue(s.mapClusterGroupLabel.isNotBlank())
+            assertTrue(s.proScheduleTitle.isNotBlank())
+            assertTrue(s.proScheduleSubtitle.isNotBlank())
+            assertTrue(s.slotMorningLabel.isNotBlank())
+            assertTrue(s.slotAfternoonLabel.isNotBlank())
+            assertTrue(s.slotEmergencyLabel.isNotBlank())
+            assertTrue(s.sendReminderBtn.isNotBlank())
+            assertTrue(s.reminderSentMsg.isNotBlank())
+            assertTrue(s.reminderMessageTemplate.isNotBlank())
+            assertTrue(s.attachReviewPhotoBtn.isNotBlank())
+            assertTrue(s.invoiceNumberPrefix.isNotBlank())
+            assertTrue(s.pushScheduleLabel.isNotBlank())
+            assertTrue(s.pushScheduleNow.isNotBlank())
+            assertTrue(s.pushSchedule1h.isNotBlank())
+            assertTrue(s.pushScheduleTomorrow.isNotBlank())
+            assertTrue(s.pushPreviewTitle.isNotBlank())
+            assertTrue(s.releaseNotesV1100.contains("1.10.0"))
+            assertTrue(s.releaseNotesV1100.contains("12"))
+        }
+        assertFalse(SpanishStrings.crashRecoveredBanner == EnglishStrings.crashRecoveredBanner)
+        assertFalse(SpanishStrings.proScheduleTitle == EnglishStrings.proScheduleTitle)
+        assertFalse(SpanishStrings.sendReminderBtn == FrenchStrings.sendReminderBtn)
+    }
+
+    @Test
+    fun testGoogleWebClientIdFormatAndResolution() {
+        val clientId = SupabaseConfig.GOOGLE_WEB_CLIENT_ID_DEFAULT
+        assertTrue("Google Web Client ID must end with .apps.googleusercontent.com", clientId.endsWith(".apps.googleusercontent.com"))
+        assertTrue("Google Web Client ID must start with project number digits", clientId.startsWith("737874273671-"))
+        assertEquals("737874273671-vpdeg9b6jv5ehb0tujhq3u1g9n5a1l0t.apps.googleusercontent.com", clientId)
     }
 }

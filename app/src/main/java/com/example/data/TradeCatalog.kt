@@ -81,6 +81,58 @@ object TradeCatalog {
     fun byId(id: String): TradeCatalogEntry? =
         ALL_300.firstOrNull { it.id.equals(id.trim(), ignoreCase = true) }
 
+    fun expandSpanishSynonyms(query: String): Set<String> {
+        val norm = normalizeQuery(query)
+        if (norm.isEmpty()) return emptySet()
+        val expanded = linkedSetOf(norm)
+        SPANISH_COLLOQUIAL_SYNONYMS.forEach { (trigger, targets) ->
+            if (norm.contains(trigger) || trigger.contains(norm)) {
+                expanded.addAll(targets)
+            }
+        }
+        return expanded
+    }
+
+    private fun normalizeQuery(raw: String): String {
+        return raw.trim()
+            .lowercase()
+            .replace('á', 'a')
+            .replace('é', 'e')
+            .replace('í', 'i')
+            .replace('ó', 'o')
+            .replace('ú', 'u')
+            .replace('ü', 'u')
+            .replace('ñ', 'n')
+    }
+
+    private val SPANISH_COLLOQUIAL_SYNONYMS: Map<String, List<String>> = mapOf(
+        "gotera" to listOf("tejado", "cubierta", "impermeabil", "fuga", "fontanero", "tuberia"),
+        "goteras" to listOf("tejado", "cubierta", "impermeabil", "fuga", "fontanero", "tuberia"),
+        "cisterna" to listOf("fontanero", "inodoro", "wc"),
+        "grifo" to listOf("fontanero", "monomando", "fuga"),
+        "atasco" to listOf("desatasco", "fontanero", "tuberia"),
+        "desatasco" to listOf("desatascos", "fontanero"),
+        "caldera" to listOf("calefaccion", "gas", "termo"),
+        "termo" to listOf("calentador", "boiler", "agua"),
+        "enchufe" to listOf("electricista", "cuadro", "cable"),
+        "apagon" to listOf("averias electricas", "diferencial", "electricista"),
+        "cortocircuito" to listOf("averias electricas", "electricista"),
+        "cuadro electrico" to listOf("cuadros electricos", "diferencial", "electricista"),
+        "persiana" to listOf("persianista", "toldo", "cerramiento"),
+        "bombin" to listOf("cerrajero", "cerradura", "puerta"),
+        "cerradura" to listOf("cerrajero", "llave", "puerta"),
+        "pintar piso" to listOf("pintor", "pintura", "alisar"),
+        "gotele" to listOf("pintor", "yesaire", "alisar"),
+        "mudanza" to listOf("portes", "transporte", "embalaje"),
+        "aire" to listOf("aire acondicionado", "climatizacion", "split"),
+        "pladur" to listOf("tabiqueria", "falso techo", "albañil"),
+        "azulejo" to listOf("alicatador", "solador", "baldosa"),
+        "cargador coche" to listOf("wallbox", "vehiculo electrico"),
+        "placas solares" to listOf("fotovoltaica", "solar", "autoconsumo"),
+        "deshollinar" to listOf("chimenea", "deshollinador"),
+        "mampara" to listOf("ducha", "fontanero")
+    )
+
     fun search(
         query: String,
         langCode: String = "es",
@@ -89,15 +141,18 @@ object TradeCatalog {
         val base = if (category.isNullOrBlank()) ALL_300 else ALL_300.filter { it.categoryEs == category }
         val q = query.trim().lowercase()
         if (q.isEmpty()) return base
+        val terms = expandSpanishSynonyms(q)
         return base.filter { entry ->
-            entry.nameEs.lowercase().contains(q) ||
-                entry.nameEn.lowercase().contains(q) ||
-                entry.nameFr.lowercase().contains(q) ||
-                entry.nameCa.lowercase().contains(q) ||
-                entry.localizedName(langCode).lowercase().contains(q) ||
-                entry.categoryEs.lowercase().contains(q) ||
-                localizedCategory(entry.categoryEs, langCode).lowercase().contains(q) ||
-                entry.synonyms.any { it.lowercase().contains(q) }
+            val fields = listOf(
+                normalizeQuery(entry.nameEs),
+                normalizeQuery(entry.nameEn),
+                normalizeQuery(entry.nameFr),
+                normalizeQuery(entry.nameCa),
+                normalizeQuery(entry.localizedName(langCode)),
+                normalizeQuery(entry.categoryEs),
+                normalizeQuery(localizedCategory(entry.categoryEs, langCode))
+            ) + entry.synonyms.map { normalizeQuery(it) }
+            terms.any { term -> fields.any { field -> field.contains(term) } }
         }
     }
 }

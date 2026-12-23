@@ -19,6 +19,23 @@ import com.example.BuildConfig
  * - support_tickets
  * - favourites
  * - app_versions
+ * - reports
+ * - device_tokens
+ * - saved_searches
+ * - maintenance_reminders
+ * - success_stories
+ * - privacy_requests
+ * - pro_job_diary
+ * - pro_quote_templates
+ * - referrals
+ * - promo_codes
+ * - seasonal_campaigns
+ * - verification_submissions
+ * - disputes
+ * - push_campaigns
+ * - partners
+ * - admin_audit_logs
+ * - app_updates
  *
  * IMPORTANT: Configure SUPABASE_ANON_KEY via .env or the AI Studio Secrets panel.
  * Do NOT commit or hardcode real production keys in source files.
@@ -28,6 +45,7 @@ object SupabaseConfig {
     const val SUPABASE_URL = "https://knmbcwufwrbholirzlxa.supabase.co"
     const val ANON_KEY_PLACEHOLDER = "YOUR_SUPABASE_ANON_KEY"
     const val DEFAULT_PUBLISHABLE_KEY = "sb_publishable_sdDPzUr17IYQOle_soJJ6g_5Wg3W1xp"
+    const val GOOGLE_WEB_CLIENT_ID_DEFAULT = "737874273671-vpdeg9b6jv5ehb0tujhq3u1g9n5a1l0t.apps.googleusercontent.com"
 
     val SUPABASE_ANON_KEY: String
         get() = resolveAnonKey(BuildConfig.SUPABASE_ANON_KEY)
@@ -50,23 +68,13 @@ object SupabaseConfig {
         if (fromSecret.isNotBlank() && !fromSecret.startsWith("YOUR_", ignoreCase = true)) {
             return fromSecret
         }
-        return try {
-            val resId = context.resources.getIdentifier(
-                "default_web_client_id",
-                "string",
-                context.packageName
-            )
-            if (resId != 0) context.getString(resId).trim() else ""
-        } catch (_: Exception) {
-            ""
-        }
+        return GOOGLE_WEB_CLIENT_ID_DEFAULT
     }
 
     val isConfigured: Boolean
         get() = SUPABASE_ANON_KEY.isNotBlank()
 
     object Tables {
-        // Active live tables currently queried against project knmbcwufwrbholirzlxa
         const val PROFILES = "profiles"
         const val CRAFTSMEN = "craftsmen"
         const val SERVICE_REQUESTS = "service_requests"
@@ -77,34 +85,22 @@ object SupabaseConfig {
         const val SUPPORT_TICKETS = "support_tickets"
         const val FAVOURITES = "favourites"
         const val APP_VERSIONS = "app_versions"
-
-        // Reference V5.1.0 schema constants (for migration alignment)
-        const val ADMIN_AUDIT_LOGS = "admin_audit_logs"
-        const val APP_UPDATES = "app_updates"
-        const val BLOCKED_USERS = "blocked_users"
+        const val REPORTS = "reports"
         const val DEVICE_TOKENS = "device_tokens"
-        const val DISPUTES = "disputes"
-        const val JOB_REQUESTS = "job_requests"
+        const val SAVED_SEARCHES = "saved_searches"
         const val MAINTENANCE_REMINDERS = "maintenance_reminders"
-        const val PARTNER_ATTRIBUTIONS = "partner_attributions"
-        const val PARTNERS = "partners"
-        const val PAYMENT_SETTINGS = "payment_settings"
+        const val SUCCESS_STORIES = "success_stories"
         const val PRIVACY_REQUESTS = "privacy_requests"
         const val PRO_JOB_DIARY = "pro_job_diary"
         const val PRO_QUOTE_TEMPLATES = "pro_quote_templates"
-        const val PROFESSIONAL_PORTFOLIO = "professional_portfolio"
-        const val PROFESSIONAL_TRADES = "professional_trades"
-        const val PROFESSIONALS = "professionals"
-        const val PROMO_CODES = "promo_codes"
-        const val PROMO_REDEMPTIONS = "promo_redemptions"
-        const val PUSH_CAMPAIGNS = "push_campaigns"
-        const val QUOTES = "quotes"
         const val REFERRALS = "referrals"
-        const val REPORTS = "reports"
-        const val SAVED_SEARCHES = "saved_searches"
+        const val PROMO_CODES = "promo_codes"
         const val SEASONAL_CAMPAIGNS = "seasonal_campaigns"
-        const val SUCCESS_STORIES = "success_stories"
-        const val TRADES = "trades"
         const val VERIFICATION_SUBMISSIONS = "verification_submissions"
+        const val DISPUTES = "disputes"
+        const val PUSH_CAMPAIGNS = "push_campaigns"
+        const val PARTNERS = "partners"
+        const val ADMIN_AUDIT_LOGS = "admin_audit_logs"
+        const val APP_UPDATES = "app_updates"
     }
 }

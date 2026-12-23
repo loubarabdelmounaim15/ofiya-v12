@@ -154,6 +154,13 @@ fun CraftsmanDashboardScreen(
         }
     }
     var availability by remember(craftsman.availability) { mutableStateOf(craftsman.availability) }
+    var activeScheduleSlots by remember(craftsman.weeklySchedule) {
+        mutableStateOf(
+            craftsman.weeklySchedule.split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet().ifEmpty {
+                setOf("morning", "afternoon")
+            }
+        )
+    }
     var showEditDialog by remember { mutableStateOf(false) }
     var completionTargetRequest by remember { mutableStateOf<ServiceRequest?>(null) }
     var enteredCode by remember { mutableStateOf("") }
@@ -355,6 +362,68 @@ fun CraftsmanDashboardScreen(
                                 )
                             },
                             label = { Text(strings.statusVacation, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = AmberPrimary,
+                                selectedLabelColor = Color.White,
+                                labelColor = Cream200
+                            )
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Text(
+                        text = strings.proScheduleTitle,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Cream200
+                    )
+                    Text(
+                        text = strings.proScheduleSubtitle,
+                        fontSize = 10.sp,
+                        color = Charcoal600
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val isMorning = activeScheduleSlots.contains("morning")
+                        FilterChip(
+                            selected = isMorning,
+                            onClick = {
+                                activeScheduleSlots = if (isMorning) activeScheduleSlots - "morning" else activeScheduleSlots + "morning"
+                            },
+                            label = { Text(strings.slotMorningLabel, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = AmberPrimary,
+                                selectedLabelColor = Color.White,
+                                labelColor = Cream200
+                            )
+                        )
+                        val isAfternoon = activeScheduleSlots.contains("afternoon")
+                        FilterChip(
+                            selected = isAfternoon,
+                            onClick = {
+                                activeScheduleSlots = if (isAfternoon) activeScheduleSlots - "afternoon" else activeScheduleSlots + "afternoon"
+                            },
+                            label = { Text(strings.slotAfternoonLabel, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = AmberPrimary,
+                                selectedLabelColor = Color.White,
+                                labelColor = Cream200
+                            )
+                        )
+                        val isEmergency = activeScheduleSlots.contains("emergency")
+                        FilterChip(
+                            selected = isEmergency,
+                            onClick = {
+                                activeScheduleSlots = if (isEmergency) activeScheduleSlots - "emergency" else activeScheduleSlots + "emergency"
+                            },
+                            label = { Text(strings.slotEmergencyLabel, fontSize = 11.sp, maxLines = 1, softWrap = false) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = AmberPrimary,
                                 selectedLabelColor = Color.White,

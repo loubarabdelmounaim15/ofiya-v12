@@ -30,8 +30,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Dashboard
@@ -67,11 +70,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.v5.CrashGuard
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -123,6 +128,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashGuard.install(this)
         enableEdgeToEdge()
 
         pendingDeepLink.value = NotificationCenter.parseDeepLink(intent)
@@ -178,6 +184,9 @@ fun OfiYaApp(
     val manualUpdateCheckStatus by viewModel.manualUpdateCheckStatus.collectAsState()
     val isRealtimeConnected by viewModel.isRealtimeConnected.collectAsState()
     val pendingTradeSearch by viewModel.pendingTradeSearch.collectAsState()
+
+    val recoveredCrashNotice = remember { CrashGuard.consumePendingCrashNotice(context) }
+    var showCrashBanner by remember { mutableStateOf(recoveredCrashNotice != null) }
 
     val fcmToken by NotificationCenter.fcmToken.collectAsState()
     val notifications by NotificationCenter.notifications.collectAsState()
@@ -499,12 +508,59 @@ fun OfiYaApp(
                             }
                         }
                     ) { innerPadding ->
-                        Box(
+                        Column(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(innerPadding)
                         ) {
-                            when (selectedTab) {
+                            if (showCrashBanner) {
+                                Surface(
+                                    color = Charcoal900,
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                                        .testTag("crash_recovered_banner")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Info,
+                                            contentDescription = null,
+                                            tint = AmberPrimary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = strings.crashRecoveredBanner,
+                                            fontSize = 12.sp,
+                                            color = Color.White,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        TextButton(
+                                            onClick = { showCrashBanner = false },
+                                            modifier = Modifier.testTag("dismiss_crash_banner_btn")
+                                        ) {
+                                            Text(
+                                                text = strings.close,
+                                                color = AmberPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 12.sp
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                            ) {
+                                when (selectedTab) {
                                 0 -> {
                                     ClientHomeScreen(
                                         craftsmen = craftsmen,
@@ -740,6 +796,7 @@ fun OfiYaApp(
                             }
                         }
                     }
+                }
                 }
 
                 is NavRoute.CraftsmanDetail -> {
