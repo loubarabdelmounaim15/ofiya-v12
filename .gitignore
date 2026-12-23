@@ -17,3 +17,5 @@ local.properties
 .env
 debug.keystore
 .android-preview/
+# Firebase Android client config (not a secret) is required in CI
+!app/google-services.json
