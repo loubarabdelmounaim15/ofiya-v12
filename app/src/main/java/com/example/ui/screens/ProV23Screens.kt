@@ -222,14 +222,16 @@ fun ProV23HubScreen(
                                         OutlinedTextField(value = diaryTitle, onValueChange = { diaryTitle = it }, label = { Text(strings.subjectLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                                         OutlinedTextField(value = diaryNotes, onValueChange = { diaryNotes = it }, label = { Text(strings.messageLabel) }, modifier = Modifier.fillMaxWidth())
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            OutlinedTextField(value = diaryHours, onValueChange = { diaryHours = it }, label = { Text("Horas") }, singleLine = true, modifier = Modifier.weight(1f))
-                                            OutlinedTextField(value = diaryMaterial, onValueChange = { diaryMaterial = it }, label = { Text("Material €") }, singleLine = true, modifier = Modifier.weight(1f))
+                                            OutlinedTextField(value = diaryHours, onValueChange = { diaryHours = it }, label = { Text(strings.hoursLabel) }, singleLine = true, modifier = Modifier.weight(1f))
+                                            OutlinedTextField(value = diaryMaterial, onValueChange = { diaryMaterial = it }, label = { Text(strings.materialEurLabel) }, singleLine = true, modifier = Modifier.weight(1f))
                                         }
                                         Button(
                                             onClick = {
                                                 if (diaryTitle.isBlank()) return@Button
+                                                val safeHours = (diaryHours.replace(',', '.').toDoubleOrNull() ?: 0.0).takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+                                                val safeMat = (diaryMaterial.replace(',', '.').toDoubleOrNull() ?: 0.0).takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
                                                 scope.launch {
-                                                    when (val r = v23Client.createJobDiaryEntry(craftsman.id, diaryTitle, diaryNotes, diaryHours.toDoubleOrNull() ?: 0.0, diaryMaterial.toDoubleOrNull() ?: 0.0)) {
+                                                    when (val r = v23Client.createJobDiaryEntry(craftsman.id, diaryTitle, diaryNotes, safeHours, safeMat)) {
                                                         is V23Result.Ok -> { diaryTitle = ""; diaryNotes = ""; feedbackMsg = strings.savedSuccessLabel; loadTab("diary") }
                                                         is V23Result.Err -> errorMsg = r.message
                                                     }
@@ -264,8 +266,9 @@ fun ProV23HubScreen(
                                         Button(
                                             onClick = {
                                                 if (tplTitle.isBlank()) return@Button
+                                                val safePrice = (tplPrice.replace(',', '.').toDoubleOrNull() ?: 0.0).takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
                                                 scope.launch {
-                                                    when (val r = v23Client.createQuoteTemplate(craftsman.id, tplTitle, tplDesc, tplPrice.toDoubleOrNull() ?: 0.0, 21)) {
+                                                    when (val r = v23Client.createQuoteTemplate(craftsman.id, tplTitle, tplDesc, safePrice, 21)) {
                                                         is V23Result.Ok -> { tplTitle = ""; tplDesc = ""; feedbackMsg = strings.savedSuccessLabel; loadTab("templates") }
                                                         is V23Result.Err -> errorMsg = r.message
                                                     }
@@ -284,7 +287,7 @@ fun ProV23HubScreen(
                                 Column(modifier = Modifier.padding(14.dp)) {
                                     Text(t.title, fontWeight = FontWeight.Bold, color = CharcoalText)
                                     Text(t.description, fontSize = 12.sp, color = Charcoal800)
-                                    Text("${t.basePriceEur} € (+${t.vatPercent}% IVA)", fontSize = 11.sp, color = AmberPrimary, fontWeight = FontWeight.Bold)
+                                    Text("${t.basePriceEur} € (+${t.vatPercent}% ${strings.vatIncludedLabel})", fontSize = 11.sp, color = AmberPrimary, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -292,17 +295,23 @@ fun ProV23HubScreen(
                     "referrals" -> {
                         if (referrals.isEmpty() && promos.isEmpty()) item { EmptyStateText(strings.emptyReferrals) }
                         items(referrals, key = { "ref_${it.id}" }) { ref ->
+                            val localizedStatus = when (ref.status.lowercase()) {
+                                "approved", "completed" -> strings.statusApprovedLabel
+                                "rejected" -> strings.statusRejectedLabel
+                                "pending" -> strings.statusPendingLabel
+                                else -> ref.status
+                            }
                             Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
                                 Column(modifier = Modifier.padding(14.dp)) {
-                                    Text("Código: ${ref.code}", fontWeight = FontWeight.Bold, color = CharcoalText)
-                                    Text("${ref.referredEmail} · ${ref.status} · ${ref.rewardEur} €", fontSize = 12.sp, color = Charcoal600)
+                                    Text("${strings.codePrefixLabel}: ${ref.code}", fontWeight = FontWeight.Bold, color = CharcoalText)
+                                    Text("${ref.referredEmail} · $localizedStatus · ${ref.rewardEur} €", fontSize = 12.sp, color = Charcoal600)
                                 }
                             }
                         }
                         items(promos, key = { "promo_${it.id}" }) { promo ->
                             Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
                                 Column(modifier = Modifier.padding(14.dp)) {
-                                    Text("Promo: ${promo.code}", fontWeight = FontWeight.Bold, color = AmberPrimary)
+                                    Text("${strings.promoPrefixLabel}: ${promo.code}", fontWeight = FontWeight.Bold, color = AmberPrimary)
                                     Text(promo.discountLabel, fontSize = 12.sp, color = Charcoal800)
                                 }
                             }
@@ -337,6 +346,12 @@ fun ProV23HubScreen(
                                             val check = OfiYaV5Features.validateSpanishTaxId(verifyDocNumber)
                                             if (!check.isValid) {
                                                 errorMsg = strings.errorInvalidTaxId
+                                                return@Button
+                                            }
+                                            if (check.type != OfiYaV5Features.TaxIdValidationType.EU_GENERIC &&
+                                                !check.type.name.equals(verifyDocType, ignoreCase = true)
+                                            ) {
+                                                errorMsg = strings.errorInvalidDocTypeMismatch
                                                 return@Button
                                             }
                                             scope.launch {
@@ -382,7 +397,7 @@ fun ProV23HubScreen(
                                     ) {
                                         Icon(Icons.Default.PictureAsPdf, contentDescription = null)
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("PDF", color = Color.White)
+                                        Text(strings.exportPdfShortBtn, color = Color.White, maxLines = 1, softWrap = false)
                                     }
                                 }
                             }

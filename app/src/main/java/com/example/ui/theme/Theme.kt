@@ -38,7 +38,6 @@ private val OfiYaLightColorScheme = lightColorScheme(
     onErrorContainer = StatusError
 )
 
-@Suppress("unused")
 private val OfiYaDarkColorScheme = darkColorScheme(
     primary = AmberLight,
     onPrimary = Charcoal950,
@@ -66,7 +65,7 @@ private val OfiYaDarkColorScheme = darkColorScheme(
 
 @Composable
 fun OfiYaTheme(
-    @Suppress("UNUSED_PARAMETER") darkTheme: Boolean = false,
+    darkTheme: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -82,10 +81,11 @@ fun OfiYaTheme(
         }
     }
 
-    // Harfi identity uses a consistent warm Cream/Charcoal/Amber palette across all surfaces.
+    val colorScheme = if (darkTheme) OfiYaDarkColorScheme else OfiYaLightColorScheme
+
     CompositionLocalProvider(LocalReducedMotion provides isReducedMotion) {
         MaterialTheme(
-            colorScheme = OfiYaLightColorScheme,
+            colorScheme = colorScheme,
             typography = Typography,
             content = content
         )

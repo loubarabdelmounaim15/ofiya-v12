@@ -29,6 +29,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -131,7 +132,7 @@ fun TradesDirectoryScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.White,
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
                     unfocusedContainerColor = Cream100,
                     focusedIndicatorColor = AmberPrimary,
                     unfocusedIndicatorColor = Cream300

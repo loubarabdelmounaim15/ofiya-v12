@@ -270,8 +270,10 @@ fun CustomerV23HubScreen(
                                         }
                                         IconButton(onClick = {
                                             scope.launch {
-                                                v23Client.deleteSavedSearch(s.id)
-                                                loadTab("saved")
+                                                when (val r = v23Client.deleteSavedSearch(s.id)) {
+                                                    is V23Result.Ok -> loadTab("saved")
+                                                    is V23Result.Err -> errorMsg = r.message
+                                                }
                                             }
                                         }) {
                                             Icon(Icons.Default.Delete, contentDescription = strings.cancel, tint = StatusError)
@@ -291,7 +293,7 @@ fun CustomerV23HubScreen(
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedTextField(value = newRemTitle, onValueChange = { newRemTitle = it }, label = { Text(strings.subjectLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                                        OutlinedTextField(value = newRemDate, onValueChange = { newRemDate = it }, label = { Text("YYYY-MM-DD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                        OutlinedTextField(value = newRemDate, onValueChange = { newRemDate = it }, label = { Text(strings.dueDateLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                                         OutlinedTextField(value = newRemNotes, onValueChange = { newRemNotes = it }, label = { Text(strings.messageLabel) }, modifier = Modifier.fillMaxWidth())
                                         Button(
                                             onClick = {
@@ -367,11 +369,15 @@ fun CustomerV23HubScreen(
                                         Text(strings.privacyRequestsTab, fontWeight = FontWeight.Bold, color = CharcoalText)
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        listOf("export", "delete", "rectify").forEach { t ->
+                                        listOf(
+                                            "export" to strings.privacyTypeExport,
+                                            "delete" to strings.privacyTypeDelete,
+                                            "rectify" to strings.privacyTypeRectify
+                                        ).forEach { (key, label) ->
                                             FilterChip(
-                                                selected = privacyType == t,
-                                                onClick = { privacyType = t },
-                                                label = { Text(t.uppercase(), fontSize = 11.sp) }
+                                                selected = privacyType == key,
+                                                onClick = { privacyType = key },
+                                                label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) }
                                             )
                                         }
                                     }

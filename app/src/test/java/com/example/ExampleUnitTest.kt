@@ -33,8 +33,8 @@ import org.junit.Test
 class ExampleUnitTest {
     @Test
     fun testApkVersionBump() {
-        assertEquals(6, BuildConfig.VERSION_CODE)
-        assertEquals("1.4.0", BuildConfig.VERSION_NAME)
+        assertEquals(7, BuildConfig.VERSION_CODE)
+        assertEquals("1.5.0", BuildConfig.VERSION_NAME)
         assertEquals("com.aistudio.ofiya.kxmpzq", BuildConfig.APPLICATION_ID)
     }
 
@@ -400,6 +400,27 @@ class ExampleUnitTest {
             assertTrue(strings.pushCampaignsTab.isNotBlank())
             assertTrue(strings.partnersTab.isNotBlank())
             assertTrue(strings.auditLogsTab.isNotBlank())
+            assertTrue(strings.dueDateLabel.isNotBlank())
+            assertTrue(strings.privacyTypeExport.isNotBlank())
+            assertTrue(strings.privacyTypeDelete.isNotBlank())
+            assertTrue(strings.privacyTypeRectify.isNotBlank())
+            assertTrue(strings.hoursLabel.isNotBlank())
+            assertTrue(strings.materialEurLabel.isNotBlank())
+            assertTrue(strings.codePrefixLabel.isNotBlank())
+            assertTrue(strings.promoPrefixLabel.isNotBlank())
+            assertTrue(strings.vatIncludedLabel.isNotBlank())
+            assertTrue(strings.exportPdfShortBtn.isNotBlank())
+            assertTrue(strings.audienceAllLabel.isNotBlank())
+            assertTrue(strings.audienceClientsLabel.isNotBlank())
+            assertTrue(strings.audienceCraftsmenLabel.isNotBlank())
+            assertTrue(strings.markSentBtn.isNotBlank())
+            assertTrue(strings.statusApprovedLabel.isNotBlank())
+            assertTrue(strings.statusRejectedLabel.isNotBlank())
+            assertTrue(strings.statusPendingLabel.isNotBlank())
+            assertTrue(strings.statusResolvedLabel.isNotBlank())
+            assertTrue(strings.statusDraftLabel.isNotBlank())
+            assertTrue(strings.statusSentLabel.isNotBlank())
+            assertTrue(strings.errorInvalidDocTypeMismatch.isNotBlank())
         }
     }
 
@@ -543,5 +564,102 @@ class ExampleUnitTest {
         }
         assertTrue(TradeCatalog.search("fuga", "es").any { it.id == "plumber" })
         assertTrue(TradeCatalog.search("solaire", "fr").any { it.id == "solar_installer" })
+    }
+
+    @Test
+    fun testAuthEmailValidation() {
+        assertTrue(com.example.auth.AuthManager.isValidEmail("usuario@ofiya.es"))
+        assertTrue(com.example.auth.AuthManager.isValidEmail("  nombre.apellido+tag@sub.dominio.com "))
+        assertFalse(com.example.auth.AuthManager.isValidEmail(""))
+        assertFalse(com.example.auth.AuthManager.isValidEmail("sin-arroba.com"))
+        assertFalse(com.example.auth.AuthManager.isValidEmail("usuario@"))
+        assertFalse(com.example.auth.AuthManager.isValidEmail("@ofiya.es"))
+        assertFalse(com.example.auth.AuthManager.isValidEmail("usuario@dominio"))
+    }
+
+    @Test
+    fun testNotificationDedupDeterministicIdAndBadConfigDetection() {
+        val key = "fcm:test-msg-unique-1"
+        assertFalse(com.example.notifications.NotificationCenter.shouldSuppressDuplicate(key, nowMs = 1_000L))
+        assertTrue(com.example.notifications.NotificationCenter.shouldSuppressDuplicate(key, nowMs = 5_000L))
+        assertFalse(com.example.notifications.NotificationCenter.shouldSuppressDuplicate(key, nowMs = 15_000L))
+
+        val id1 = com.example.notifications.NotificationCenter.notificationIdFor("message", "req-42", "Hola", "Texto")
+        val id2 = com.example.notifications.NotificationCenter.notificationIdFor("message", "req-42", "Otro", "Texto 2")
+        val id3 = com.example.notifications.NotificationCenter.notificationIdFor("message", "req-99", "Hola", "Texto")
+        assertEquals(id1, id2)
+        assertTrue(id1 > 0 && id1 != id3)
+
+        assertTrue(com.example.notifications.NotificationCenter.isBadConfigMessage("HTTP 403 FIS_AUTH_ERROR"))
+        assertTrue(com.example.notifications.NotificationCenter.isBadConfigMessage("Firebase Installations BAD_CONFIG"))
+        assertFalse(com.example.notifications.NotificationCenter.isBadConfigMessage("Socket timeout"))
+    }
+
+    @Test
+    fun testMessagesAndNotificationsSchemaFallbackParsing() {
+        val msgJson = """
+            [
+              {
+                "id": "m-alt",
+                "request_id": null,
+                "job_request_id": "req-alt-1",
+                "sender_id": "u1",
+                "receiver_id": "u2",
+                "sender_name": "Carlos",
+                "text": null,
+                "body": "Hola desde columna body",
+                "is_read": null,
+                "read": true,
+                "created_at": "2026-12-01T10:15:00Z"
+              }
+            ]
+        """.trimIndent()
+        val parsedMsgs = SupabaseOfiYaRepository.parseMessagesJsonInternal(msgJson, "")
+        assertEquals(1, parsedMsgs.size)
+        assertEquals("req-alt-1", parsedMsgs[0].requestId)
+        assertEquals("Hola desde columna body", parsedMsgs[0].text)
+        assertTrue(parsedMsgs[0].isRead)
+
+        val notifJson = """
+            [
+              {
+                "id": "n-alt",
+                "user_id": "u2",
+                "title": "Aviso",
+                "body": null,
+                "message": "Texto desde columna message",
+                "type": "message",
+                "request_id": null,
+                "job_request_id": "req-alt-1",
+                "read": null,
+                "is_read": true,
+                "created_at": "2026-12-01T10:16:00Z"
+              }
+            ]
+        """.trimIndent()
+        val parsedNotifs = SupabaseOfiYaRepository.parseNotificationsJsonInternal(notifJson)
+        assertEquals(1, parsedNotifs.size)
+        assertEquals("Texto desde columna message", parsedNotifs[0].body)
+        assertEquals("req-alt-1", parsedNotifs[0].requestId)
+        assertTrue(parsedNotifs[0].read)
+    }
+
+    @Test
+    fun testSupabaseAndRealtimeRetryBackoff() {
+        assertTrue(com.example.supabase.SupabaseClient.isTransientStatus(429))
+        assertTrue(com.example.supabase.SupabaseClient.isTransientStatus(502))
+        assertTrue(com.example.supabase.SupabaseClient.isTransientStatus(503))
+        assertTrue(com.example.supabase.SupabaseClient.isTransientStatus(504))
+        assertFalse(com.example.supabase.SupabaseClient.isTransientStatus(400))
+        assertFalse(com.example.supabase.SupabaseClient.isTransientStatus(404))
+        assertEquals(400L, com.example.supabase.SupabaseClient.backoffDelayMs(1))
+        assertEquals(900L, com.example.supabase.SupabaseClient.backoffDelayMs(2))
+
+        assertEquals(2_000L, com.example.supabase.SupabaseRealtimeClient.computeReconnectDelayMs(0))
+        assertEquals(4_000L, com.example.supabase.SupabaseRealtimeClient.computeReconnectDelayMs(1))
+        assertEquals(8_000L, com.example.supabase.SupabaseRealtimeClient.computeReconnectDelayMs(2))
+        assertEquals(16_000L, com.example.supabase.SupabaseRealtimeClient.computeReconnectDelayMs(3))
+        assertEquals(30_000L, com.example.supabase.SupabaseRealtimeClient.computeReconnectDelayMs(4))
+        assertEquals(30_000L, com.example.supabase.SupabaseRealtimeClient.computeReconnectDelayMs(10))
     }
 }

@@ -222,6 +222,11 @@ class SupabaseOfiYaRepository(
             if (ticketsRes.isSuccess && !ticketsRes.body.isNullOrBlank()) {
                 ticketsState.value = parseTicketsJson(ticketsRes.body)
             }
+
+            val reportsRes = supabaseClient.getResult(SupabaseConfig.Tables.REPORTS, "select=*&order=created_at.desc", requireAuth = true)
+            if (reportsRes.isSuccess && !reportsRes.body.isNullOrBlank()) {
+                reportsState.value = parseReportsJson(reportsRes.body)
+            }
         } catch (e: Exception) {
             Log.e("OfiYaRepo", "refreshAdminData error: ${e.message}", e)
         }
@@ -750,10 +755,21 @@ class SupabaseOfiYaRepository(
     override fun observeModerationReports(): Flow<List<ModerationReport>> = reportsState.asStateFlow()
 
     override suspend fun resolveModerationReport(reportId: String): Result<Unit> {
-        reportsState.value = reportsState.value.map {
-            if (it.id == reportId) it.copy(status = "resolved") else it
+        val payload = JSONObject().apply { put("status", "resolved") }.toString()
+        val res = supabaseClient.patchResult(
+            table = SupabaseConfig.Tables.REPORTS,
+            filterQuery = "id=eq.$reportId",
+            jsonPayload = payload,
+            requireAuth = true
+        )
+        return if (res.isSuccess) {
+            reportsState.value = reportsState.value.map {
+                if (it.id == reportId) it.copy(status = "resolved") else it
+            }
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalStateException(res.errorMessage ?: "Report resolve failed"))
         }
-        return Result.success(Unit)
     }
 
     override fun observeUsers(): Flow<List<UserAccount>> = usersState.asStateFlow()
@@ -898,13 +914,22 @@ class SupabaseOfiYaRepository(
     override suspend fun markNotificationRead(userId: String, notificationId: String): Result<Unit> {
         NotificationCenter.markAsRead(notificationId)
         if (userId.isBlank() || notificationId.isBlank()) return Result.success(Unit)
-        val payload = JSONObject().apply { put("read", true) }.toString()
-        val res = supabaseClient.patchResult(
+        val payloadRead = JSONObject().apply { put("read", true) }.toString()
+        var res = supabaseClient.patchResult(
             table = SupabaseConfig.Tables.NOTIFICATIONS,
             filterQuery = "id=eq.$notificationId&user_id=eq.$userId",
-            jsonPayload = payload,
+            jsonPayload = payloadRead,
             requireAuth = true
         )
+        if (!res.isSuccess && res.statusCode == 400) {
+            val payloadIsRead = JSONObject().apply { put("is_read", true) }.toString()
+            res = supabaseClient.patchResult(
+                table = SupabaseConfig.Tables.NOTIFICATIONS,
+                filterQuery = "id=eq.$notificationId&user_id=eq.$userId",
+                jsonPayload = payloadIsRead,
+                requireAuth = true
+            )
+        }
         return if (res.isSuccess) Result.success(Unit)
         else Result.failure(IllegalStateException(res.errorMessage ?: "Notification update failed"))
     }
@@ -912,23 +937,68 @@ class SupabaseOfiYaRepository(
     override suspend fun markAllNotificationsRead(userId: String): Result<Unit> {
         NotificationCenter.markAllAsRead()
         if (userId.isBlank()) return Result.success(Unit)
-        val payload = JSONObject().apply { put("read", true) }.toString()
-        val res = supabaseClient.patchResult(
+        val payloadRead = JSONObject().apply { put("read", true) }.toString()
+        var res = supabaseClient.patchResult(
             table = SupabaseConfig.Tables.NOTIFICATIONS,
             filterQuery = "user_id=eq.$userId&read=eq.false",
-            jsonPayload = payload,
+            jsonPayload = payloadRead,
             requireAuth = true
         )
+        if (!res.isSuccess && res.statusCode == 400) {
+            val payloadIsRead = JSONObject().apply { put("is_read", true) }.toString()
+            res = supabaseClient.patchResult(
+                table = SupabaseConfig.Tables.NOTIFICATIONS,
+                filterQuery = "user_id=eq.$userId&is_read=eq.false",
+                jsonPayload = payloadIsRead,
+                requireAuth = true
+            )
+        }
         return if (res.isSuccess) Result.success(Unit)
         else Result.failure(IllegalStateException(res.errorMessage ?: "Notification update failed"))
     }
 
     override suspend fun saveFcmTokenToProfile(userId: String, token: String): Result<Unit> {
         if (userId.isBlank() || token.isBlank()) return Result.success(Unit)
-        val payload = JSONObject().apply { put("fcm_token", token) }.toString()
-        val res = supabaseClient.patchResult(SupabaseConfig.Tables.PROFILES, "id=eq.$userId", payload, requireAuth = true)
-        return if (res.isSuccess) Result.success(Unit)
-        else Result.failure(IllegalStateException(res.errorMessage ?: "FCM token update failed"))
+        val profilePayload = JSONObject().apply { put("fcm_token", token) }.toString()
+        val profileRes = supabaseClient.patchResult(
+            SupabaseConfig.Tables.PROFILES,
+            "id=eq.$userId",
+            profilePayload,
+            requireAuth = true
+        )
+
+        // Also register token in device_tokens table for multi-device push delivery
+        val devicePayload = JSONObject().apply {
+            put("user_id", userId)
+            put("token", token)
+            put("fcm_token", token)
+            put("platform", "android")
+            put("updated_at", IsoDateUtil.millisToIso(System.currentTimeMillis()))
+        }.toString()
+        var deviceRes = supabaseClient.postResult(
+            table = SupabaseConfig.Tables.DEVICE_TOKENS,
+            jsonPayload = devicePayload,
+            upsert = true,
+            onConflict = "token",
+            requireAuth = true
+        )
+        if (!deviceRes.isSuccess && deviceRes.statusCode == 400) {
+            val minimalPayload = JSONObject().apply {
+                put("user_id", userId)
+                put("token", token)
+                put("platform", "android")
+            }.toString()
+            deviceRes = supabaseClient.postResult(
+                table = SupabaseConfig.Tables.DEVICE_TOKENS,
+                jsonPayload = minimalPayload,
+                upsert = true,
+                onConflict = "user_id,token",
+                requireAuth = true
+            )
+        }
+
+        return if (profileRes.isSuccess || deviceRes.isSuccess) Result.success(Unit)
+        else Result.failure(IllegalStateException(profileRes.errorMessage ?: deviceRes.errorMessage ?: "FCM token update failed"))
     }
 
     override suspend fun checkAppUpdate(currentVersionCode: Int): AppVersionInfo? {
@@ -1079,29 +1149,76 @@ class SupabaseOfiYaRepository(
         return result
     }
 
-    private fun parseMessagesJson(json: String, fallbackReqId: String): List<ChatMessage> {
-        val arr = JSONArray(json)
-        val result = mutableListOf<ChatMessage>()
-        for (i in 0 until arr.length()) {
-            val obj = arr.optJSONObject(i) ?: continue
-            result.add(
-                ChatMessage(
-                    id = obj.optString("id"),
-                    requestId = obj.optString("request_id").ifBlank { fallbackReqId },
-                    senderId = obj.optString("sender_id"),
-                    receiverId = obj.optString("receiver_id"),
-                    senderName = obj.optString("sender_name"),
-                    text = obj.optString("text"),
-                    timestampMillis = IsoDateUtil.parseIsoToMillis(obj.optString("created_at")),
-                    isRead = obj.optBoolean("is_read", false),
-                    sendStatus = MessageSendStatus.SENT
-                )
-            )
-        }
-        return result
-    }
+    private fun parseMessagesJson(json: String, fallbackReqId: String): List<ChatMessage> =
+        parseMessagesJsonInternal(json, fallbackReqId)
 
     companion object {
+        private fun JSONObject.optNonNullString(key: String, fallback: String = ""): String {
+            if (!has(key) || isNull(key)) return fallback
+            val value = optString(key, fallback)
+            return if (value == "null") fallback else value
+        }
+
+        internal fun parseMessagesJsonInternal(json: String, fallbackReqId: String): List<ChatMessage> {
+            val arr = JSONArray(json)
+            val result = mutableListOf<ChatMessage>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val reqId = obj.optNonNullString("request_id")
+                    .ifBlank { obj.optNonNullString("job_request_id") }
+                    .ifBlank { fallbackReqId }
+                val text = obj.optNonNullString("text")
+                    .ifBlank { obj.optNonNullString("body") }
+                    .ifBlank { obj.optNonNullString("message") }
+                val readFlag = if (obj.has("is_read") && !obj.isNull("is_read")) {
+                    obj.optBoolean("is_read", false)
+                } else {
+                    obj.optBoolean("read", false)
+                }
+                result.add(
+                    ChatMessage(
+                        id = obj.optNonNullString("id"),
+                        requestId = reqId,
+                        senderId = obj.optNonNullString("sender_id"),
+                        receiverId = obj.optNonNullString("receiver_id"),
+                        senderName = obj.optNonNullString("sender_name"),
+                        text = text,
+                        timestampMillis = IsoDateUtil.parseIsoToMillis(obj.optNonNullString("created_at")),
+                        isRead = readFlag,
+                        sendStatus = MessageSendStatus.SENT
+                    )
+                )
+            }
+            return result
+        }
+
+        internal fun parseNotificationsJsonInternal(json: String): List<OfiYaNotification> {
+            val arr = JSONArray(json)
+            val result = mutableListOf<OfiYaNotification>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val body = obj.optNonNullString("body").ifBlank { obj.optNonNullString("message") }
+                val readFlag = if (obj.has("read") && !obj.isNull("read")) {
+                    obj.optBoolean("read", false)
+                } else {
+                    obj.optBoolean("is_read", false)
+                }
+                result.add(
+                    OfiYaNotification(
+                        id = obj.optNonNullString("id"),
+                        userId = obj.optNonNullString("user_id"),
+                        title = obj.optNonNullString("title"),
+                        body = body,
+                        type = obj.optNonNullString("type", "system").ifBlank { "system" },
+                        requestId = obj.optNonNullString("request_id").ifBlank { obj.optNonNullString("job_request_id") },
+                        read = readFlag,
+                        timestampMillis = IsoDateUtil.parseIsoToMillis(obj.optNonNullString("created_at"))
+                    )
+                )
+            }
+            return result
+        }
+
         fun buildConversationsList(
             currentUserId: String,
             messages: List<ChatMessage>,
@@ -1174,21 +1291,23 @@ class SupabaseOfiYaRepository(
         }
     }
 
-    private fun parseNotificationsJson(json: String): List<OfiYaNotification> {
+    private fun parseNotificationsJson(json: String): List<OfiYaNotification> =
+        parseNotificationsJsonInternal(json)
+
+    private fun parseReportsJson(json: String): List<ModerationReport> {
         val arr = JSONArray(json)
-        val result = mutableListOf<OfiYaNotification>()
+        val result = mutableListOf<ModerationReport>()
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
             result.add(
-                OfiYaNotification(
+                ModerationReport(
                     id = obj.optString("id"),
-                    userId = obj.optString("user_id"),
-                    title = obj.optString("title"),
-                    body = obj.optString("body"),
-                    type = obj.optString("type", "system"),
-                    requestId = obj.optString("request_id"),
-                    read = obj.optBoolean("read", false),
-                    timestampMillis = IsoDateUtil.parseIsoToMillis(obj.optString("created_at"))
+                    reporterName = obj.optString("reporter_name").ifBlank { obj.optString("reporter_id") },
+                    targetName = obj.optString("target_name").ifBlank { obj.optString("target_type") },
+                    reason = obj.optString("reason"),
+                    details = obj.optString("details").ifBlank { obj.optString("description") },
+                    status = obj.optString("status", "open"),
+                    createdAtMillis = IsoDateUtil.parseIsoToMillis(obj.optString("created_at"))
                 )
             )
         }

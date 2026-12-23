@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.ofiya.kxmpzq"
     minSdk = 24
     targetSdk = 36
-    versionCode = 6
-    versionName = "1.4.0"
+    versionCode = 7
+    versionName = "1.5.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -140,6 +140,7 @@ dependencies {
   testImplementation(libs.androidx.junit)
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
+  testImplementation(libs.org.json)
   // Robolectric removed so CI tests never fetch android-all-instrumented from Maven Central (HTTP 429).
   // testImplementation(libs.robolectric)
   androidTestImplementation(platform(libs.androidx.compose.bom))

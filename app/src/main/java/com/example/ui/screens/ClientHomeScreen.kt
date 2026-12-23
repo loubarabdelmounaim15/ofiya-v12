@@ -153,6 +153,8 @@ fun ClientHomeScreen(
     onOpenCustomerHub: () -> Unit = {},
     favouriteIds: Set<String> = emptySet(),
     onToggleFavourite: (String) -> Unit = {},
+    pendingTradeSearch: String? = null,
+    onPendingTradeSearchConsumed: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -163,6 +165,15 @@ fun ClientHomeScreen(
     var selectedCraft by remember { mutableStateOf<CraftType?>(null) }
     var selectedCity by remember { mutableStateOf<SpanishCityInfo?>(null) }
     var isMapView by remember { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(pendingTradeSearch) {
+        if (!pendingTradeSearch.isNullOrBlank()) {
+            searchQuery = pendingTradeSearch
+            selectedCraft = null
+            isMapView = false
+            onPendingTradeSearchConsumed()
+        }
+    }
 
     // Advanced Filters & Sort
     var showFiltersPanel by remember { mutableStateOf(false) }

@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.localization.LocalLanguage
 import com.example.localization.LocalStrings
 import com.example.model.ChatMessage
 import com.example.model.MessageSendStatus
@@ -97,6 +98,8 @@ fun ChatScreen(
 ) {
     val context = LocalContext.current
     val strings = LocalStrings.current
+    val language = LocalLanguage.current
+    val timeLocale = remember(language.code) { Locale.forLanguageTag(language.code) }
     var textInput by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
@@ -326,9 +329,9 @@ fun ChatScreen(
 
                 items(messages, key = { it.id }) { msg ->
                     val isMe = msg.senderId == currentUserId && currentUserId.isNotBlank()
-                    val timeStr = remember(msg.timestampMillis) {
+                    val timeStr = remember(msg.timestampMillis, timeLocale) {
                         if (msg.timestampMillis <= 0L) ""
-                        else SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(msg.timestampMillis))
+                        else SimpleDateFormat("HH:mm", timeLocale).format(Date(msg.timestampMillis))
                     }
 
                     Column(

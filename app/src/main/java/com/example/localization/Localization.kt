@@ -394,6 +394,29 @@ interface TranslationStrings {
     val auditLogsTab: String
     val emptyQueueLabel: String
 
+    // V1.5.0 Centralized V2.3 & Admin Action Labels
+    val dueDateLabel: String
+    val privacyTypeExport: String
+    val privacyTypeDelete: String
+    val privacyTypeRectify: String
+    val hoursLabel: String
+    val materialEurLabel: String
+    val codePrefixLabel: String
+    val promoPrefixLabel: String
+    val vatIncludedLabel: String
+    val exportPdfShortBtn: String
+    val audienceAllLabel: String
+    val audienceClientsLabel: String
+    val audienceCraftsmenLabel: String
+    val markSentBtn: String
+    val statusApprovedLabel: String
+    val statusRejectedLabel: String
+    val statusPendingLabel: String
+    val statusResolvedLabel: String
+    val statusDraftLabel: String
+    val statusSentLabel: String
+    val errorInvalidDocTypeMismatch: String
+
     // Common
     val cancel: String
     val save: String

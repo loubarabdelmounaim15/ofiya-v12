@@ -19,6 +19,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -127,7 +128,7 @@ class MainActivity : ComponentActivity() {
             val deepLink by pendingDeepLink.collectAsState()
 
             ProvideLocalization(currentLanguage = currentLanguage) {
-                OfiYaTheme {
+                OfiYaTheme(darkTheme = isSystemInDarkTheme()) {
                     OfiYaApp(
                         viewModel = viewModel,
                         pendingDeepLink = deepLink,
@@ -171,6 +172,7 @@ fun OfiYaApp(
     val downloadState by viewModel.downloadState.collectAsState()
     val manualUpdateCheckStatus by viewModel.manualUpdateCheckStatus.collectAsState()
     val isRealtimeConnected by viewModel.isRealtimeConnected.collectAsState()
+    val pendingTradeSearch by viewModel.pendingTradeSearch.collectAsState()
 
     val fcmToken by NotificationCenter.fcmToken.collectAsState()
     val notifications by NotificationCenter.notifications.collectAsState()
@@ -519,6 +521,10 @@ fun OfiYaApp(
                                         favouriteIds = favouriteIds,
                                         onToggleFavourite = { craftsmanId ->
                                             viewModel.toggleFavourite(craftsmanId)
+                                        },
+                                        pendingTradeSearch = pendingTradeSearch,
+                                        onPendingTradeSearchConsumed = {
+                                            viewModel.consumePendingTradeSearch()
                                         }
                                     )
                                 }
@@ -910,9 +916,8 @@ fun OfiYaApp(
                 is NavRoute.TradesDirectory -> {
                     BackHandler { viewModel.navigateTo(NavRoute.Main) }
                     TradesDirectoryScreen(
-                        onTradeSelected = { _ ->
-                            viewModel.selectTab(0)
-                            viewModel.navigateTo(NavRoute.Main)
+                        onTradeSelected = { entry ->
+                            viewModel.openTradeSearch(entry.localizedName(currentLanguage.code))
                         },
                         onBackClick = { viewModel.navigateTo(NavRoute.Main) }
                     )

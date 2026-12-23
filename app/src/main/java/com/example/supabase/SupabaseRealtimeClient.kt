@@ -40,6 +40,7 @@ class SupabaseRealtimeClient(
     private var heartbeatJob: Job? = null
     private var reconnectJob: Job? = null
     private var shouldBeConnected = false
+    private var reconnectAttempt = 0
 
     private val _isConnected = MutableStateFlow(false)
     val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
@@ -59,6 +60,7 @@ class SupabaseRealtimeClient(
         webSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 Log.i("SupabaseRealtime", "Connected to Supabase Realtime")
+                reconnectAttempt = 0
                 _isConnected.value = true
                 joinMessagesChannel(webSocket, jwt)
                 startHeartbeat(webSocket)
@@ -87,6 +89,7 @@ class SupabaseRealtimeClient(
 
     fun disconnect() {
         shouldBeConnected = false
+        reconnectAttempt = 0
         reconnectJob?.cancel()
         reconnectJob = null
         heartbeatJob?.cancel()
@@ -144,6 +147,7 @@ class SupabaseRealtimeClient(
                 val data = obj.optJSONObject("payload")?.optJSONObject("data")
                 val record = data?.optJSONObject("record") ?: data?.optJSONObject("old_record")
                 val reqId = record?.optString("request_id")?.takeIf { it.isNotBlank() }
+                    ?: record?.optString("job_request_id")?.takeIf { it.isNotBlank() }
                 scope.launch {
                     onMessagesChanged(reqId)
                 }
@@ -162,8 +166,10 @@ class SupabaseRealtimeClient(
     private fun scheduleReconnect() {
         if (!shouldBeConnected) return
         if (reconnectJob?.isActive == true) return
+        val delayMs = computeReconnectDelayMs(reconnectAttempt)
+        reconnectAttempt = (reconnectAttempt + 1).coerceAtMost(6)
         reconnectJob = scope.launch {
-            delay(5000L)
+            delay(delayMs)
             if (shouldBeConnected) {
                 connect()
             }
@@ -172,5 +178,11 @@ class SupabaseRealtimeClient(
 
     companion object {
         private const val TOPIC_MESSAGES = "realtime:public:messages"
+
+        internal fun computeReconnectDelayMs(attempt: Int): Long {
+            val base = 2_000L
+            val shift = attempt.coerceIn(0, 4)
+            return (base shl shift).coerceAtMost(30_000L)
+        }
     }
 }

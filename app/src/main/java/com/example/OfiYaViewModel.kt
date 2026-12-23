@@ -120,6 +120,9 @@ class OfiYaViewModel(
     private val _actionErrorKey = MutableStateFlow<String?>(null)
     val actionErrorKey: StateFlow<String?> = _actionErrorKey.asStateFlow()
 
+    private val _pendingTradeSearch = MutableStateFlow<String?>(null)
+    val pendingTradeSearch: StateFlow<String?> = _pendingTradeSearch.asStateFlow()
+
     private var chatPollingJob: Job? = null
     private var lastSyncedUserId: String? = null
 
@@ -241,6 +244,16 @@ class OfiYaViewModel(
         _actionErrorKey.value = null
     }
 
+    fun openTradeSearch(query: String) {
+        _pendingTradeSearch.value = query.trim().ifBlank { null }
+        selectTab(0)
+        navigateTo(NavRoute.Main)
+    }
+
+    fun consumePendingTradeSearch() {
+        _pendingTradeSearch.value = null
+    }
+
     fun navigateTo(route: NavRoute) {
         _currentRoute.value = route
         persistRoute(route)
@@ -332,6 +345,8 @@ class OfiYaViewModel(
         stopChatPolling()
         realtimeClient.disconnect()
         authManager.signOut()
+        _actionErrorKey.value = null
+        _pendingTradeSearch.value = null
         selectTab(0)
         navigateTo(NavRoute.Auth)
     }

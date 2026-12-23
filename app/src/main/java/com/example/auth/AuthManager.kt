@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.util.Log
+import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
@@ -38,6 +39,7 @@ import java.util.TimeZone
 enum class AuthErrorKey {
     NONE,
     INVALID_CREDENTIALS,
+    INVALID_EMAIL,
     EMAIL_TAKEN,
     MISSING_FIELDS,
     WEAK_PASSWORD,
@@ -260,6 +262,10 @@ class AuthManager(
             _authError.value = AuthErrorKey.MISSING_FIELDS
             return Result.failure(IllegalArgumentException("missing_fields"))
         }
+        if (!isValidEmail(email)) {
+            _authError.value = AuthErrorKey.INVALID_EMAIL
+            return Result.failure(IllegalArgumentException("invalid_email"))
+        }
         if (!SupabaseConfig.isConfigured) {
             _authError.value = AuthErrorKey.SUPABASE_NOT_CONFIGURED
             return Result.failure(IllegalStateException("supabase_not_configured"))
@@ -299,6 +305,10 @@ class AuthManager(
         if (fullName.isBlank() || email.isBlank() || password.isBlank()) {
             _authError.value = AuthErrorKey.MISSING_FIELDS
             return Result.failure(IllegalArgumentException("missing_fields"))
+        }
+        if (!isValidEmail(email)) {
+            _authError.value = AuthErrorKey.INVALID_EMAIL
+            return Result.failure(IllegalArgumentException("invalid_email"))
         }
         if (password.length < 6) {
             _authError.value = AuthErrorKey.WEAK_PASSWORD
@@ -756,11 +766,20 @@ class AuthManager(
         tokenStore.clearSession()
         _currentUser.value = null
         clearAuthFeedback()
-        if (token.isNotBlank()) {
-            scope.launch {
+        scope.launch {
+            runCatching {
+                credentialManager.clearCredentialState(ClearCredentialStateRequest())
+            }
+            if (token.isNotBlank()) {
                 supabaseClient.authSignOut(token)
             }
         }
+    }
+
+    companion object {
+        private val EMAIL_REGEX = Regex("^[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}$")
+
+        fun isValidEmail(email: String): Boolean = EMAIL_REGEX.matches(email.trim())
     }
 
     private data class ParsedAuthSession(

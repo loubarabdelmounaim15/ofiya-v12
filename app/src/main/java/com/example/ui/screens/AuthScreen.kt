@@ -139,6 +139,7 @@ fun AuthScreen(
     val serverErrorText = when (authError) {
         AuthErrorKey.NONE -> null
         AuthErrorKey.INVALID_CREDENTIALS -> strings.errorInvalidCredentials
+        AuthErrorKey.INVALID_EMAIL -> strings.errorInvalidEmail
         AuthErrorKey.EMAIL_TAKEN -> strings.errorEmailTaken
         AuthErrorKey.MISSING_FIELDS -> strings.errorMissingFields
         AuthErrorKey.WEAK_PASSWORD -> strings.errorWeakPassword

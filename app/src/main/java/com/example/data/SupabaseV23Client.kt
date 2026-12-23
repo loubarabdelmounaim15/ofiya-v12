@@ -331,6 +331,34 @@ class SupabaseV23Client(
         else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
     }
 
+    suspend fun updateVerificationSubmissionStatus(id: String, status: String): V23Result<Unit> {
+        val payload = JSONObject().apply { put("status", status) }.toString()
+        val res = client.patchResult(SupabaseConfig.Tables.VERIFICATION_SUBMISSIONS, "id=eq.$id", payload, requireAuth = true)
+        return if (res.isSuccess) V23Result.Ok(Unit)
+        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+    }
+
+    suspend fun resolveDispute(id: String): V23Result<Unit> {
+        val payload = JSONObject().apply { put("status", "resolved") }.toString()
+        val res = client.patchResult(SupabaseConfig.Tables.DISPUTES, "id=eq.$id", payload, requireAuth = true)
+        return if (res.isSuccess) V23Result.Ok(Unit)
+        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+    }
+
+    suspend fun resolvePrivacyRequest(id: String): V23Result<Unit> {
+        val payload = JSONObject().apply { put("status", "resolved") }.toString()
+        val res = client.patchResult(SupabaseConfig.Tables.PRIVACY_REQUESTS, "id=eq.$id", payload, requireAuth = true)
+        return if (res.isSuccess) V23Result.Ok(Unit)
+        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+    }
+
+    suspend fun updatePushCampaignStatus(id: String, status: String): V23Result<Unit> {
+        val payload = JSONObject().apply { put("status", status) }.toString()
+        val res = client.patchResult(SupabaseConfig.Tables.PUSH_CAMPAIGNS, "id=eq.$id", payload, requireAuth = true)
+        return if (res.isSuccess) V23Result.Ok(Unit)
+        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+    }
+
     suspend fun fetchPartners(): V23Result<List<PartnerInfo>> {
         val res = client.getResult(SupabaseConfig.Tables.PARTNERS, "select=*&limit=30", requireAuth = true)
         if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)

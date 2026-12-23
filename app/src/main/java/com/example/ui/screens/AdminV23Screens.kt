@@ -202,10 +202,43 @@ fun AdminV23QueuesScreen(
                     "verify_queue" -> {
                         if (verifications.isEmpty()) item { EmptyStateText(strings.emptyQueueLabel) }
                         else items(verifications, key = { it.id }) { v ->
+                            val statusLabel = when (v.status.lowercase()) {
+                                "approved" -> strings.statusApprovedLabel
+                                "rejected" -> strings.statusRejectedLabel
+                                else -> strings.statusPendingLabel
+                            }
                             Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
-                                Column(modifier = Modifier.padding(14.dp)) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text("${v.documentType}: ${v.documentNumber}", fontWeight = FontWeight.Bold, color = CharcoalText)
-                                    Text("${v.status} · ${v.submittedAt}", fontSize = 11.sp, color = Charcoal600)
+                                    Text("$statusLabel · ${v.submittedAt}", fontSize = 11.sp, color = Charcoal600)
+                                    if (v.status.equals("pending", ignoreCase = true)) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(
+                                                onClick = {
+                                                    scope.launch {
+                                                        when (val r = v23Client.updateVerificationSubmissionStatus(v.id, "approved")) {
+                                                            is V23Result.Ok -> { feedbackMsg = strings.savedSuccessLabel; loadTab("verify_queue") }
+                                                            is V23Result.Err -> errorMsg = r.message
+                                                        }
+                                                    }
+                                                },
+                                                colors = ButtonDefaults.buttonColors(containerColor = StatusSuccess),
+                                                modifier = Modifier.height(48.dp)
+                                            ) { Text(strings.adminApprove, color = Color.White, maxLines = 1, softWrap = false) }
+                                            Button(
+                                                onClick = {
+                                                    scope.launch {
+                                                        when (val r = v23Client.updateVerificationSubmissionStatus(v.id, "rejected")) {
+                                                            is V23Result.Ok -> { feedbackMsg = strings.savedSuccessLabel; loadTab("verify_queue") }
+                                                            is V23Result.Err -> errorMsg = r.message
+                                                        }
+                                                    }
+                                                },
+                                                colors = ButtonDefaults.buttonColors(containerColor = StatusError),
+                                                modifier = Modifier.height(48.dp)
+                                            ) { Text(strings.adminRevoke, color = Color.White, maxLines = 1, softWrap = false) }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -213,11 +246,26 @@ fun AdminV23QueuesScreen(
                     "disputes" -> {
                         if (disputes.isEmpty()) item { EmptyStateText(strings.emptyQueueLabel) }
                         else items(disputes, key = { it.id }) { d ->
+                            val isResolved = d.status.equals("resolved", ignoreCase = true)
                             Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
-                                Column(modifier = Modifier.padding(14.dp)) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(d.reason, fontWeight = FontWeight.Bold, color = CharcoalText)
                                     Text(d.details, fontSize = 12.sp, color = Charcoal800)
-                                    Text("${d.status} · ${d.createdAt}", fontSize = 11.sp, color = Charcoal600)
+                                    Text("${if (isResolved) strings.statusResolvedLabel else strings.statusPendingLabel} · ${d.createdAt}", fontSize = 11.sp, color = Charcoal600)
+                                    if (!isResolved) {
+                                        Button(
+                                            onClick = {
+                                                scope.launch {
+                                                    when (val r = v23Client.resolveDispute(d.id)) {
+                                                        is V23Result.Ok -> { feedbackMsg = strings.savedSuccessLabel; loadTab("disputes") }
+                                                        is V23Result.Err -> errorMsg = r.message
+                                                    }
+                                                }
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                                            modifier = Modifier.height(48.dp)
+                                        ) { Text(strings.adminResolveBtn, color = Color.White, maxLines = 1, softWrap = false) }
+                                    }
                                 }
                             }
                         }
@@ -225,10 +273,31 @@ fun AdminV23QueuesScreen(
                     "privacy" -> {
                         if (privacyReqs.isEmpty()) item { EmptyStateText(strings.emptyQueueLabel) }
                         else items(privacyReqs, key = { it.id }) { p ->
+                            val isResolved = p.status.equals("resolved", ignoreCase = true)
+                            val typeLabel = when (p.requestType.lowercase()) {
+                                "export" -> strings.privacyTypeExport
+                                "delete" -> strings.privacyTypeDelete
+                                "rectify" -> strings.privacyTypeRectify
+                                else -> p.requestType
+                            }
                             Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
-                                Column(modifier = Modifier.padding(14.dp)) {
-                                    Text("${p.requestType.uppercase()} · ${p.status}", fontWeight = FontWeight.Bold, color = CharcoalText)
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("$typeLabel · ${if (isResolved) strings.statusResolvedLabel else strings.statusPendingLabel}", fontWeight = FontWeight.Bold, color = CharcoalText)
                                     Text(p.details, fontSize = 12.sp, color = Charcoal800)
+                                    if (!isResolved) {
+                                        Button(
+                                            onClick = {
+                                                scope.launch {
+                                                    when (val r = v23Client.resolvePrivacyRequest(p.id)) {
+                                                        is V23Result.Ok -> { feedbackMsg = strings.savedSuccessLabel; loadTab("privacy") }
+                                                        is V23Result.Err -> errorMsg = r.message
+                                                    }
+                                                }
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                                            modifier = Modifier.height(48.dp)
+                                        ) { Text(strings.adminResolveBtn, color = Color.White, maxLines = 1, softWrap = false) }
+                                    }
                                 }
                             }
                         }
@@ -240,8 +309,16 @@ fun AdminV23QueuesScreen(
                                     OutlinedTextField(value = pushTitle, onValueChange = { pushTitle = it }, label = { Text(strings.subjectLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                                     OutlinedTextField(value = pushBody, onValueChange = { pushBody = it }, label = { Text(strings.messageLabel) }, modifier = Modifier.fillMaxWidth())
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        listOf("all", "clients", "craftsmen").forEach { aud ->
-                                            FilterChip(selected = pushAudience == aud, onClick = { pushAudience = aud }, label = { Text(aud) })
+                                        listOf(
+                                            "all" to strings.audienceAllLabel,
+                                            "clients" to strings.audienceClientsLabel,
+                                            "craftsmen" to strings.audienceCraftsmenLabel
+                                        ).forEach { (aud, label) ->
+                                            FilterChip(
+                                                selected = pushAudience == aud,
+                                                onClick = { pushAudience = aud },
+                                                label = { Text(label, maxLines = 1, softWrap = false) }
+                                            )
                                         }
                                     }
                                     Button(
@@ -259,18 +336,38 @@ fun AdminV23QueuesScreen(
                                     ) {
                                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null)
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text(strings.save, color = Color.White)
+                                        Text(strings.save, color = Color.White, maxLines = 1, softWrap = false)
                                     }
                                 }
                             }
                         }
                         if (pushCampaigns.isEmpty()) item { EmptyStateText(strings.emptyCampaigns) }
                         else items(pushCampaigns, key = { it.id }) { c ->
+                            val audLabel = when (c.audience.lowercase()) {
+                                "clients" -> strings.audienceClientsLabel
+                                "craftsmen" -> strings.audienceCraftsmenLabel
+                                else -> strings.audienceAllLabel
+                            }
+                            val isDraft = c.status.equals("draft", ignoreCase = true)
                             Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
-                                Column(modifier = Modifier.padding(14.dp)) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(c.title, fontWeight = FontWeight.Bold, color = CharcoalText)
                                     Text(c.body, fontSize = 12.sp, color = Charcoal800)
-                                    Text("${c.audience} · ${c.status}", fontSize = 11.sp, color = Charcoal600)
+                                    Text("$audLabel · ${if (isDraft) strings.statusDraftLabel else strings.statusSentLabel}", fontSize = 11.sp, color = Charcoal600)
+                                    if (isDraft) {
+                                        Button(
+                                            onClick = {
+                                                scope.launch {
+                                                    when (val r = v23Client.updatePushCampaignStatus(c.id, "sent")) {
+                                                        is V23Result.Ok -> { feedbackMsg = strings.savedSuccessLabel; loadTab("push") }
+                                                        is V23Result.Err -> errorMsg = r.message
+                                                    }
+                                                }
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                                            modifier = Modifier.height(48.dp)
+                                        ) { Text(strings.markSentBtn, color = Color.White, maxLines = 1, softWrap = false) }
+                                    }
                                 }
                             }
                         }

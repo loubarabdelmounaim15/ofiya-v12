@@ -130,12 +130,59 @@ object NotificationCenter {
         }.getOrNull()
     }
 
+    private val recentNotificationTimestamps = LinkedHashMap<String, Long>()
+    private const val DEDUP_WINDOW_MS = 10_000L
+
+    internal fun shouldSuppressDuplicate(
+        dedupKey: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (dedupKey.isBlank()) return false
+        synchronized(recentNotificationTimestamps) {
+            val iterator = recentNotificationTimestamps.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                if (nowMs - entry.value > DEDUP_WINDOW_MS) {
+                    iterator.remove()
+                }
+            }
+            val lastSeen = recentNotificationTimestamps[dedupKey]
+            if (lastSeen != null && (nowMs - lastSeen) <= DEDUP_WINDOW_MS) {
+                return true
+            }
+            recentNotificationTimestamps[dedupKey] = nowMs
+            while (recentNotificationTimestamps.size > 64) {
+                val firstKey = recentNotificationTimestamps.keys.firstOrNull() ?: break
+                recentNotificationTimestamps.remove(firstKey)
+            }
+            return false
+        }
+    }
+
+    internal fun notificationIdFor(type: String, requestId: String, title: String, message: String): Int {
+        val seed = if (requestId.isNotBlank()) "$type:$requestId" else "$type:$title:$message"
+        return (seed.hashCode() and 0x7FFFFFFF).coerceAtLeast(1)
+    }
+
+    internal fun isBadConfigMessage(message: String?): Boolean {
+        if (message.isNullOrBlank()) return false
+        val upper = message.uppercase()
+        return upper.contains("BAD_CONFIG") ||
+            upper.contains("FIS_AUTH_ERROR") ||
+            upper.contains("FIREBASE INSTALLATIONS") ||
+            upper.contains("403") ||
+            upper.contains("INVALID CONFIGURATION")
+    }
+
     private fun isBadConfigFailure(error: Throwable?): Boolean {
         var current: Throwable? = error
         while (current != null) {
             if (current is FirebaseInstallationsException &&
                 current.status == FirebaseInstallationsException.Status.BAD_CONFIG
             ) {
+                return true
+            }
+            if (isBadConfigMessage(current.message)) {
                 return true
             }
             current = current.cause
@@ -282,8 +329,9 @@ object NotificationCenter {
             .setContentIntent(pendingIntent)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
 
+        val notifId = notificationIdFor(type, requestId, title, message)
         try {
-            manager.notify((System.currentTimeMillis() % 100000).toInt(), builder.build())
+            manager.notify(notifId, builder.build())
         } catch (se: SecurityException) {
             Log.w("NotificationCenter", "Notification permission denied: ${se.message}")
         }
@@ -317,9 +365,17 @@ class OfiYaFirebaseMessagingService : FirebaseMessagingService() {
             else -> NotificationCenter.CHANNEL_REQUESTS
         }
 
-        if (title.isNotBlank() || body.isNotBlank()) {
+        val messageId = remoteMessage.messageId.orEmpty()
+        val dedupKey = if (messageId.isNotBlank()) {
+            "fcm:$messageId"
+        } else {
+            "$type:$requestId:$title:$body"
+        }
+
+        if ((title.isNotBlank() || body.isNotBlank()) && !NotificationCenter.shouldSuppressDuplicate(dedupKey)) {
             NotificationCenter.addNotification(
                 OfiYaNotification(
+                    id = messageId.ifBlank { UUID.randomUUID().toString() },
                     title = title,
                     body = body,
                     type = type,

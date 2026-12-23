@@ -2,12 +2,14 @@ package com.example.supabase
 
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 data class SupabaseHttpResult(
@@ -220,7 +222,7 @@ class SupabaseClient(
         table: String,
         queryParams: String = "select=*",
         requireAuth: Boolean = true
-    ): SupabaseHttpResult = executeWithRetry(requireAuth) { headers ->
+    ): SupabaseHttpResult = executeWithRetry(requireAuth, isIdempotentGet = true) { headers ->
         val suffix = if (queryParams.isNotBlank()) "?$queryParams" else ""
         val url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/$table$suffix"
         Request.Builder()
@@ -283,6 +285,7 @@ class SupabaseClient(
 
     private suspend fun executeWithRetry(
         requireAuth: Boolean,
+        isIdempotentGet: Boolean = false,
         buildRequest: (headers: Map<String, String>) -> Request
     ): SupabaseHttpResult = withContext(Dispatchers.IO) {
         if (!SupabaseConfig.isConfigured) {
@@ -298,48 +301,81 @@ class SupabaseClient(
             }
         }
 
-        try {
-            val initialHeaders = buildPostgrestHeaders(SupabaseConfig.SUPABASE_ANON_KEY, jwt, requireAuth)
-            val firstRes = client.newCall(buildRequest(initialHeaders)).execute().use { response ->
-                val rawBody = response.body?.string()
-                if (response.isSuccessful) {
-                    SupabaseHttpResult(response.code, body = rawBody)
-                } else {
-                    parseError(response.code, rawBody, response.message)
-                }
-            }
+        val maxTransientAttempts = if (isIdempotentGet) 3 else 1
+        var attempt = 0
+        var lastResult = SupabaseHttpResult(-1, errorCode = "network", errorMessage = "Network error")
 
-            if (firstRes.statusCode == 401 && onUnauthorizedRefresh != null) {
-                val refreshed = onUnauthorizedRefresh.invoke()
-                val newJwt = if (refreshed) userJwtToken() else null
-                if (!newJwt.isNullOrBlank()) {
-                    val retryHeaders = buildPostgrestHeaders(SupabaseConfig.SUPABASE_ANON_KEY, newJwt, requireAuth)
-                    return@withContext client.newCall(buildRequest(retryHeaders)).execute().use { retryResponse ->
-                        val retryBody = retryResponse.body?.string()
-                        if (retryResponse.isSuccessful) {
-                            SupabaseHttpResult(retryResponse.code, body = retryBody)
-                        } else {
-                            parseError(retryResponse.code, retryBody, retryResponse.message)
-                        }
-                    }
-                } else if (!requireAuth && jwt != null) {
-                    // If user session JWT expired on a public read, fall back cleanly to anon headers
-                    val anonHeaders = buildPostgrestHeaders(SupabaseConfig.SUPABASE_ANON_KEY, null, requireAuth = false)
-                    return@withContext client.newCall(buildRequest(anonHeaders)).execute().use { retryResponse ->
-                        val retryBody = retryResponse.body?.string()
-                        if (retryResponse.isSuccessful) {
-                            SupabaseHttpResult(retryResponse.code, body = retryBody)
-                        } else {
-                            parseError(retryResponse.code, retryBody, retryResponse.message)
-                        }
+        while (attempt < maxTransientAttempts) {
+            attempt++
+            try {
+                val initialHeaders = buildPostgrestHeaders(SupabaseConfig.SUPABASE_ANON_KEY, jwt, requireAuth)
+                val firstRes = client.newCall(buildRequest(initialHeaders)).execute().use { response ->
+                    val rawBody = response.body?.string()
+                    if (response.isSuccessful) {
+                        SupabaseHttpResult(response.code, body = rawBody)
+                    } else {
+                        parseError(response.code, rawBody, response.message)
                     }
                 }
-            }
 
-            firstRes
-        } catch (e: Exception) {
-            Log.e("SupabaseClient", "Request failed: ${e.message}", e)
-            SupabaseHttpResult(-1, errorCode = "network", errorMessage = e.message ?: "Network error")
+                if (firstRes.statusCode == 401 && onUnauthorizedRefresh != null) {
+                    val refreshed = onUnauthorizedRefresh.invoke()
+                    val newJwt = if (refreshed) userJwtToken() else null
+                    if (!newJwt.isNullOrBlank()) {
+                        val retryHeaders = buildPostgrestHeaders(SupabaseConfig.SUPABASE_ANON_KEY, newJwt, requireAuth)
+                        return@withContext client.newCall(buildRequest(retryHeaders)).execute().use { retryResponse ->
+                            val retryBody = retryResponse.body?.string()
+                            if (retryResponse.isSuccessful) {
+                                SupabaseHttpResult(retryResponse.code, body = retryBody)
+                            } else {
+                                parseError(retryResponse.code, retryBody, retryResponse.message)
+                            }
+                        }
+                    } else if (!requireAuth && jwt != null) {
+                        // If user session JWT expired on a public read, fall back cleanly to anon headers
+                        val anonHeaders = buildPostgrestHeaders(SupabaseConfig.SUPABASE_ANON_KEY, null, requireAuth = false)
+                        return@withContext client.newCall(buildRequest(anonHeaders)).execute().use { retryResponse ->
+                            val retryBody = retryResponse.body?.string()
+                            if (retryResponse.isSuccessful) {
+                                SupabaseHttpResult(retryResponse.code, body = retryBody)
+                            } else {
+                                parseError(retryResponse.code, retryBody, retryResponse.message)
+                            }
+                        }
+                    }
+                }
+
+                if (isIdempotentGet && isTransientStatus(firstRes.statusCode) && attempt < maxTransientAttempts) {
+                    delay(backoffDelayMs(attempt))
+                    lastResult = firstRes
+                    continue
+                }
+
+                return@withContext firstRes
+            } catch (e: IOException) {
+                Log.w("SupabaseClient", "Transient IO error (attempt $attempt/$maxTransientAttempts): ${e.message}")
+                lastResult = SupabaseHttpResult(-1, errorCode = "network", errorMessage = e.message ?: "Network error")
+                if (isIdempotentGet && attempt < maxTransientAttempts) {
+                    delay(backoffDelayMs(attempt))
+                    continue
+                }
+                return@withContext lastResult
+            } catch (e: Exception) {
+                Log.e("SupabaseClient", "Request failed: ${e.message}", e)
+                return@withContext SupabaseHttpResult(-1, errorCode = "network", errorMessage = e.message ?: "Network error")
+            }
+        }
+        lastResult
+    }
+
+    companion object {
+        internal fun isTransientStatus(statusCode: Int): Boolean =
+            statusCode == 429 || statusCode == 502 || statusCode == 503 || statusCode == 504
+
+        internal fun backoffDelayMs(attempt: Int): Long = when (attempt) {
+            1 -> 400L
+            2 -> 900L
+            else -> 1500L
         }
     }
 }

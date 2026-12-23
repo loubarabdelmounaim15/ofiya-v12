@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
+import android.location.LocationManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -122,12 +123,7 @@ fun SpainInteractiveMap(
     var focusedCraftsman by remember { mutableStateOf<Craftsman?>(craftsmen.firstOrNull()) }
     var userLocation by remember { mutableStateOf<Location?>(null) }
     var hasLocationPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            ) == PackageManager.PERMISSION_GRANTED
-        )
+        mutableStateOf(hasAnyLocationPermission(context))
     }
     var permissionDeniedOnce by remember { mutableStateOf(false) }
 
@@ -135,10 +131,13 @@ fun SpainInteractiveMap(
     var mapStyleRef by remember { mutableStateOf<Style?>(null) }
     var styleLoadError by remember { mutableStateOf(false) }
     var styleReloadToken by remember { mutableIntStateOf(0) }
+    val markerCraftsmanMap = remember { mutableMapOf<Long, Craftsman>() }
 
     val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val granted = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         hasLocationPermission = granted
         permissionDeniedOnce = !granted
         if (granted) {
@@ -198,6 +197,7 @@ fun SpainInteractiveMap(
     }
 
     DisposableEffect(lifecycleOwner, mapView) {
+        var isDestroyed = false
         val currentState = lifecycleOwner.lifecycle.currentState
         if (currentState.isAtLeast(Lifecycle.State.STARTED)) {
             runCatching { mapView.onStart() }
@@ -207,18 +207,26 @@ fun SpainInteractiveMap(
         }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> runCatching { mapView.onStart() }
-                Lifecycle.Event.ON_RESUME -> runCatching { mapView.onResume() }
-                Lifecycle.Event.ON_PAUSE -> runCatching { mapView.onPause() }
-                Lifecycle.Event.ON_STOP -> runCatching { mapView.onStop() }
-                Lifecycle.Event.ON_DESTROY -> runCatching { mapView.onDestroy() }
+                Lifecycle.Event.ON_START -> if (!isDestroyed) runCatching { mapView.onStart() }
+                Lifecycle.Event.ON_RESUME -> if (!isDestroyed) runCatching { mapView.onResume() }
+                Lifecycle.Event.ON_PAUSE -> if (!isDestroyed) runCatching { mapView.onPause() }
+                Lifecycle.Event.ON_STOP -> if (!isDestroyed) runCatching { mapView.onStop() }
+                Lifecycle.Event.ON_DESTROY -> {
+                    if (!isDestroyed) {
+                        isDestroyed = true
+                        runCatching { mapView.onDestroy() }
+                    }
+                }
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            runCatching { mapView.onDestroy() }
+            if (!isDestroyed) {
+                isDestroyed = true
+                runCatching { mapView.onDestroy() }
+            }
         }
     }
 
@@ -250,23 +258,27 @@ fun SpainInteractiveMap(
         val map = mapRef ?: return@LaunchedEffect
         if (mapStyleRef == null) return@LaunchedEffect
         runCatching {
+            markerCraftsmanMap.clear()
             @Suppress("DEPRECATION")
             map.clear()
             sortedCraftsmen.forEach { craftsman ->
                 @Suppress("DEPRECATION")
-                map.addMarker(
+                val marker = map.addMarker(
                     MarkerOptions()
                         .position(LatLng(craftsman.latitude, craftsman.longitude))
                         .title(craftsman.name)
                         .snippet("${craftsman.city} • ${craftsman.pricePerHour.toInt()} €/h")
                 )
+                markerCraftsmanMap[marker.id] = craftsman
             }
             @Suppress("DEPRECATION")
             map.setOnMarkerClickListener { marker ->
-                val match = sortedCraftsmen.firstOrNull {
-                    kotlin.math.abs(it.latitude - marker.position.latitude) < 0.01 &&
-                        kotlin.math.abs(it.longitude - marker.position.longitude) < 0.01
-                }
+                val match = markerCraftsmanMap[marker.id]
+                    ?: sortedCraftsmen.firstOrNull {
+                        it.name == marker.title &&
+                            kotlin.math.abs(it.latitude - marker.position.latitude) < 0.01 &&
+                            kotlin.math.abs(it.longitude - marker.position.longitude) < 0.01
+                    }
                 if (match != null) {
                     focusedCraftsman = match
                 }
@@ -332,7 +344,12 @@ fun SpainInteractiveMap(
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
                         onClick = {
-                            permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                            permissionLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                )
+                            )
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
@@ -717,13 +734,21 @@ fun SpainInteractiveMap(
     }
 }
 
-@SuppressLint("MissingPermission")
-private fun enableLocationPuckIfPermitted(context: Context, map: MapLibreMap, style: Style) {
-    val granted = ContextCompat.checkSelfPermission(
+private fun hasAnyLocationPermission(context: Context): Boolean {
+    val fine = ContextCompat.checkSelfPermission(
         context,
         Manifest.permission.ACCESS_FINE_LOCATION
     ) == PackageManager.PERMISSION_GRANTED
-    if (!granted) return
+    val coarse = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_COARSE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
+    return fine || coarse
+}
+
+@SuppressLint("MissingPermission")
+private fun enableLocationPuckIfPermitted(context: Context, map: MapLibreMap, style: Style) {
+    if (!hasAnyLocationPermission(context)) return
     runCatching {
         val locationComponent = map.locationComponent
         locationComponent.activateLocationComponent(
@@ -736,27 +761,48 @@ private fun enableLocationPuckIfPermitted(context: Context, map: MapLibreMap, st
 }
 
 @SuppressLint("MissingPermission")
+private fun fetchLastKnownFromLocationManager(context: Context): Location? {
+    return runCatching {
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+        val gps = runCatching { lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
+        val net = runCatching { lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull()
+        when {
+            gps != null && net != null -> if (gps.time >= net.time) gps else net
+            gps != null -> gps
+            else -> net
+        }
+    }.getOrNull()
+}
+
+@SuppressLint("MissingPermission")
 private fun fetchUserGpsLocation(context: Context, onLocationResult: (Location) -> Unit) {
-    val granted = ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.ACCESS_FINE_LOCATION
-    ) == PackageManager.PERMISSION_GRANTED
-    if (!granted) return
+    if (!hasAnyLocationPermission(context)) return
     runCatching {
         val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
-        fusedLocationClient.lastLocation.addOnSuccessListener { location ->
-            if (location != null) {
-                onLocationResult(location)
-            } else {
-                fusedLocationClient
-                    .getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
-                    .addOnSuccessListener { fresh ->
-                        if (fresh != null) {
-                            onLocationResult(fresh)
+        fusedLocationClient.lastLocation
+            .addOnSuccessListener { location ->
+                if (location != null) {
+                    onLocationResult(location)
+                } else {
+                    fusedLocationClient
+                        .getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
+                        .addOnSuccessListener { fresh ->
+                            if (fresh != null) {
+                                onLocationResult(fresh)
+                            } else {
+                                fetchLastKnownFromLocationManager(context)?.let(onLocationResult)
+                            }
                         }
-                    }
+                        .addOnFailureListener {
+                            fetchLastKnownFromLocationManager(context)?.let(onLocationResult)
+                        }
+                }
             }
-        }
+            .addOnFailureListener {
+                fetchLastKnownFromLocationManager(context)?.let(onLocationResult)
+            }
+    }.onFailure {
+        fetchLastKnownFromLocationManager(context)?.let(onLocationResult)
     }
 }
 
