@@ -34,11 +34,11 @@ import com.example.ui.theme.AmberLight
 import com.example.ui.theme.AmberPrimary
 import com.example.ui.theme.LocalReducedMotion
 
-private val BrandCharcoalBg = Color(0xFF191814)
+private val BrandCharcoalBg = Color(0xFF212123)
 
 /**
- * Exact OfiYa brand emblem: decorated gold/amber letter O with house/roof inside,
- * dark charcoal background (#191814), and 'OfiYa' gold lettering below.
+ * Exact OfiYa brand emblem: thick orange/amber letter O on dark charcoal (#212123),
+ * house roof cutout inside the O, and tilted cream wrench with orange outline.
  */
 @Composable
 fun OfiYaBrandLogo(
@@ -106,10 +106,8 @@ fun OfiYaBrandLogo(
             Image(
                 painter = painterResource(id = R.drawable.ofiya_logo),
                 contentDescription = "OfiYa",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(2.dp)
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
             )
         }
     }

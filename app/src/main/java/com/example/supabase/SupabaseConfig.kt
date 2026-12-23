@@ -66,6 +66,7 @@ object SupabaseConfig {
         get() = SUPABASE_ANON_KEY.isNotBlank()
 
     object Tables {
+        // Active live tables currently queried against project knmbcwufwrbholirzlxa
         const val PROFILES = "profiles"
         const val CRAFTSMEN = "craftsmen"
         const val SERVICE_REQUESTS = "service_requests"
@@ -76,5 +77,34 @@ object SupabaseConfig {
         const val SUPPORT_TICKETS = "support_tickets"
         const val FAVOURITES = "favourites"
         const val APP_VERSIONS = "app_versions"
+
+        // Reference V5.1.0 schema constants (for migration alignment)
+        const val ADMIN_AUDIT_LOGS = "admin_audit_logs"
+        const val APP_UPDATES = "app_updates"
+        const val BLOCKED_USERS = "blocked_users"
+        const val DEVICE_TOKENS = "device_tokens"
+        const val DISPUTES = "disputes"
+        const val JOB_REQUESTS = "job_requests"
+        const val MAINTENANCE_REMINDERS = "maintenance_reminders"
+        const val PARTNER_ATTRIBUTIONS = "partner_attributions"
+        const val PARTNERS = "partners"
+        const val PAYMENT_SETTINGS = "payment_settings"
+        const val PRIVACY_REQUESTS = "privacy_requests"
+        const val PRO_JOB_DIARY = "pro_job_diary"
+        const val PRO_QUOTE_TEMPLATES = "pro_quote_templates"
+        const val PROFESSIONAL_PORTFOLIO = "professional_portfolio"
+        const val PROFESSIONAL_TRADES = "professional_trades"
+        const val PROFESSIONALS = "professionals"
+        const val PROMO_CODES = "promo_codes"
+        const val PROMO_REDEMPTIONS = "promo_redemptions"
+        const val PUSH_CAMPAIGNS = "push_campaigns"
+        const val QUOTES = "quotes"
+        const val REFERRALS = "referrals"
+        const val REPORTS = "reports"
+        const val SAVED_SEARCHES = "saved_searches"
+        const val SEASONAL_CAMPAIGNS = "seasonal_campaigns"
+        const val SUCCESS_STORIES = "success_stories"
+        const val TRADES = "trades"
+        const val VERIFICATION_SUBMISSIONS = "verification_submissions"
     }
 }

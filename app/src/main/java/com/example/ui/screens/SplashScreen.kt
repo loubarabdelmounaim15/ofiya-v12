@@ -104,7 +104,7 @@ fun SplashScreen(
             .fillMaxSize()
             .background(
                 Brush.radialGradient(
-                    colors = listOf(Charcoal800, Charcoal900, Charcoal950)
+                    colors = listOf(Color(0xFF2A2926), Color(0xFF212123), Charcoal950)
                 )
             ),
         contentAlignment = Alignment.Center
@@ -148,18 +148,29 @@ fun SplashScreen(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier.padding(24.dp)
         ) {
-            // Exact decorated gold "O" + house roof + "OfiYa" gold lettering on dark charcoal
+            // Exact OfiYa emblem (thick orange O, roof cutout, tilted cream wrench)
             OfiYaBrandLogo(
-                size = 196.dp,
+                size = 188.dp,
                 animatedHalo = true,
-                borderWidth = 2.5.dp,
+                borderWidth = 2.dp,
                 modifier = Modifier
                     .scale(logoEntranceScale)
                     .alpha(logoAlpha)
                     .testTag("splash_ofiya_logo")
             )
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Text(
+                text = "OfiYa",
+                fontSize = 36.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = AmberLight,
+                letterSpacing = 1.sp,
+                modifier = Modifier.alpha(logoAlpha)
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             AnimatedVisibility(
                 visible = visible,
@@ -176,11 +187,11 @@ fun SplashScreen(
                         color = Charcoal800
                     ) {
                         Text(
-                            text = "ESPAÑA",
+                            text = "EUROPA",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = AmberLight,
-                            letterSpacing = 2.5.sp,
+                            letterSpacing = 2.sp,
                             maxLines = 1,
                             softWrap = false,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)

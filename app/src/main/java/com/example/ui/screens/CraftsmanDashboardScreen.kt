@@ -62,12 +62,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.localization.LocalLanguage
 import com.example.localization.LocalStrings
 import com.example.model.CraftType
 import com.example.model.Craftsman
 import com.example.model.ServiceRequest
 import com.example.ui.components.AnimatedCraftIcon
+import com.example.ui.components.CsvExportActionCard
+import com.example.ui.components.InteractiveWorkTimerCard
 import com.example.ui.components.OfiYaBrandLogo
+import com.example.ui.components.TaxIdVerificationAndEuGuidanceCard
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberLight
@@ -108,6 +112,7 @@ fun CraftsmanDashboardScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
+    val currentLanguage = LocalLanguage.current
     val coroutineScope = rememberCoroutineScope()
     var availability by remember(craftsman.availability) { mutableStateOf(craftsman.availability) }
     var showEditDialog by remember { mutableStateOf(false) }
@@ -731,6 +736,27 @@ fun CraftsmanDashboardScreen(
                     onChat = { onOpenChatClick(req) }
                 )
             }
+        }
+
+        item {
+            InteractiveWorkTimerCard(
+                hourlyRate = craftsman.pricePerHour,
+                language = currentLanguage
+            )
+        }
+
+        item {
+            TaxIdVerificationAndEuGuidanceCard(
+                language = currentLanguage
+            )
+        }
+
+        item {
+            CsvExportActionCard(
+                requests = requests,
+                language = currentLanguage,
+                filePrefix = "ofiya_pro_${craftsman.id.ifBlank { "report" }}"
+            )
         }
     }
 

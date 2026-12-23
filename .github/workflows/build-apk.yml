@@ -75,7 +75,7 @@ jobs:
             echo "::warning::app/google-services.json not found in checkout; google-services plugin will be skipped."
           fi
 
-      - name: Run unit and Robolectric tests
+      - name: Run unit tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace
 
       - name: Build debug APK
@@ -92,7 +92,7 @@ jobs:
           "$APKSIGNER" verify --verbose --print-certs OfiYa.apk
           sha256sum OfiYa.apk | tee OfiYa.apk.sha256
           {
-            echo "### OfiYa v1.2.0 APK"
+            echo "### OfiYa v1.3.0 APK"
             echo '```'
             cat OfiYa.apk.sha256
             echo '```'
@@ -101,17 +101,17 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OfiYa-v1.2.0-APK
+          name: OfiYa-v1.3.0-APK
           path: |
             OfiYa.apk
             OfiYa.apk.sha256
 
-      - name: Publish or update GitHub Release v1.2.0
+      - name: Publish or update GitHub Release v1.3.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v1.2.0 >/dev/null 2>&1 || \
-            gh release create v1.2.0 \
-              --title "OfiYa v1.2.0" \
-              --notes "OfiYa 1.2.0 (versionCode 4). Direct APK download: install OfiYa.apk directly (do not install the Actions artifact ZIP). If Android reports a signature mismatch, uninstall the previous OfiYa build first, then install OfiYa.apk."
-          gh release upload v1.2.0 OfiYa.apk OfiYa.apk.sha256 --clobber
+          gh release view v1.3.0 >/dev/null 2>&1 || \
+            gh release create v1.3.0 \
+              --title "OfiYa v1.3.0" \
+              --notes "OfiYa 1.3.0 (versionCode 5). Direct APK download: install OfiYa.apk directly (do not install the Actions artifact ZIP). If Android reports a signature mismatch, uninstall the previous OfiYa build first, then install OfiYa.apk."
+          gh release upload v1.3.0 OfiYa.apk OfiYa.apk.sha256 --clobber

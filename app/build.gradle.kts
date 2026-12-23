@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.ofiya.kxmpzq"
     minSdk = 24
     targetSdk = 36
-    versionCode = 4
-    versionName = "1.2.0"
+    versionCode = 5
+    versionName = "1.3.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -69,15 +69,8 @@ android {
   }
   testOptions {
     unitTests {
-      isIncludeAndroidResources = true
-      all { testTask ->
-        testTask.dependsOn("prepareRobolectricOfflineDir")
-        testTask.systemProperty("robolectric.offline", "true")
-        testTask.systemProperty(
-          "robolectric.dependency.dir",
-          layout.buildDirectory.dir("robolectric-offline").get().asFile.absolutePath
-        )
-      }
+      // Plain JVM unit tests run hermetically with zero Maven Central runtime downloads (no Robolectric android-all).
+      isReturnDefaultValues = true
     }
   }
   dependenciesInfo {
@@ -95,17 +88,6 @@ secrets {
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
-
-val robolectricSdk by configurations.creating {
-  isCanBeConsumed = false
-  isCanBeResolved = true
-  isTransitive = false
-}
-
-tasks.register<Sync>("prepareRobolectricOfflineDir") {
-  from(robolectricSdk)
-  into(layout.buildDirectory.dir("robolectric-offline"))
-}
 
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
@@ -158,8 +140,8 @@ dependencies {
   testImplementation(libs.androidx.junit)
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
-  testImplementation(libs.robolectric)
-  robolectricSdk(libs.robolectric.android.all)
+  // Robolectric removed so CI tests never fetch android-all-instrumented from Maven Central (HTTP 429).
+  // testImplementation(libs.robolectric)
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
   androidTestImplementation(libs.androidx.espresso.core)

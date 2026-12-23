@@ -52,11 +52,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.localization.LocalLanguage
 import com.example.localization.LocalStrings
 import com.example.model.CraftType
 import com.example.model.Review
 import com.example.model.ServiceRequest
 import com.example.ui.components.AnimatedCraftIcon
+import com.example.ui.components.OfferExpiryBadge
 import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.theme.AmberLight
 import com.example.ui.theme.AmberContainer
@@ -358,6 +360,14 @@ fun ClientRequestCard(
                     text = "${request.address} • ${strings.preferenceLabel}: ${request.preferredDate} (${request.preferredTime})",
                     fontSize = 11.sp,
                     color = Charcoal600
+                )
+            }
+
+            if (request.status == "pending") {
+                Spacer(modifier = Modifier.height(8.dp))
+                OfferExpiryBadge(
+                    createdAtMillis = request.createdAtMillis,
+                    language = LocalLanguage.current
                 )
             }
 

@@ -107,6 +107,7 @@ fun NewBookingScreen(
         AppLanguage.ES -> listOf("Hoy", "Mañana", "En 2-3 días", "Fin de semana")
         AppLanguage.CA -> listOf("Avui", "Demà", "En 2-3 dies", "Cap de setmana")
         AppLanguage.EN -> listOf("Today", "Tomorrow", "In 2-3 days", "Weekend")
+        AppLanguage.FR -> listOf("Aujourd'hui", "Demain", "Dans 2-3 jours", "Week-end")
     }
     val timeOptions = listOf("09:00 - 12:00", "12:00 - 15:00", "15:00 - 18:00", "18:00 - 21:00")
 

@@ -7,6 +7,6 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
-    <color name="amber_notification">#FFE58A13</color>
-    <color name="charcoal_brand">#FF191814</color>
+    <color name="amber_notification">#FFEB9420</color>
+    <color name="charcoal_brand">#FF212123</color>
 </resources>

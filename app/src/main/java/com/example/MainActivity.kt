@@ -622,6 +622,7 @@ fun OfiYaApp(
                                             users = users,
                                             supportTickets = supportTickets,
                                             moderationReports = moderationReports,
+                                            allRequests = requests,
                                             onVerifyCraftsman = { id, verified ->
                                                 viewModel.verifyCraftsman(id, verified)
                                             },
@@ -932,6 +933,7 @@ private fun AppUpdateDialog(
         AppLanguage.ES -> info.releaseNotesEs
         AppLanguage.CA -> info.releaseNotesCa
         AppLanguage.EN -> info.releaseNotesEn
+        AppLanguage.FR -> info.releaseNotesEn.ifBlank { info.releaseNotesEs }
     }.ifBlank { info.releaseNotesEs.ifBlank { info.releaseNotesEn } }
 
     AlertDialog(

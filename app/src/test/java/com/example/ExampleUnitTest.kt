@@ -1,9 +1,13 @@
 package com.example
 
+import com.example.data.EuCountries
 import com.example.data.SpainData
 import com.example.data.SupabaseOfiYaRepository
+import com.example.data.TradeCatalog
+import com.example.localization.AppLanguage
 import com.example.localization.CatalanStrings
 import com.example.localization.EnglishStrings
+import com.example.localization.FrenchStrings
 import com.example.localization.SpanishStrings
 import com.example.localization.TranslationStrings
 import com.example.model.ChatMessage
@@ -16,6 +20,9 @@ import com.example.ui.screens.CraftsmanSortOption
 import com.example.ui.screens.sortCraftsmen
 import com.example.update.RemoteConfigUpdateKeys
 import com.example.update.UpdateManager
+import com.example.v5.OfiYaCsvExporter
+import com.example.v5.OfiYaV5Features
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -26,8 +33,9 @@ import org.junit.Test
 class ExampleUnitTest {
     @Test
     fun testApkVersionBump() {
-        assertTrue("versionCode must be >= 4 for 1.2.0", BuildConfig.VERSION_CODE >= 4)
-        assertEquals("1.2.0", BuildConfig.VERSION_NAME)
+        assertEquals(5, BuildConfig.VERSION_CODE)
+        assertEquals("1.3.0", BuildConfig.VERSION_NAME)
+        assertEquals("com.aistudio.ofiya.kxmpzq", BuildConfig.APPLICATION_ID)
     }
 
     @Test
@@ -306,7 +314,8 @@ class ExampleUnitTest {
 
     @Test
     fun testTranslationStringsCompletenessAcrossLanguages() {
-        val implementations: List<TranslationStrings> = listOf(SpanishStrings, CatalanStrings, EnglishStrings)
+        val implementations: List<TranslationStrings> = listOf(SpanishStrings, CatalanStrings, EnglishStrings, FrenchStrings)
+        assertEquals(AppLanguage.ES, AppLanguage.entries.first())
         implementations.forEach { strings ->
             assertTrue(strings.conversationsTitle.isNotBlank())
             assertTrue(strings.loadOlderMessagesBtn.isNotBlank())
@@ -381,5 +390,81 @@ class ExampleUnitTest {
         assertEquals("c-verified-mid-near", nearest.first().id)
         assertEquals("c-unverified-top-mid", nearest[1].id)
         assertEquals("c-unverified-cheap-far", nearest[2].id)
+    }
+
+    @Test
+    fun testGoogleServicesJsonPresentAndMatchesApp() {
+        val file = listOf(File("google-services.json"), File("app/google-services.json"))
+            .firstOrNull { it.exists() }
+        assertNotNull("app/google-services.json must be present in project checkout", file)
+        val raw = file!!.readText(Charsets.UTF_8)
+        assertTrue(raw.contains("\"project_id\": \"ofiya-48d4e\""))
+        assertTrue(raw.contains("\"package_name\": \"com.aistudio.ofiya.kxmpzq\""))
+        assertTrue(raw.contains("\"mobilesdk_app_id\": \"1:1029874944668:android:efefcde7b0fc2b9ba1f9a9\""))
+        assertTrue(raw.contains("\"project_number\": \"1029874944668\""))
+    }
+
+    @Test
+    fun testV5SpanishTaxIdAndEuValidation() {
+        assertTrue(OfiYaV5Features.validateSpanishTaxId("12345678Z").isValid)
+        assertFalse(OfiYaV5Features.validateSpanishTaxId("12345678A").isValid)
+        assertTrue(OfiYaV5Features.validateSpanishTaxId("X1234567L").isValid)
+        assertTrue(OfiYaV5Features.validateSpanishTaxId("A58818501").isValid)
+        assertFalse(OfiYaV5Features.validateSpanishTaxId("INVALID").isValid)
+        assertTrue(OfiYaV5Features.validateEuTaxId("12345678901234", "FR").isValid)
+        assertFalse(OfiYaV5Features.validateEuTaxId("12", "FR").isValid)
+    }
+
+    @Test
+    fun testV5WorkTimerOfferExpiryAndCashCode() {
+        var timer = OfiYaV5Features.WorkTimerState()
+        timer = timer.start(1_000L)
+        assertEquals(3_600_000L, timer.elapsedMillis(3_601_000L))
+        assertEquals("01:00:00", OfiYaV5Features.formatDurationHms(timer.elapsedMillis(3_601_000L)))
+        assertEquals(40.0, timer.billableEstimateEur(40.0, 3_601_000L), 0.01)
+        timer = timer.pause(1_801_000L)
+        assertFalse(timer.isRunning)
+        assertEquals(1_800_000L, timer.elapsedMillis(9_999_000L))
+        assertEquals(0L, timer.reset().elapsedMillis(9_999_000L))
+
+        val active = OfiYaV5Features.computeOfferExpiry(0L, 1_000L * 60L * 60L * 10L)
+        assertFalse(active.isExpired)
+        assertEquals("38h 00m", active.formatted)
+        val expired = OfiYaV5Features.computeOfferExpiry(0L, 1_000L * 60L * 60L * 49L)
+        assertTrue(expired.isExpired)
+
+        assertTrue(OfiYaV5Features.verifyCashConfirmationCode("4821", "4821"))
+        assertFalse(OfiYaV5Features.verifyCashConfirmationCode("4821", "0000"))
+    }
+
+    @Test
+    fun testV5CsvExporterAndCatalogAndEuCountries() {
+        assertTrue(EuCountries.ALL.size >= 7)
+        assertEquals("FR", EuCountries.byCode("fr").code)
+        assertTrue(TradeCatalog.search("fuga", "es").any { it.id == "plumber" })
+        assertTrue(TradeCatalog.search("solaire", "fr").any { it.id == "solar_installer" })
+        assertEquals("admin_audit_logs", SupabaseConfig.Tables.ADMIN_AUDIT_LOGS)
+        assertEquals("verification_submissions", SupabaseConfig.Tables.VERIFICATION_SUBMISSIONS)
+
+        val csv = OfiYaCsvExporter.exportRequestsToCsv(
+            listOf(
+                ServiceRequest(
+                    id = "req-1",
+                    status = "completed",
+                    craft = "plumber",
+                    city = "Madrid, Centro",
+                    postalCode = "28001",
+                    clientName = "Ana \"A.\"",
+                    craftsmanName = "Juan",
+                    urgency = "normal",
+                    estimatedPrice = 75.5,
+                    completionCode = "4821",
+                    createdAtMillis = 1_700_000_000_000L
+                )
+            )
+        )
+        assertTrue(csv.contains("\"Madrid, Centro\""))
+        assertTrue(csv.contains("\"Ana \"\"A.\"\"\""))
+        assertTrue(csv.contains("75.50"))
     }
 }

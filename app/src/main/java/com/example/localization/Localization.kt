@@ -6,8 +6,9 @@ import androidx.compose.runtime.compositionLocalOf
 
 enum class AppLanguage(val code: String, val displayName: String, val flag: String) {
     ES("es", "Español", "🇪🇸"),
-    CA("ca", "Català", "🏴"),
-    EN("en", "English", "🇬🇧")
+    EN("en", "English", "🇬🇧"),
+    FR("fr", "Français", "🇫🇷"),
+    CA("ca", "Català", "🏴")
 }
 
 interface TranslationStrings {
@@ -374,6 +375,7 @@ fun ProvideLocalization(
         AppLanguage.ES -> SpanishStrings
         AppLanguage.CA -> CatalanStrings
         AppLanguage.EN -> EnglishStrings
+        AppLanguage.FR -> FrenchStrings
     }
 
     CompositionLocalProvider(

@@ -43,13 +43,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.EuCountries
+import com.example.data.TradeCatalog
+import com.example.localization.LocalLanguage
 import com.example.localization.LocalStrings
 import com.example.model.CraftType
 import com.example.model.Craftsman
 import com.example.model.ModerationReport
+import com.example.model.ServiceRequest
 import com.example.model.SupportTicket
 import com.example.model.UserAccount
 import com.example.ui.components.AnimatedCraftIcon
+import com.example.ui.components.CsvExportActionCard
 import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
@@ -73,12 +78,14 @@ fun AdminPanelScreen(
     users: List<UserAccount> = emptyList(),
     supportTickets: List<SupportTicket>,
     moderationReports: List<ModerationReport> = emptyList(),
+    allRequests: List<ServiceRequest> = emptyList(),
     onVerifyCraftsman: (craftsmanId: String, verified: Boolean) -> Unit,
     onResolveTicket: (ticketId: String) -> Unit = {},
     onResolveReport: (reportId: String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
+    val currentLanguage = LocalLanguage.current
     var selectedTab by remember { mutableStateOf("verification") }
 
     Column(
@@ -578,6 +585,28 @@ fun AdminPanelScreen(
                     }
                 }
                 "categories" -> {
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = AmberContainer),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "EUROPA · ${EuCountries.ALL.size} EU countries · ${TradeCatalog.ENTRIES.size} catalog trades · ${CraftType.entries.size} core categories",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AmberDark,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+                    item {
+                        CsvExportActionCard(
+                            requests = allRequests,
+                            language = currentLanguage,
+                            filePrefix = "ofiya_admin_requests"
+                        )
+                    }
                     items(CraftType.entries.toTypedArray()) { craft ->
                         Card(
                             shape = RoundedCornerShape(14.dp),

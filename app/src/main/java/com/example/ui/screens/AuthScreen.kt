@@ -167,7 +167,7 @@ fun AuthScreen(
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)
             ) {
                 AppLanguage.entries.forEach { lang ->
                     val isSelected = currentLang == lang
@@ -175,7 +175,6 @@ fun AuthScreen(
                         shape = RoundedCornerShape(16.dp),
                         color = if (isSelected) AmberPrimary else Cream200,
                         modifier = Modifier
-                            .padding(start = 6.dp)
                             .minimumInteractiveComponentSize()
                             .clickable { onLanguageChange(lang) }
                             .testTag("lang_chip_${lang.code}")
@@ -187,7 +186,7 @@ fun AuthScreen(
                             color = if (isSelected) Color.White else CharcoalText,
                             maxLines = 1,
                             softWrap = false,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                         )
                     }
                 }
@@ -332,6 +331,7 @@ fun AuthScreen(
                         AppLanguage.ES -> "14D GRATIS • 3 €/m"
                         AppLanguage.CA -> "14D GRATIS • 3 €/m"
                         AppLanguage.EN -> "14D FREE • €3/mo"
+                        AppLanguage.FR -> "14J GRATUITS • 3 €/m"
                     }
                     RoleChoiceCard(
                         title = strings.roleCraftsmanTitle,

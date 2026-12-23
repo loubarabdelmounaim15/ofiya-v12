@@ -101,6 +101,7 @@ fun OnboardingScreen(
         AppLanguage.ES -> "14 DÍAS GRATIS • 3 €/MES"
         AppLanguage.CA -> "14 DIES GRATIS • 3 €/MES"
         AppLanguage.EN -> "14 DAYS FREE • €3/MO"
+        AppLanguage.FR -> "14 JOURS GRATUITS • 3 €/MOIS"
     }
 
     Column(
