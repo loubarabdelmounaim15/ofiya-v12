@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,7 +24,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -48,11 +52,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import com.example.localization.LocalLanguage
 import com.example.localization.LocalStrings
 import com.example.model.CraftType
@@ -61,6 +67,7 @@ import com.example.model.ServiceRequest
 import com.example.ui.components.AnimatedCraftIcon
 import com.example.ui.components.OfferExpiryBadge
 import com.example.ui.components.OfiYaBrandLogo
+import com.example.v5.OfiYaPdfGenerator
 import com.example.ui.theme.AmberLight
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
@@ -82,15 +89,19 @@ import com.example.ui.theme.StatusSuccess
 @Composable
 fun ClientRequestsScreen(
     requests: List<ServiceRequest>,
+    reviewedRequestIds: Set<String> = emptySet(),
     unreadMessageCount: Int = 0,
     onOpenMessages: () -> Unit = {},
     onOpenChat: (ServiceRequest) -> Unit,
     onSubmitReview: (Review) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val strings = LocalStrings.current
+    val currentLanguage = LocalLanguage.current
     var selectedStatusFilter by remember { mutableStateOf("all") }
     var reviewDialogRequest by remember { mutableStateOf<ServiceRequest?>(null) }
+    var locallyReviewedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val filteredRequests = when (selectedStatusFilter) {
         "pending" -> requests.filter { it.status == "pending" }
@@ -230,9 +241,29 @@ fun ClientRequestsScreen(
                 }
             } else {
                 items(filteredRequests, key = { it.id }) { req ->
+                    val alreadyReviewed = reviewedRequestIds.contains(req.id) || locallyReviewedIds.contains(req.id)
                     ClientRequestCard(
                         request = req,
+                        hasReviewed = alreadyReviewed,
                         onOpenChat = { onOpenChat(req) },
+                        onSharePdf = {
+                            try {
+                                val pdf = OfiYaPdfGenerator.generateRequestSummaryPdf(
+                                    context = context,
+                                    request = req,
+                                    languageCode = currentLanguage.code
+                                )
+                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdf)
+                                val share = Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/pdf"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(share, strings.shareQuotePdfBtn))
+                            } catch (e: Exception) {
+                                Toast.makeText(context, e.localizedMessage ?: strings.errorGenericLoad, Toast.LENGTH_SHORT).show()
+                            }
+                        },
                         onLeaveReview = { reviewDialogRequest = req }
                     )
                 }
@@ -247,6 +278,7 @@ fun ClientRequestsScreen(
             request = targetReq,
             onDismiss = { reviewDialogRequest = null },
             onSubmit = { rating, comment ->
+                locallyReviewedIds = locallyReviewedIds + targetReq.id
                 onSubmitReview(
                     Review(
                         requestId = targetReq.id,
@@ -267,7 +299,9 @@ fun ClientRequestsScreen(
 @Composable
 fun ClientRequestCard(
     request: ServiceRequest,
+    hasReviewed: Boolean = false,
     onOpenChat: () -> Unit,
+    onSharePdf: () -> Unit = {},
     onLeaveReview: () -> Unit
 ) {
     val strings = LocalStrings.current
@@ -446,13 +480,77 @@ fun ClientRequestCard(
                     )
                 }
 
-                if (request.status == "completed") {
+                OutlinedButton(
+                    onClick = onSharePdf,
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("request_share_pdf_${request.id}"),
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, AmberPrimary.copy(alpha = 0.65f))
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PictureAsPdf,
+                        contentDescription = null,
+                        tint = AmberDark,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = strings.shareQuotePdfBtn,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (request.status == "completed") {
+                Spacer(modifier = Modifier.height(8.dp))
+                if (hasReviewed) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = StatusSuccess.copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("request_reviewed_badge_${request.id}")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = StatusSuccess,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = strings.reviewSubmittedBadge,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = StatusSuccess,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                } else {
                     Button(
                         onClick = onLeaveReview,
-                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
                         modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp),
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("request_leave_review_${request.id}"),
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary)
                     ) {
@@ -460,9 +558,9 @@ fun ClientRequestCard(
                             imageVector = Icons.Default.Star,
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(15.dp)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = strings.leaveReviewBtn,
                             fontSize = 12.sp,

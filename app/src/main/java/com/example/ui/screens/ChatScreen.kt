@@ -34,6 +34,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -64,14 +65,10 @@ import com.example.localization.LocalStrings
 import com.example.model.ChatMessage
 import com.example.model.MessageSendStatus
 import com.example.ui.components.OfiYaBrandLogo
-import com.example.ui.theme.AmberLight
 import com.example.ui.theme.AmberPrimary
-import com.example.ui.theme.Charcoal600
 import com.example.ui.theme.Charcoal850
 import com.example.ui.theme.Charcoal900
-import com.example.ui.theme.Cream100
 import com.example.ui.theme.Cream200
-import com.example.ui.theme.Cream300
 import com.example.ui.theme.Cream50
 import com.example.ui.theme.StatusError
 import java.text.SimpleDateFormat
@@ -181,10 +178,10 @@ fun ChatScreen(
         },
         bottomBar = {
             Surface(
-                color = Cream100,
+                color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, Cream200)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Row(
                     modifier = Modifier
@@ -199,7 +196,7 @@ fun ChatScreen(
                             Text(
                                 text = strings.typeMessage,
                                 fontSize = 13.sp,
-                                color = Color(0xFFA8A29E)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         },
                         modifier = Modifier
@@ -207,8 +204,8 @@ fun ChatScreen(
                             .testTag("chat_input"),
                         shape = RoundedCornerShape(20.dp),
                         colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Cream50,
-                            unfocusedContainerColor = Cream50,
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                             focusedIndicatorColor = AmberPrimary
                         ),
                         singleLine = true
@@ -242,7 +239,7 @@ fun ChatScreen(
         Column(
             modifier = modifier
                 .fillMaxSize()
-                .background(Cream50)
+                .background(MaterialTheme.colorScheme.background)
                 .padding(innerPadding)
         ) {
             if (hasFailedMessages) {
@@ -278,7 +275,7 @@ fun ChatScreen(
                                 onClick = onLoadOlderMessages,
                                 enabled = !isLoading,
                                 shape = RoundedCornerShape(14.dp),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier
                                     .height(48.dp)
                                     .testTag("chat_load_older_button")
@@ -295,7 +292,7 @@ fun ChatScreen(
                                     text = strings.loadOlderMessagesBtn,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Charcoal850,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -320,7 +317,7 @@ fun ChatScreen(
                             Text(
                                 text = strings.emptyChat,
                                 fontSize = 13.sp,
-                                color = Charcoal600,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
                             )
                         }

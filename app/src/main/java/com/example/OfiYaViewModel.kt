@@ -54,7 +54,7 @@ sealed class NavRoute {
     object Conversations : NavRoute()
     object TradesDirectory : NavRoute()
     object CustomerV23Hub : NavRoute()
-    object ProV23Hub : NavRoute()
+    data class ProV23Hub(val initialTab: String = "diary") : NavRoute()
     object AdminV23Queues : NavRoute()
 }
 
@@ -223,7 +223,7 @@ class OfiYaViewModel(
     fun downloadAndInstallUpdate() {
         val info = _appUpdateInfo.value ?: return
         viewModelScope.launch {
-            updateManager.downloadAndInstallApk(info.downloadUrl)
+            updateManager.downloadAndInstallApk(info.downloadUrl, info.apkSha256)
         }
     }
 
@@ -600,6 +600,22 @@ class OfiYaViewModel(
         return res
     }
 
+    suspend fun submitAccountDeletionRequest(details: String): Result<Unit> {
+        val uid = currentUser.value?.id.orEmpty()
+        if (uid.isBlank()) return Result.failure(IllegalStateException("not_authenticated"))
+        return when (val res = v23Client.submitPrivacyRequest(
+            userId = uid,
+            requestType = "delete",
+            details = details.ifBlank { "RGPD account deletion request" }
+        )) {
+            is com.example.data.V23Result.Ok -> Result.success(Unit)
+            is com.example.data.V23Result.Err -> {
+                _actionErrorKey.value = "save_failed"
+                Result.failure(IllegalStateException(res.message))
+            }
+        }
+    }
+
     fun resolveSupportTicket(ticketId: String) {
         viewModelScope.launch {
             val res = repository.resolveSupportTicket(ticketId)
@@ -656,7 +672,10 @@ class OfiYaViewModel(
             is NavRoute.Conversations -> savedStateHandle[KEY_ROUTE_TYPE] = "conversations"
             is NavRoute.TradesDirectory -> savedStateHandle[KEY_ROUTE_TYPE] = "trades_directory"
             is NavRoute.CustomerV23Hub -> savedStateHandle[KEY_ROUTE_TYPE] = "customer_v23_hub"
-            is NavRoute.ProV23Hub -> savedStateHandle[KEY_ROUTE_TYPE] = "pro_v23_hub"
+            is NavRoute.ProV23Hub -> {
+                savedStateHandle[KEY_ROUTE_TYPE] = "pro_v23_hub"
+                savedStateHandle[KEY_PRO_HUB_TAB] = route.initialTab
+            }
             is NavRoute.AdminV23Queues -> savedStateHandle[KEY_ROUTE_TYPE] = "admin_v23_queues"
         }
     }
@@ -691,7 +710,10 @@ class OfiYaViewModel(
             "conversations" -> NavRoute.Conversations
             "trades_directory" -> NavRoute.TradesDirectory
             "customer_v23_hub" -> NavRoute.CustomerV23Hub
-            "pro_v23_hub" -> NavRoute.ProV23Hub
+            "pro_v23_hub" -> {
+                val tab = savedStateHandle.get<String>(KEY_PRO_HUB_TAB)?.ifBlank { "diary" } ?: "diary"
+                NavRoute.ProV23Hub(tab)
+            }
             "admin_v23_queues" -> NavRoute.AdminV23Queues
             else -> if (tokenStore.loadCachedUser() != null) NavRoute.Main else NavRoute.Splash
         }
@@ -710,5 +732,6 @@ class OfiYaViewModel(
         private const val KEY_CHAT_TITLE = "nav_chat_title"
         private const val KEY_CHAT_PHONE = "nav_chat_phone"
         private const val KEY_CHAT_PEER = "nav_chat_peer"
+        private const val KEY_PRO_HUB_TAB = "nav_pro_hub_tab"
     }
 }

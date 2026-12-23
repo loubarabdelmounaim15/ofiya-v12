@@ -153,7 +153,7 @@ jobs:
           fi
           sha256sum OfiYa.apk | tee OfiYa.apk.sha256
           {
-            echo "### OfiYa v1.7.0 APK"
+            echo "### OfiYa v1.8.0 APK"
             echo "- Verified APK SHA-1: \`$EXPECTED_SHA1\`"
             echo "- Verified APK SHA-256: \`$EXPECTED_SHA256\`"
             echo '```'
@@ -164,17 +164,17 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OfiYa-v1.7.0-APK
+          name: OfiYa-v1.8.0-APK
           path: |
             OfiYa.apk
             OfiYa.apk.sha256
 
-      - name: Publish or update GitHub Release v1.7.0
+      - name: Publish or update GitHub Release v1.8.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v1.7.0 >/dev/null 2>&1 || \
-            gh release create v1.7.0 \
-              --title "OfiYa v1.7.0" \
-              --notes "OfiYa 1.7.0 (versionCode 9). Permanent stable CI signing keystore (SHA-1 50:8F:4A:D1:81:36:C3:20:9B:64:00:1C:84:F2:A8:60:D3:F2:7E:42) so future v1.8.0+ updates install seamlessly over v1.7.0 without uninstalling; centralized localization across all screens/V5 cards/300-trade categories (ES/EN/FR/CA), 300-trade icon & dark-mode visual parity, and V2.3 customer/pro/admin CRUD & audit logging upgrades. Note: if upgrading from an older v1.6.0 CI build with a different key, uninstall once before installing v1.7.0."
-          gh release upload v1.7.0 OfiYa.apk OfiYa.apk.sha256 --clobber
+          gh release view v1.8.0 >/dev/null 2>&1 || \
+            gh release create v1.8.0 \
+              --title "OfiYa v1.8.0" \
+              --notes "OfiYa 1.8.0 (versionCode 10). Installs seamlessly over v1.7.0 using the permanent CI keystore (SHA-1 50:8F:4A:D1:81:36:C3:20:9B:64:00:1C:84:F2:A8:60:D3:F2:7E:42). Adds SHA-256 APK integrity verification & direct retry in the in-app updater with FR release notes, bespoke Canvas glyphs for all 300 trades, full dark mode polish, relevance-ranked search, review deduplication, shareable A4 PDF quotes with IVA 21% breakdown, pro DNI/NIE/CIF verification onboarding, and direct GDPR/RGPD account deletion requests."
+          gh release upload v1.8.0 OfiYa.apk OfiYa.apk.sha256 --clobber

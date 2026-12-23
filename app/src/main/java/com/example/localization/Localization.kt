@@ -459,6 +459,21 @@ interface TranslationStrings {
     val partnerInactiveLabel: String
     val releaseNotesV170: String
 
+    // V1.8.0 Updater Retry, Pro Verification Onboarding, Review Dedup, PDF Quote & RGPD Account Deletion
+    val retryDownloadBtn: String
+    val verifyIdentityBannerTitle: String
+    val verifyIdentityBannerDesc: String
+    val verifyNowBtn: String
+    val reviewSubmittedBadge: String
+    val shareQuotePdfBtn: String
+    val relevanceSortNote: String
+    val gdprDeleteAccountBtn: String
+    val gdprDeleteConfirmTitle: String
+    val gdprDeleteConfirmDesc: String
+    val gdprDeleteSubmittedMsg: String
+    val autoDetectedDocLabel: String
+    val releaseNotesV180: String
+
     // Common
     val cancel: String
     val save: String

@@ -107,17 +107,71 @@ enum class CraftsmanSortOption(val id: String) {
     NEAREST("nearest")
 }
 
+fun computeCraftsmanRelevanceScore(
+    craftsman: Craftsman,
+    query: String,
+    matchedBaseCrafts: Set<String> = emptySet(),
+    referenceCity: SpanishCityInfo? = null
+): Double {
+    var score = 0.0
+    if (craftsman.verified) score += 100.0
+    if (craftsman.availability == "available") score += 50.0
+    score += craftsman.rating * 10.0
+    score += craftsman.reviewCount.coerceAtMost(50) * 0.2
+
+    val q = query.trim().lowercase()
+    if (q.isNotEmpty()) {
+        if (craftsman.craft.equals(q, ignoreCase = true) ||
+            matchedBaseCrafts.contains(craftsman.craft.lowercase())
+        ) {
+            score += 120.0
+        }
+        if (craftsman.name.lowercase().contains(q)) {
+            score += 45.0
+        }
+        if (craftsman.city.lowercase().contains(q) ||
+            craftsman.province.lowercase().contains(q) ||
+            craftsman.postalCode.contains(q)
+        ) {
+            score += 35.0
+        }
+        if (referenceCity != null) {
+            val distKm = SpainData.calculateDistanceKm(
+                referenceCity.latitude,
+                referenceCity.longitude,
+                craftsman.latitude,
+                craftsman.longitude
+            )
+            score += 15.0 / (1.0 + distKm / 50.0)
+        }
+    }
+    return score
+}
+
 fun sortCraftsmen(
     craftsmen: List<Craftsman>,
     sortOption: CraftsmanSortOption,
-    referenceCity: SpanishCityInfo
+    referenceCity: SpanishCityInfo,
+    query: String = "",
+    matchedBaseCrafts: Set<String> = emptySet()
 ): List<Craftsman> = when (sortOption) {
-    CraftsmanSortOption.RECOMMENDED -> craftsmen.sortedWith(
-        compareByDescending<Craftsman> { it.verified }
-            .thenByDescending { it.availability == "available" }
-            .thenByDescending { it.rating }
-            .thenByDescending { it.reviewCount }
-    )
+    CraftsmanSortOption.RECOMMENDED -> {
+        if (query.isBlank()) {
+            craftsmen.sortedWith(
+                compareByDescending<Craftsman> { it.verified }
+                    .thenByDescending { it.availability == "available" }
+                    .thenByDescending { it.rating }
+                    .thenByDescending { it.reviewCount }
+            )
+        } else {
+            craftsmen.sortedWith(
+                compareByDescending<Craftsman> {
+                    computeCraftsmanRelevanceScore(it, query, matchedBaseCrafts, referenceCity)
+                }.thenByDescending { it.verified }
+                    .thenByDescending { it.rating }
+            )
+        }
+    }
     CraftsmanSortOption.TOP_RATED -> craftsmen.sortedWith(
         compareByDescending<Craftsman> { it.rating }.thenByDescending { it.reviewCount }
     )
@@ -229,7 +283,7 @@ fun ClientHomeScreen(
 
             matchesCraft && matchesCity && matchesRating && matchesAvailability && matchesDistance && matchesQuery
         }
-        sortCraftsmen(filtered, sortOption, referenceCity)
+        sortCraftsmen(filtered, sortOption, referenceCity, searchQuery, matchedBaseCrafts)
     }
 
     val hasActiveExtraFilters = minRating > 0.0 || maxDistanceKm != null || availableOnly
@@ -830,7 +884,16 @@ fun ClientHomeScreen(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
+                    if (sortOption == CraftsmanSortOption.RECOMMENDED && searchQuery.isNotBlank()) {
+                        Text(
+                            text = strings.relevanceSortNote,
+                            fontSize = 11.sp,
+                            color = AmberDark,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
                 }
 
                 if (isLoading && activeCraftsmen.isEmpty()) {

@@ -62,6 +62,7 @@ import androidx.core.content.FileProvider
 import com.example.auth.AuthManager
 import com.example.data.SupabaseV23Client
 import com.example.data.V23Result
+import com.example.localization.LocalLanguage
 import com.example.localization.LocalStrings
 import com.example.model.Craftsman
 import com.example.model.ProJobDiaryEntry
@@ -95,14 +96,19 @@ fun ProV23HubScreen(
     craftsman: Craftsman?,
     requests: List<ServiceRequest>,
     v23Client: SupabaseV23Client,
+    initialTab: String = "diary",
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBackClick)
     val strings = LocalStrings.current
+    val currentLanguage = LocalLanguage.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var selectedTab by remember { mutableStateOf("diary") }
+    var selectedTab by remember(initialTab) { mutableStateOf(initialTab) }
+    LaunchedEffect(initialTab) {
+        selectedTab = initialTab
+    }
     var isLoading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var feedbackMsg by remember { mutableStateOf<String?>(null) }
@@ -501,11 +507,38 @@ fun ProV23HubScreen(
                                     }
                                     OutlinedTextField(
                                         value = verifyDocNumber,
-                                        onValueChange = { verifyDocNumber = it.uppercase(); errorMsg = null },
+                                        onValueChange = { input ->
+                                            val upper = input.uppercase()
+                                            verifyDocNumber = upper
+                                            errorMsg = null
+                                            val check = OfiYaV5Features.validateSpanishTaxId(upper)
+                                            if (check.isValid && check.type in listOf(
+                                                    OfiYaV5Features.TaxIdValidationType.DNI,
+                                                    OfiYaV5Features.TaxIdValidationType.NIE,
+                                                    OfiYaV5Features.TaxIdValidationType.CIF
+                                                )
+                                            ) {
+                                                verifyDocType = check.type.name
+                                            }
+                                        },
                                         label = { Text("${strings.verifyIdentityTab} ($verifyDocType)") },
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth()
                                     )
+                                    if (verifyDocNumber.isNotBlank()) {
+                                        val liveCheck = OfiYaV5Features.validateSpanishTaxId(verifyDocNumber)
+                                        val detectedLabel = if (liveCheck.isValid) {
+                                            "${strings.autoDetectedDocLabel}: ${liveCheck.type.name} ✓"
+                                        } else {
+                                            "${strings.autoDetectedDocLabel}: ${strings.errorInvalidTaxId}"
+                                        }
+                                        Text(
+                                            text = detectedLabel,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (liveCheck.isValid) StatusSuccess else StatusError
+                                        )
+                                    }
                                     Button(
                                         enabled = currentUser != null,
                                         onClick = {
@@ -550,7 +583,11 @@ fun ProV23HubScreen(
                                     Button(
                                         onClick = {
                                             try {
-                                                val pdf = OfiYaPdfGenerator.generateRequestSummaryPdf(context, req)
+                                                val pdf = OfiYaPdfGenerator.generateRequestSummaryPdf(
+                                                    context = context,
+                                                    request = req,
+                                                    languageCode = currentLanguage.code
+                                                )
                                                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdf)
                                                 val share = Intent(Intent.ACTION_SEND).apply {
                                                     type = "application/pdf"

@@ -37,6 +37,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -67,17 +68,8 @@ import com.example.ui.components.AnimatedCraftIcon
 import com.example.ui.components.AnimatedTradeBadgeIcon
 import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.components.openGoogleMapsLocation
-import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberPrimary
-import com.example.ui.theme.Charcoal600
-import com.example.ui.theme.Charcoal700
-import com.example.ui.theme.Charcoal800
 import com.example.ui.theme.Charcoal900
-import com.example.ui.theme.CharcoalText
-import com.example.ui.theme.Cream100
-import com.example.ui.theme.Cream200
-import com.example.ui.theme.Cream300
-import com.example.ui.theme.Cream50
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -138,11 +130,11 @@ fun CraftsmanProfileScreen(
         },
         bottomBar = {
             Surface(
-                color = Cream50,
+                color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 8.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, Cream200)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Row(
                     modifier = Modifier
@@ -159,7 +151,7 @@ fun CraftsmanProfileScreen(
                             .height(48.dp)
                             .testTag("profile_chat_button"),
                         shape = RoundedCornerShape(12.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Charcoal800)
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Chat,
@@ -171,7 +163,7 @@ fun CraftsmanProfileScreen(
                         Text(
                             text = strings.chatShort,
                             fontWeight = FontWeight.SemiBold,
-                            color = CharcoalText,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
@@ -207,7 +199,7 @@ fun CraftsmanProfileScreen(
         LazyColumn(
             modifier = modifier
                 .fillMaxSize()
-                .background(Cream50)
+                .background(MaterialTheme.colorScheme.background)
                 .padding(innerPadding),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -216,8 +208,8 @@ fun CraftsmanProfileScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = Cream100),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
@@ -245,7 +237,7 @@ fun CraftsmanProfileScreen(
                                         text = craftsman.name,
                                         fontSize = 18.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = CharcoalText,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
@@ -265,13 +257,13 @@ fun CraftsmanProfileScreen(
                                         ?: getCraftLocalizedName(craftType, strings),
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = AmberDark
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                                 if (catalogEntry != null) {
                                     Text(
-                                        text = catalogEntry.categoryEs,
+                                        text = TradeCatalog.localizedCategory(catalogEntry.categoryEs, currentLanguage.code),
                                         fontSize = 11.sp,
-                                        color = Charcoal600
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 Row(
@@ -281,14 +273,14 @@ fun CraftsmanProfileScreen(
                                     Icon(
                                         imageVector = Icons.Default.LocationOn,
                                         contentDescription = null,
-                                        tint = Charcoal600,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
                                         text = "${craftsman.city}, ${craftsman.province} • ${craftsman.postalCode}",
                                         fontSize = 12.sp,
-                                        color = Charcoal600
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -300,7 +292,7 @@ fun CraftsmanProfileScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Cream200, RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp))
                                 .padding(horizontal = 8.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -320,7 +312,7 @@ fun CraftsmanProfileScreen(
                                         text = "${craftsman.rating}",
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = CharcoalText,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         softWrap = false
                                     )
@@ -328,7 +320,7 @@ fun CraftsmanProfileScreen(
                                 Text(
                                     text = "${craftsman.reviewCount} ${strings.ratingReviews}",
                                     fontSize = 11.sp,
-                                    color = Charcoal600,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -336,7 +328,7 @@ fun CraftsmanProfileScreen(
                             }
 
                             HorizontalDivider(
-                                color = Cream300,
+                                color = MaterialTheme.colorScheme.outlineVariant,
                                 modifier = Modifier
                                     .height(30.dp)
                                     .width(1.dp)
@@ -350,14 +342,14 @@ fun CraftsmanProfileScreen(
                                     text = "${craftsman.pricePerHour.toInt()} €/h",
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = AmberDark,
+                                    color = MaterialTheme.colorScheme.primary,
                                     maxLines = 1,
                                     softWrap = false
                                 )
                                 Text(
                                     text = strings.standardRateLabel,
                                     fontSize = 11.sp,
-                                    color = Charcoal600,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -365,7 +357,7 @@ fun CraftsmanProfileScreen(
                             }
 
                             HorizontalDivider(
-                                color = Cream300,
+                                color = MaterialTheme.colorScheme.outlineVariant,
                                 modifier = Modifier
                                     .height(30.dp)
                                     .width(1.dp)
@@ -379,14 +371,14 @@ fun CraftsmanProfileScreen(
                                     text = "${craftsman.yearsExperience}y+",
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = CharcoalText,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     softWrap = false
                                 )
                                 Text(
                                     text = strings.experienceLabel,
                                     fontSize = 11.sp,
-                                    color = Charcoal600,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -401,8 +393,8 @@ fun CraftsmanProfileScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Cream100),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -410,13 +402,13 @@ fun CraftsmanProfileScreen(
                             text = strings.aboutProTitle,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            color = CharcoalText
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = craftsman.bio,
                             fontSize = 13.sp,
-                            color = Charcoal800,
+                            color = MaterialTheme.colorScheme.onSurface,
                             lineHeight = 18.sp
                         )
                     }
@@ -427,8 +419,8 @@ fun CraftsmanProfileScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Cream100),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -444,7 +436,7 @@ fun CraftsmanProfileScreen(
                                 text = strings.portfolio,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = CharcoalText
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                         Spacer(modifier = Modifier.height(10.dp))
@@ -453,7 +445,7 @@ fun CraftsmanProfileScreen(
                             Text(
                                 text = strings.noPortfolioYet,
                                 fontSize = 12.sp,
-                                color = Charcoal600
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else {
                             LazyRow(
@@ -466,7 +458,7 @@ fun CraftsmanProfileScreen(
                                         modifier = Modifier
                                             .size(width = 160.dp, height = 115.dp)
                                             .clip(RoundedCornerShape(14.dp))
-                                            .border(1.dp, Cream300, RoundedCornerShape(14.dp))
+                                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
                                     ) {
                                         SubcomposeAsyncImage(
                                             model = imgUrl,
@@ -501,8 +493,8 @@ fun CraftsmanProfileScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Cream100),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -510,7 +502,7 @@ fun CraftsmanProfileScreen(
                             text = strings.serviceArea,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            color = CharcoalText
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -524,7 +516,7 @@ fun CraftsmanProfileScreen(
                             Text(
                                 text = "${craftsman.address} • ${strings.coverageRadiusLabel}: ${craftsman.serviceRadiusKm.toInt()} ${strings.kmAway}",
                                 fontSize = 13.sp,
-                                color = Charcoal800
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                         Spacer(modifier = Modifier.height(10.dp))
@@ -538,13 +530,13 @@ fun CraftsmanProfileScreen(
                                 },
                                 contentPadding = PaddingValues(horizontal = 12.dp),
                                 shape = RoundedCornerShape(10.dp),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Charcoal700),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                                 modifier = Modifier.height(48.dp)
                             ) {
                                 Text(
                                     text = strings.openInGoogleMaps,
                                     fontSize = 12.sp,
-                                    color = CharcoalText,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -559,7 +551,7 @@ fun CraftsmanProfileScreen(
                                 Text(
                                     text = strings.navMap,
                                     fontSize = 12.sp,
-                                    color = AmberDark,
+                                    color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     softWrap = false
@@ -582,7 +574,7 @@ fun CraftsmanProfileScreen(
                             text = strings.customerReviews,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            color = CharcoalText,
+                            color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -591,7 +583,7 @@ fun CraftsmanProfileScreen(
                         Text(
                             text = "${reviews.size} ${strings.ratingReviews}",
                             fontSize = 12.sp,
-                            color = Charcoal600,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -605,7 +597,7 @@ fun CraftsmanProfileScreen(
                     Text(
                         text = strings.noReviewsYet,
                         fontSize = 13.sp,
-                        color = Charcoal600,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 8.dp)
                     )
                 }
@@ -622,8 +614,8 @@ fun CraftsmanProfileScreen(
 fun ReviewItemCard(review: Review) {
     Card(
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = Cream100),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -636,7 +628,7 @@ fun ReviewItemCard(review: Review) {
                     text = review.clientName,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
-                    color = CharcoalText
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     repeat(review.rating) {
@@ -653,7 +645,7 @@ fun ReviewItemCard(review: Review) {
             Text(
                 text = review.comment,
                 fontSize = 12.sp,
-                color = Charcoal800,
+                color = MaterialTheme.colorScheme.onSurface,
                 lineHeight = 16.sp
             )
         }

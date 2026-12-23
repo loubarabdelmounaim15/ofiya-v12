@@ -75,7 +75,6 @@ import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.Window
 import androidx.compose.material.icons.filled.Yard
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -83,10 +82,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.TradeCatalogEntry
@@ -225,8 +224,8 @@ fun AnimatedTradeBadgeIcon(
 ) {
     val reducedMotion = LocalReducedMotion.current
     val language = LocalLanguage.current
-    val glyph = remember(entry.id) { TradeIconsRegistry.iconFor(entry) }
     val accent = remember(entry.categoryEs) { TradeIconsRegistry.accentColorFor(entry.categoryEs) }
+    val label = remember(entry.id, language.code) { entry.localizedName(language.code) }
     val shouldAnimate = animate && !reducedMotion
 
     val scale: Float
@@ -259,17 +258,16 @@ fun AnimatedTradeBadgeIcon(
             .size(size)
             .clip(RoundedCornerShape(12.dp))
             .background(containerBg)
-            .border(1.dp, borderColor, RoundedCornerShape(12.dp)),
+            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+            .semantics { contentDescription = label },
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = glyph,
-            contentDescription = entry.localizedName(language.code),
+        CustomTradeCanvasGlyph(
+            entry = entry,
             tint = if (animate) AmberDark else accent,
-            modifier = Modifier
-                .size(size * 0.56f)
-                .scale(scale)
-                .rotate(tilt)
+            scaleFactor = scale,
+            tiltDeg = tilt,
+            modifier = Modifier.size(size * 0.62f)
         )
     }
 }

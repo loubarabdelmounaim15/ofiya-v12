@@ -192,7 +192,7 @@ fun CraftsmanSubscriptionScreen(
 
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = if (isProActive) AmberContainer else Cream200,
+                            color = if (isProActive) AmberContainer else Charcoal800,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -202,7 +202,7 @@ fun CraftsmanSubscriptionScreen(
                                 Icon(
                                     imageVector = if (isProActive) Icons.Default.CheckCircle else Icons.Default.Info,
                                     contentDescription = null,
-                                    tint = if (isProActive) AmberDark else Charcoal600,
+                                    tint = if (isProActive) AmberDark else Cream200,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -210,7 +210,7 @@ fun CraftsmanSubscriptionScreen(
                                     text = statusText,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (isProActive) AmberDark else CharcoalText,
+                                    color = if (isProActive) AmberDark else Color.White,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -296,7 +296,8 @@ fun CraftsmanSubscriptionScreen(
 
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = Color(0xFFFEF3C7),
+                            color = StatusWarning.copy(alpha = 0.14f),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, StatusWarning.copy(alpha = 0.35f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -313,7 +314,7 @@ fun CraftsmanSubscriptionScreen(
                                 Text(
                                     text = strings.ibanNote,
                                     fontSize = 12.sp,
-                                    color = Color(0xFF92400E),
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     lineHeight = 16.sp
                                 )
                             }

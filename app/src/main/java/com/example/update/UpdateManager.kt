@@ -23,6 +23,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
@@ -31,7 +32,7 @@ sealed class ApkUpdateState {
     data class Downloading(val progressPercent: Int) : ApkUpdateState()
     data class NeedsInstallPermission(val apkFile: File) : ApkUpdateState()
     data class ReadyToInstall(val apkFile: File) : ApkUpdateState()
-    data class Error(val fallbackUrl: String) : ApkUpdateState()
+    data class Error(val fallbackUrl: String, val isIntegrityError: Boolean = false) : ApkUpdateState()
 }
 
 enum class ManualUpdateCheckStatus {
@@ -50,6 +51,8 @@ object RemoteConfigUpdateKeys {
     const val RELEASE_NOTES_ES = "ofiya_release_notes_es"
     const val RELEASE_NOTES_CA = "ofiya_release_notes_ca"
     const val RELEASE_NOTES_EN = "ofiya_release_notes_en"
+    const val RELEASE_NOTES_FR = "ofiya_release_notes_fr"
+    const val APK_SHA256 = "ofiya_apk_sha256"
 
     // Reference V5.1.0 Remote Config alias keys
     const val ALIAS_LATEST_VERSION_CODE = "latest_version_code"
@@ -57,6 +60,8 @@ object RemoteConfigUpdateKeys {
     const val ALIAS_APK_URL = "apk_url"
     const val ALIAS_FORCE_UPDATE = "force_update"
     const val ALIAS_RELEASE_NOTES = "release_notes"
+    const val ALIAS_RELEASE_NOTES_FR = "release_notes_fr"
+    const val ALIAS_APK_SHA256 = "apk_sha256"
 }
 
 class UpdateManager(
@@ -97,11 +102,15 @@ class UpdateManager(
                     RemoteConfigUpdateKeys.RELEASE_NOTES_ES to "",
                     RemoteConfigUpdateKeys.RELEASE_NOTES_CA to "",
                     RemoteConfigUpdateKeys.RELEASE_NOTES_EN to "",
+                    RemoteConfigUpdateKeys.RELEASE_NOTES_FR to "",
+                    RemoteConfigUpdateKeys.APK_SHA256 to "",
                     RemoteConfigUpdateKeys.ALIAS_LATEST_VERSION_CODE to BuildConfig.VERSION_CODE.toLong(),
                     RemoteConfigUpdateKeys.ALIAS_LATEST_VERSION_NAME to BuildConfig.VERSION_NAME,
                     RemoteConfigUpdateKeys.ALIAS_APK_URL to "",
                     RemoteConfigUpdateKeys.ALIAS_FORCE_UPDATE to false,
-                    RemoteConfigUpdateKeys.ALIAS_RELEASE_NOTES to ""
+                    RemoteConfigUpdateKeys.ALIAS_RELEASE_NOTES to "",
+                    RemoteConfigUpdateKeys.ALIAS_RELEASE_NOTES_FR to "",
+                    RemoteConfigUpdateKeys.ALIAS_APK_SHA256 to ""
                 )
             ).awaitComplete()
 
@@ -124,6 +133,11 @@ class UpdateManager(
             val notesEs = rc.getString(RemoteConfigUpdateKeys.RELEASE_NOTES_ES).trim().ifBlank { aliasNotes }
             val notesCa = rc.getString(RemoteConfigUpdateKeys.RELEASE_NOTES_CA).trim().ifBlank { aliasNotes }
             val notesEn = rc.getString(RemoteConfigUpdateKeys.RELEASE_NOTES_EN).trim().ifBlank { aliasNotes }
+            val notesFr = rc.getString(RemoteConfigUpdateKeys.RELEASE_NOTES_FR).trim()
+                .ifBlank { rc.getString(RemoteConfigUpdateKeys.ALIAS_RELEASE_NOTES_FR).trim() }
+                .ifBlank { aliasNotes }
+            val apkSha256 = rc.getString(RemoteConfigUpdateKeys.APK_SHA256).trim()
+                .ifBlank { rc.getString(RemoteConfigUpdateKeys.ALIAS_APK_SHA256).trim() }
 
             buildUpdateCandidate(
                 currentVersionCode = currentVersionCode,
@@ -133,7 +147,9 @@ class UpdateManager(
                 releaseNotesEs = notesEs,
                 releaseNotesCa = notesCa,
                 releaseNotesEn = notesEn,
-                isMandatory = isMandatory
+                isMandatory = isMandatory,
+                releaseNotesFr = notesFr,
+                apkSha256 = apkSha256
             )
         } catch (e: Exception) {
             Log.w("UpdateManager", "Remote Config fetch skipped/failed: ${e.message}")
@@ -161,7 +177,10 @@ class UpdateManager(
         }
     }
 
-    suspend fun downloadAndInstallApk(downloadUrl: String) = withContext(Dispatchers.IO) {
+    suspend fun downloadAndInstallApk(
+        downloadUrl: String,
+        expectedSha256: String = ""
+    ) = withContext(Dispatchers.IO) {
         val cleanUrl = downloadUrl.trim()
         if (cleanUrl.isBlank() || (!cleanUrl.startsWith("https://") && !cleanUrl.startsWith("http://"))) {
             _downloadState.value = ApkUpdateState.Error(cleanUrl)
@@ -214,10 +233,10 @@ class UpdateManager(
                 }
             }
 
-            if (!tempFile.exists() || !verifyApkMagicBytes(tempFile)) {
-                Log.e("UpdateManager", "Downloaded file failed APK ZIP/PK integrity verification.")
+            if (!tempFile.exists() || !verifyApkIntegrity(tempFile, expectedSha256)) {
+                Log.e("UpdateManager", "Downloaded file failed APK ZIP/PK or SHA-256 integrity verification.")
                 tempFile.delete()
-                _downloadState.value = ApkUpdateState.Error(cleanUrl)
+                _downloadState.value = ApkUpdateState.Error(cleanUrl, isIntegrityError = true)
                 return@withContext
             }
 
@@ -294,7 +313,9 @@ class UpdateManager(
             releaseNotesEs: String,
             releaseNotesCa: String,
             releaseNotesEn: String,
-            isMandatory: Boolean
+            isMandatory: Boolean,
+            releaseNotesFr: String = "",
+            apkSha256: String = ""
         ): AppVersionInfo? {
             if (remoteVersionCode <= currentVersionCode) return null
             if (downloadUrl.isBlank()) return null
@@ -305,8 +326,29 @@ class UpdateManager(
                 releaseNotesEs = releaseNotesEs,
                 releaseNotesCa = releaseNotesCa,
                 releaseNotesEn = releaseNotesEn,
-                isMandatory = isMandatory
+                isMandatory = isMandatory,
+                releaseNotesFr = releaseNotesFr,
+                apkSha256 = normalizeSha256(apkSha256)
             )
+        }
+
+        fun normalizeSha256(raw: String): String =
+            raw.trim().replace(":", "").replace(" ", "").lowercase()
+
+        fun computeFileSha256Hex(file: File): String? {
+            if (!file.exists()) return null
+            return runCatching {
+                val digest = MessageDigest.getInstance("SHA-256")
+                val buffer = ByteArray(16 * 1024)
+                file.inputStream().use { input ->
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        digest.update(buffer, 0, read)
+                    }
+                }
+                digest.digest().joinToString("") { "%02x".format(it) }
+            }.getOrNull()
         }
 
         fun verifyApkMagicBytes(file: File): Boolean {
@@ -322,6 +364,14 @@ class UpdateManager(
                         header[3] == 0x04.toByte()
                 }
             }.getOrDefault(false)
+        }
+
+        fun verifyApkIntegrity(file: File, expectedSha256: String = ""): Boolean {
+            if (!verifyApkMagicBytes(file)) return false
+            val cleanExpected = normalizeSha256(expectedSha256)
+            if (cleanExpected.isBlank()) return true
+            val actual = computeFileSha256Hex(file) ?: return false
+            return actual.equals(cleanExpected, ignoreCase = true)
         }
 
         fun pickBestUpdateCandidate(
@@ -351,9 +401,12 @@ class UpdateManager(
                 compareBy<AppVersionInfo>(
                     { it.versionCode },
                     { it.isMandatory },
-                    { it.releaseNotesEs.isNotBlank() || it.releaseNotesEn.isNotBlank() }
+                    { it.apkSha256.isNotBlank() },
+                    { it.releaseNotesEs.isNotBlank() || it.releaseNotesEn.isNotBlank() || it.releaseNotesFr.isNotBlank() }
                 )
             )
         }
     }
 }
+
+typealias ApkUpdateManager = UpdateManager

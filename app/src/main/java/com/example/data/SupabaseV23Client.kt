@@ -497,7 +497,9 @@ class SupabaseV23Client(
                     releaseNotesEs = o.optClean("release_notes_es").ifBlank { o.optClean("release_notes") },
                     releaseNotesCa = o.optClean("release_notes_ca"),
                     releaseNotesEn = o.optClean("release_notes_en").ifBlank { o.optClean("release_notes") },
-                    isMandatory = o.optBoolean("force_update", o.optBoolean("is_mandatory", false))
+                    isMandatory = o.optBoolean("force_update", o.optBoolean("is_mandatory", false)),
+                    releaseNotesFr = o.optClean("release_notes_fr").ifBlank { o.optClean("release_notes") },
+                    apkSha256 = o.optClean("apk_sha256").ifBlank { o.optClean("sha256") }
                 )
             } else null
         }.filterNotNull()
@@ -505,7 +507,8 @@ class SupabaseV23Client(
             compareBy<AppVersionInfo>(
                 { it.versionCode },
                 { it.isMandatory },
-                { it.releaseNotesEs.isNotBlank() || it.releaseNotesEn.isNotBlank() }
+                { it.apkSha256.isNotBlank() },
+                { it.releaseNotesEs.isNotBlank() || it.releaseNotesEn.isNotBlank() || it.releaseNotesFr.isNotBlank() }
             )
         )
     }

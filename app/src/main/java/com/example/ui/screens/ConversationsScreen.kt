@@ -27,6 +27,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -53,16 +54,9 @@ import com.example.model.ChatConversation
 import com.example.model.CraftType
 import com.example.ui.components.AnimatedCraftIcon
 import com.example.ui.components.OfiYaBrandLogo
-import com.example.ui.theme.AmberLight
 import com.example.ui.theme.AmberPrimary
-import com.example.ui.theme.Charcoal600
-import com.example.ui.theme.Charcoal800
 import com.example.ui.theme.Charcoal900
-import com.example.ui.theme.CharcoalText
-import com.example.ui.theme.Cream100
 import com.example.ui.theme.Cream200
-import com.example.ui.theme.Cream300
-import com.example.ui.theme.Cream50
 import com.example.ui.theme.StatusSuccess
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -149,7 +143,7 @@ fun ConversationsScreen(
         Column(
             modifier = modifier
                 .fillMaxSize()
-                .background(Cream50)
+                .background(MaterialTheme.colorScheme.background)
                 .padding(innerPadding)
         ) {
             OutlinedTextField(
@@ -159,7 +153,7 @@ fun ConversationsScreen(
                     Text(
                         text = strings.searchConversationsPlaceholder,
                         fontSize = 13.sp,
-                        color = Charcoal600
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 },
                 leadingIcon = {
@@ -175,7 +169,7 @@ fun ConversationsScreen(
                             Icon(
                                 imageVector = Icons.Default.Clear,
                                 contentDescription = strings.close,
-                                tint = Charcoal600
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -183,8 +177,8 @@ fun ConversationsScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Cream100,
-                    unfocusedContainerColor = Cream100,
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
                     focusedIndicatorColor = AmberPrimary
                 ),
                 modifier = Modifier
@@ -214,7 +208,7 @@ fun ConversationsScreen(
                             Text(
                                 text = strings.emptyConversations,
                                 fontSize = 14.sp,
-                                color = Charcoal600,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
                             )
                         }
@@ -249,11 +243,11 @@ private fun ConversationCard(
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (hasUnread) Cream100 else Cream50
+            containerColor = if (hasUnread) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
         ),
         border = androidx.compose.foundation.BorderStroke(
             width = if (hasUnread) 1.5.dp else 1.dp,
-            color = if (hasUnread) AmberPrimary.copy(alpha = 0.65f) else Cream300
+            color = if (hasUnread) AmberPrimary.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -284,7 +278,7 @@ private fun ConversationCard(
                         text = conversation.peerName,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
-                        color = CharcoalText,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -294,7 +288,7 @@ private fun ConversationCard(
                         Text(
                             text = timeLabel,
                             fontSize = 11.sp,
-                            color = if (hasUnread) AmberPrimary else Charcoal600,
+                            color = if (hasUnread) AmberPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -322,7 +316,7 @@ private fun ConversationCard(
                         text = conversation.lastMessage.ifBlank { "…" },
                         fontSize = 13.sp,
                         fontWeight = if (hasUnread) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (hasUnread) CharcoalText else Charcoal800,
+                        color = if (hasUnread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)

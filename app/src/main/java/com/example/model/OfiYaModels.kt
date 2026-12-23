@@ -162,7 +162,9 @@ data class AppVersionInfo(
     val releaseNotesEs: String,
     val releaseNotesCa: String,
     val releaseNotesEn: String,
-    val isMandatory: Boolean
+    val isMandatory: Boolean,
+    val releaseNotesFr: String = "",
+    val apkSha256: String = ""
 )
 
 data class SpanishCityInfo(

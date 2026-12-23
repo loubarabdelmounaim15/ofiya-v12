@@ -98,6 +98,7 @@ fun SupportAndSettingsScreen(
     onUpdateUserProfile: (displayName: String, city: String, postalCode: String, phone: String) -> Unit = { _, _, _, _ -> },
     onToggleNotifications: (Boolean) -> Unit = {},
     onSubmitTicket: suspend (SupportTicket) -> Result<Unit>,
+    onRequestAccountDeletion: suspend (String) -> Result<Unit> = { Result.success(Unit) },
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -115,6 +116,11 @@ fun SupportAndSettingsScreen(
     var expandedFaqIndex by remember { mutableStateOf<Int?>(null) }
     var showEditProfileDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
+    var showGdprDeleteDialog by remember { mutableStateOf(false) }
+    var gdprDeleteReason by remember { mutableStateOf("") }
+    var isSubmittingGdprDelete by remember { mutableStateOf(false) }
+    var gdprDeleteSubmitted by remember { mutableStateOf(false) }
+    var gdprDeleteError by remember { mutableStateOf<String?>(null) }
 
     val faqs = listOf(
         strings.faqQ1 to strings.faqA1,
@@ -322,6 +328,40 @@ fun SupportAndSettingsScreen(
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    OutlinedButton(
+                        onClick = {
+                            gdprDeleteError = null
+                            showGdprDeleteDialog = true
+                        },
+                        enabled = currentUser != null,
+                        shape = RoundedCornerShape(10.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, StatusError.copy(alpha = 0.7f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_gdpr_delete_button")
+                    ) {
+                        Text(
+                            text = strings.gdprDeleteAccountBtn,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = StatusError,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    if (gdprDeleteSubmitted) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = strings.gdprDeleteSubmittedMsg,
+                            fontSize = 11.sp,
+                            color = StatusSuccess,
+                            fontWeight = FontWeight.Medium
                         )
                     }
                 }
@@ -748,6 +788,78 @@ fun SupportAndSettingsScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary)
                 ) {
                     Text(strings.close, color = Color.White)
+                }
+            }
+        )
+    }
+
+    if (showGdprDeleteDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!isSubmittingGdprDelete) showGdprDeleteDialog = false },
+            title = {
+                Text(
+                    text = strings.gdprDeleteConfirmTitle,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = strings.gdprDeleteConfirmDesc,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        lineHeight = 18.sp
+                    )
+                    OutlinedTextField(
+                        value = gdprDeleteReason,
+                        onValueChange = { gdprDeleteReason = it; gdprDeleteError = null },
+                        placeholder = { Text(strings.messageLabel, fontSize = 12.sp) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    gdprDeleteError?.let { err ->
+                        Text(text = err, fontSize = 12.sp, color = StatusError)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            isSubmittingGdprDelete = true
+                            gdprDeleteError = null
+                            val res = onRequestAccountDeletion(gdprDeleteReason)
+                            isSubmittingGdprDelete = false
+                            if (res.isSuccess) {
+                                gdprDeleteSubmitted = true
+                                gdprDeleteReason = ""
+                                showGdprDeleteDialog = false
+                            } else {
+                                gdprDeleteError = strings.errorSaveFailed
+                            }
+                        }
+                    },
+                    enabled = !isSubmittingGdprDelete,
+                    colors = ButtonDefaults.buttonColors(containerColor = StatusError)
+                ) {
+                    if (isSubmittingGdprDelete) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    } else {
+                        Text(strings.privacyTypeDelete, color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { if (!isSubmittingGdprDelete) showGdprDeleteDialog = false },
+                    enabled = !isSubmittingGdprDelete
+                ) {
+                    Text(strings.cancel, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )

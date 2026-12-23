@@ -48,6 +48,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -83,18 +84,13 @@ import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberPrimary
-import com.example.ui.theme.Charcoal600
 import com.example.ui.theme.Charcoal800
 import com.example.ui.theme.Charcoal900
-import com.example.ui.theme.CharcoalText
-import com.example.ui.theme.Cream100
-import com.example.ui.theme.Cream200
-import com.example.ui.theme.Cream300
-import com.example.ui.theme.Cream50
 import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AuthScreen(
     isLoading: Boolean = false,
@@ -157,7 +153,7 @@ fun AuthScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(Cream50)
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp, vertical = 14.dp),
@@ -166,15 +162,16 @@ fun AuthScreen(
     ) {
         // Top Bar Language Selector
         item {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 AppLanguage.entries.forEach { lang ->
                     val isSelected = currentLang == lang
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = if (isSelected) AmberPrimary else Cream200,
+                        color = if (isSelected) AmberPrimary else MaterialTheme.colorScheme.surfaceVariant,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .clickable { onLanguageChange(lang) }
@@ -184,7 +181,7 @@ fun AuthScreen(
                             text = "${lang.flag} ${lang.code.uppercase()}",
                             fontSize = 11.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) Color.White else CharcoalText,
+                            color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             softWrap = false,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
@@ -212,13 +209,13 @@ fun AuthScreen(
                     text = strings.welcomeTitle,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
-                    color = CharcoalText
+                    color = MaterialTheme.colorScheme.onBackground
                 )
 
                 Text(
                     text = strings.selectRole,
                     fontSize = 13.sp,
-                    color = Charcoal600,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
             }
@@ -229,7 +226,7 @@ fun AuthScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Cream200, RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp))
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -251,7 +248,7 @@ fun AuthScreen(
                             text = strings.loginTab,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (!isSignUpMode) Color.White else CharcoalText
+                            color = if (!isSignUpMode) Color.White else MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
@@ -273,7 +270,7 @@ fun AuthScreen(
                             text = strings.signupTab,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (isSignUpMode) Color.White else CharcoalText
+                            color = if (isSignUpMode) Color.White else MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
@@ -303,7 +300,7 @@ fun AuthScreen(
                             text = strings.checkEmailNotice,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = CharcoalText
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
@@ -351,8 +348,8 @@ fun AuthScreen(
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Cream100),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -395,7 +392,7 @@ fun AuthScreen(
                                 Icon(
                                     imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                                     contentDescription = strings.passwordLabel,
-                                    tint = Charcoal600
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         },
@@ -445,7 +442,7 @@ fun AuthScreen(
                                 text = strings.craftCategoryLabel,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = CharcoalText
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             LazyRow(
                                 contentPadding = PaddingValues(vertical = 2.dp),
@@ -624,11 +621,11 @@ fun RoleChoiceCard(
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) Cream100 else Cream50
+            containerColor = if (isSelected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
         ),
         border = androidx.compose.foundation.BorderStroke(
             width = if (isSelected) 2.dp else 1.dp,
-            color = if (isSelected) AmberPrimary else Cream300
+            color = if (isSelected) AmberPrimary else MaterialTheme.colorScheme.outlineVariant
         ),
         modifier = modifier
             .fillMaxWidth()
@@ -664,7 +661,7 @@ fun RoleChoiceCard(
                         text = title,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
-                        color = CharcoalText,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -689,7 +686,7 @@ fun RoleChoiceCard(
                 Text(
                     text = description,
                     fontSize = 12.sp,
-                    color = Charcoal600,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 16.sp
                 )
             }

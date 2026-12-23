@@ -53,6 +53,7 @@ interface OfiYaRepository {
     suspend fun completeRequestWithCode(requestId: String, enteredCode: String): Result<Unit>
 
     fun observeReviewsForCraftsman(craftsmanId: String): Flow<List<Review>>
+    fun observeAllReviews(): Flow<List<Review>>
     suspend fun loadReviewsForCraftsman(craftsmanId: String)
     suspend fun addReview(review: Review): Result<Unit>
 
@@ -200,6 +201,17 @@ class SupabaseOfiYaRepository(
                 }
             }
 
+            val revRes = supabaseClient.getResult(
+                SupabaseConfig.Tables.REVIEWS,
+                "select=*&or=(client_id.eq.$userId,craftsman_id.eq.$userId)&order=created_at.desc&limit=100",
+                requireAuth = true
+            )
+            if (revRes.isSuccess && !revRes.body.isNullOrBlank()) {
+                val parsedReviews = parseReviewsJson(revRes.body)
+                val existingIds = parsedReviews.map { it.id }.toSet()
+                reviewsState.value = parsedReviews + reviewsState.value.filter { !existingIds.contains(it.id) }
+            }
+
             if (role == "admin") {
                 refreshAdminData()
             }
@@ -234,6 +246,7 @@ class SupabaseOfiYaRepository(
 
     override fun clearUserWorkspaceData() {
         requestsState.value = emptyList()
+        reviewsState.value = emptyList()
         usersState.value = emptyList()
         ticketsState.value = emptyList()
         reportsState.value = emptyList()
@@ -421,6 +434,8 @@ class SupabaseOfiYaRepository(
             list.filter { it.craftsmanId == craftsmanId }
         }
     }
+
+    override fun observeAllReviews(): Flow<List<Review>> = reviewsState.asStateFlow()
 
     override suspend fun loadReviewsForCraftsman(craftsmanId: String) {
         if (!SupabaseConfig.isConfigured || craftsmanId.isBlank()) return
@@ -1037,12 +1052,14 @@ class SupabaseOfiYaRepository(
             if (downloadUrl.isBlank()) return null
             AppVersionInfo(
                 versionCode = remoteCode,
-                versionName = obj.optString("version_name", "$remoteCode.0"),
+                versionName = obj.optNonNullString("version_name", "$remoteCode.0").ifBlank { "$remoteCode.0" },
                 downloadUrl = downloadUrl,
-                releaseNotesEs = obj.optString("release_notes_es"),
-                releaseNotesCa = obj.optString("release_notes_ca"),
-                releaseNotesEn = obj.optString("release_notes_en"),
-                isMandatory = obj.optBoolean("is_mandatory", false)
+                releaseNotesEs = obj.optNonNullString("release_notes_es").ifBlank { obj.optNonNullString("release_notes") },
+                releaseNotesCa = obj.optNonNullString("release_notes_ca"),
+                releaseNotesEn = obj.optNonNullString("release_notes_en").ifBlank { obj.optNonNullString("release_notes") },
+                isMandatory = obj.optBoolean("is_mandatory", false),
+                releaseNotesFr = obj.optNonNullString("release_notes_fr").ifBlank { obj.optNonNullString("release_notes") },
+                apkSha256 = obj.optNonNullString("apk_sha256").ifBlank { obj.optNonNullString("sha256") }
             )
         } catch (e: Exception) {
             Log.w("OfiYaRepo", "checkAppUpdate parse error: ${e.message}")

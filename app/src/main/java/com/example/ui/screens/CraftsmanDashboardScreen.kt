@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
@@ -57,12 +60,14 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import com.example.localization.LocalLanguage
 import com.example.localization.LocalStrings
 import com.example.model.CraftType
@@ -73,6 +78,7 @@ import com.example.ui.components.CsvExportActionCard
 import com.example.ui.components.InteractiveWorkTimerCard
 import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.components.TaxIdVerificationAndEuGuidanceCard
+import com.example.v5.OfiYaPdfGenerator
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberLight
@@ -99,6 +105,7 @@ fun CraftsmanDashboardScreen(
     onOpenChatClick: (ServiceRequest) -> Unit,
     onOpenServiceAreaMap: () -> Unit = {},
     onOpenProHub: () -> Unit = {},
+    onOpenVerifyIdentity: () -> Unit = {},
     onUpdateProfile: (
         bio: String,
         pricePerHour: Double,
@@ -110,9 +117,29 @@ fun CraftsmanDashboardScreen(
     ) -> Unit = { _, _, _, _, _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val strings = LocalStrings.current
     val currentLanguage = LocalLanguage.current
     val coroutineScope = rememberCoroutineScope()
+
+    val shareRequestPdf: (ServiceRequest) -> Unit = { req ->
+        try {
+            val pdf = OfiYaPdfGenerator.generateRequestSummaryPdf(
+                context = context,
+                request = req,
+                languageCode = currentLanguage.code
+            )
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdf)
+            val share = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(share, strings.shareQuotePdfBtn))
+        } catch (e: Exception) {
+            Toast.makeText(context, e.localizedMessage ?: strings.errorGenericLoad, Toast.LENGTH_SHORT).show()
+        }
+    }
     var availability by remember(craftsman.availability) { mutableStateOf(craftsman.availability) }
     var showEditDialog by remember { mutableStateOf(false) }
     var completionTargetRequest by remember { mutableStateOf<ServiceRequest?>(null) }
@@ -578,6 +605,65 @@ fun CraftsmanDashboardScreen(
             }
         }
 
+        // Verification Onboarding Banner when not yet verified
+        if (!craftsman.verified) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = androidx.compose.foundation.BorderStroke(1.5.dp, AmberPrimary),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Verified,
+                                contentDescription = null,
+                                tint = AmberPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = strings.verifyIdentityBannerTitle,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text(
+                            text = strings.verifyIdentityBannerDesc,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(
+                            onClick = onOpenVerifyIdentity,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("dashboard_verify_identity_button")
+                        ) {
+                            Text(
+                                text = strings.verifyNowBtn,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Agenda Section
         item {
             Card(
@@ -694,7 +780,8 @@ fun CraftsmanDashboardScreen(
                     canExecuteProActions = hasProAccess,
                     onAccept = { onRequestStatusChange(req.id, "accepted") },
                     onDecline = { onRequestStatusChange(req.id, "cancelled") },
-                    onChat = { onOpenChatClick(req) }
+                    onChat = { onOpenChatClick(req) },
+                    onSharePdf = { shareRequestPdf(req) }
                 )
             }
         }
@@ -753,7 +840,8 @@ fun CraftsmanDashboardScreen(
                         completionError = null
                         completionTargetRequest = req
                     },
-                    onChat = { onOpenChatClick(req) }
+                    onChat = { onOpenChatClick(req) },
+                    onSharePdf = { shareRequestPdf(req) }
                 )
             }
         }
@@ -996,7 +1084,8 @@ fun CraftsmanRequestItemCard(
     canExecuteProActions: Boolean = true,
     onAccept: () -> Unit,
     onDecline: () -> Unit,
-    onChat: () -> Unit
+    onChat: () -> Unit,
+    onSharePdf: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
 
@@ -1119,6 +1208,20 @@ fun CraftsmanRequestItemCard(
                 }
 
                 IconButton(
+                    onClick = onSharePdf,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PictureAsPdf,
+                        contentDescription = strings.shareQuotePdfBtn,
+                        tint = AmberDark,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                IconButton(
                     onClick = onChat,
                     modifier = Modifier
                         .size(48.dp)
@@ -1141,7 +1244,8 @@ fun ActiveJobItemCard(
     request: ServiceRequest,
     canExecuteProActions: Boolean = true,
     onMarkCompleted: () -> Unit,
-    onChat: () -> Unit
+    onChat: () -> Unit,
+    onSharePdf: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
 
@@ -1221,6 +1325,20 @@ fun ActiveJobItemCard(
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                IconButton(
+                    onClick = onSharePdf,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PictureAsPdf,
+                        contentDescription = strings.shareQuotePdfBtn,
+                        tint = AmberDark,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
 

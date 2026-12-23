@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -29,16 +30,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.dp
-import com.example.ui.theme.Cream100
-import com.example.ui.theme.Cream200
-import com.example.ui.theme.Cream300
 import com.example.ui.theme.LocalReducedMotion
 
 @Composable
 private fun rememberHarfiShimmerBrush(): Brush {
     val reducedMotion = LocalReducedMotion.current
+    val base = MaterialTheme.colorScheme.surfaceVariant
+    val highlight = MaterialTheme.colorScheme.surface
     if (reducedMotion) {
-        return Brush.linearGradient(colors = listOf(Cream200, Cream200))
+        return Brush.linearGradient(colors = listOf(base, base))
     }
     val transition = rememberInfiniteTransition(label = "harfi_shimmer")
     val translate by transition.animateFloat(
@@ -51,7 +51,7 @@ private fun rememberHarfiShimmerBrush(): Brush {
         label = "shimmer_translate"
     )
     return Brush.linearGradient(
-        colors = listOf(Cream200, Cream100, Cream200),
+        colors = listOf(base, highlight, base),
         start = Offset(translate - 300f, 0f),
         end = Offset(translate, 220f)
     )
@@ -72,10 +72,10 @@ fun CraftsmanCardSkeletonList(
         repeat(count) {
             Card(
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Cream100),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, Cream300, RoundedCornerShape(18.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Row(

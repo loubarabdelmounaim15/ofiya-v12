@@ -16,12 +16,15 @@ import com.example.model.Craftsman
 import com.example.model.MessageSendStatus
 import com.example.model.ServiceRequest
 import com.example.supabase.SupabaseConfig
+import com.example.ui.components.CustomTradeGlyphMapper
 import com.example.ui.components.TradeIconsRegistry
 import com.example.ui.screens.CraftsmanSortOption
+import com.example.ui.screens.computeCraftsmanRelevanceScore
 import com.example.ui.screens.sortCraftsmen
 import com.example.update.RemoteConfigUpdateKeys
 import com.example.update.UpdateManager
 import com.example.v5.OfiYaCsvExporter
+import com.example.v5.OfiYaPdfGenerator
 import com.example.v5.OfiYaV5Features
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -34,8 +37,8 @@ import org.junit.Test
 class ExampleUnitTest {
     @Test
     fun testApkVersionBump() {
-        assertEquals(9, BuildConfig.VERSION_CODE)
-        assertEquals("1.7.0", BuildConfig.VERSION_NAME)
+        assertEquals(10, BuildConfig.VERSION_CODE)
+        assertEquals("1.8.0", BuildConfig.VERSION_NAME)
         assertEquals("com.aistudio.ofiya.kxmpzq", BuildConfig.APPLICATION_ID)
     }
 
@@ -460,7 +463,23 @@ class ExampleUnitTest {
             assertTrue(strings.partnerActiveLabel.isNotBlank())
             assertTrue(strings.partnerInactiveLabel.isNotBlank())
             assertTrue(strings.releaseNotesV170.contains("1.7.0"))
+            assertTrue(strings.retryDownloadBtn.isNotBlank())
+            assertTrue(strings.verifyIdentityBannerTitle.isNotBlank())
+            assertTrue(strings.verifyIdentityBannerDesc.isNotBlank())
+            assertTrue(strings.verifyNowBtn.isNotBlank())
+            assertTrue(strings.reviewSubmittedBadge.isNotBlank())
+            assertTrue(strings.shareQuotePdfBtn.isNotBlank())
+            assertTrue(strings.relevanceSortNote.isNotBlank())
+            assertTrue(strings.gdprDeleteAccountBtn.isNotBlank())
+            assertTrue(strings.gdprDeleteConfirmTitle.isNotBlank())
+            assertTrue(strings.gdprDeleteConfirmDesc.isNotBlank())
+            assertTrue(strings.gdprDeleteSubmittedMsg.isNotBlank())
+            assertTrue(strings.autoDetectedDocLabel.isNotBlank())
+            assertTrue(strings.releaseNotesV180.contains("1.8.0"))
         }
+        assertTrue(SpanishStrings.faqA4.contains("francés", ignoreCase = true))
+        assertTrue(EnglishStrings.faqA4.contains("French", ignoreCase = true))
+        assertTrue(CatalanStrings.faqA4.contains("francès", ignoreCase = true))
         assertFalse(
             "French IBAN placeholder must not contain sample account digits",
             FrenchStrings.ibanPlaceholder.any { it.isDigit() }
@@ -804,9 +823,23 @@ class ExampleUnitTest {
         assertTrue(raw.contains("EXPECTED_SHA256: \"BE:71:F2:63:86:38:79:4D:F9:53:D9:A8:45:95:3E:5C:88:BF:08:30:89:07:69:9A:83:F5:7F:FA:FF:72:77:FC\""))
         assertTrue(raw.contains("apksigner"))
         assertTrue(raw.contains("google-services.json"))
-        assertTrue(raw.contains("v1.7.0"))
+        assertTrue(raw.contains("v1.8.0"))
         assertFalse("CI must never generate a throwaway keystore", raw.contains("keytool -genkeypair"))
         assertFalse("CI must not rely on evictable keystore cache", raw.contains("ofiya-debug-keystore"))
+
+        val base64File = listOf(
+            File("debug.keystore.base64"),
+            File("../debug.keystore.base64")
+        ).firstOrNull { it.exists() }
+        assertNotNull("debug.keystore.base64 must exist at repo root", base64File)
+        val expectedKeystoreBase64 = base64File!!.readText(Charsets.UTF_8).trim()
+        val embeddedLine = raw.lineSequence()
+            .firstOrNull { it.contains("PERMANENT_KEYSTORE_BASE64='") }
+        assertNotNull("PERMANENT_KEYSTORE_BASE64 must be embedded in workflow", embeddedLine)
+        val extracted = embeddedLine!!
+            .substringAfter("PERMANENT_KEYSTORE_BASE64='")
+            .substringBefore("'")
+        assertEquals(expectedKeystoreBase64, extracted)
     }
 
     @Test
@@ -829,5 +862,118 @@ class ExampleUnitTest {
         }
         assertTrue(TradeCatalog.search("Plumbing", "en").any { it.categoryEs == "Agua y Sanitarios" })
         assertTrue(TradeCatalog.search("Nettoyage", "fr").any { it.categoryEs == "Limpieza" })
+    }
+
+    @Test
+    fun testUpdateManagerIntegrityShaAndFrenchNotes() {
+        val candidate = UpdateManager.buildUpdateCandidate(
+            currentVersionCode = 9,
+            remoteVersionCode = 10,
+            remoteVersionName = "1.8.0",
+            downloadUrl = "https://example.com/OfiYa-v1.8.0.apk",
+            releaseNotesEs = "Notas ES",
+            releaseNotesCa = "Notes CA",
+            releaseNotesEn = "Notes EN",
+            releaseNotesFr = "Notes FR",
+            isMandatory = false,
+            apkSha256 = "AA:BB CC"
+        )
+        assertNotNull(candidate)
+        assertEquals("Notes FR", candidate?.releaseNotesFr)
+        assertEquals("aabbcc", candidate?.apkSha256)
+
+        val tempApk = File.createTempFile("ofiya-sha", ".apk")
+        try {
+            val payload = ByteArray(2048).also {
+                it[0] = 0x50
+                it[1] = 0x4B
+                it[2] = 0x03
+                it[3] = 0x04
+                it[4] = 0x14
+            }
+            tempApk.writeBytes(payload)
+            val realSha = UpdateManager.computeFileSha256Hex(tempApk)
+            assertNotNull(realSha)
+            assertEquals(64, realSha!!.length)
+            assertTrue(UpdateManager.verifyApkIntegrity(tempApk, ""))
+            assertTrue(UpdateManager.verifyApkIntegrity(tempApk, realSha.uppercase()))
+            assertFalse(
+                UpdateManager.verifyApkIntegrity(
+                    tempApk,
+                    "0000000000000000000000000000000000000000000000000000000000000000"
+                )
+            )
+        } finally {
+            tempApk.delete()
+        }
+    }
+
+    @Test
+    fun testCustomTradeGlyphsCoverageAndPdfQuoteTotals() {
+        TradeCatalog.ALL_300.forEach { entry ->
+            val motif = CustomTradeGlyphMapper.motifFor(entry)
+            assertNotNull("Custom Canvas glyph motif missing for ${entry.id}", motif)
+        }
+
+        val quote = OfiYaPdfGenerator.computeQuoteTotals(100.0, vatPercent = 21)
+        assertEquals(100.0, quote.netEur, 0.001)
+        assertEquals(21, quote.vatPercent)
+        assertEquals(21.0, quote.vatEur, 0.001)
+        assertEquals(121.0, quote.totalEur, 0.001)
+
+        val guardNegative = OfiYaPdfGenerator.computeQuoteTotals(-50.0, vatPercent = 21)
+        assertEquals(0.0, guardNegative.netEur, 0.001)
+        assertEquals(0.0, guardNegative.totalEur, 0.001)
+    }
+
+    @Test
+    fun testQueryAwareCraftsmanRelevanceScoring() {
+        val madrid = SpainData.SPANISH_CITIES.first { it.name == "Madrid" }
+        val plumberVerifiedMadrid = Craftsman(
+            id = "p-madrid",
+            name = "Sergio",
+            craft = "plumber",
+            city = "Madrid",
+            latitude = madrid.latitude,
+            longitude = madrid.longitude,
+            verified = true,
+            availability = "available",
+            rating = 4.6
+        )
+        val carpenterUnverifiedFar = Craftsman(
+            id = "c-far",
+            name = "David",
+            craft = "carpenter",
+            city = "Sevilla",
+            latitude = 37.3891,
+            longitude = -5.9845,
+            verified = false,
+            availability = "busy",
+            rating = 4.9
+        )
+
+        val matchedCrafts = setOf("plumber")
+        val plumberScore = computeCraftsmanRelevanceScore(
+            plumberVerifiedMadrid,
+            query = "fuga",
+            matchedBaseCrafts = matchedCrafts,
+            referenceCity = madrid
+        )
+        val farScore = computeCraftsmanRelevanceScore(
+            carpenterUnverifiedFar,
+            query = "fuga",
+            matchedBaseCrafts = matchedCrafts,
+            referenceCity = madrid
+        )
+        assertTrue(plumberScore > farScore)
+
+        val ranked = sortCraftsmen(
+            listOf(carpenterUnverifiedFar, plumberVerifiedMadrid),
+            CraftsmanSortOption.RECOMMENDED,
+            madrid,
+            query = "fuga",
+            matchedBaseCrafts = matchedCrafts
+        )
+        assertEquals("p-madrid", ranked.first().id)
     }
 }

@@ -192,6 +192,10 @@ fun OfiYaApp(
     val supportTickets by viewModel.repository.observeSupportTickets().collectAsState(initial = emptyList())
     val moderationReports by viewModel.repository.observeModerationReports().collectAsState(initial = emptyList())
     val favouriteIds by viewModel.repository.observeFavourites().collectAsState(initial = emptySet())
+    val allReviews by viewModel.repository.observeAllReviews().collectAsState(initial = emptyList())
+    val reviewedRequestIds = remember(allReviews) {
+        allReviews.mapNotNull { it.requestId.takeIf { id -> id.isNotBlank() } }.toSet()
+    }
 
     val currentDownloadState by rememberUpdatedState(downloadState)
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -556,6 +560,7 @@ fun OfiYaApp(
 
                                     ClientRequestsScreen(
                                         requests = userRequests,
+                                        reviewedRequestIds = reviewedRequestIds,
                                         unreadMessageCount = unreadMessagesCount,
                                         onOpenMessages = {
                                             viewModel.navigateTo(NavRoute.Conversations)
@@ -616,7 +621,10 @@ fun OfiYaApp(
                                                     viewModel.selectTab(1)
                                                 },
                                                 onOpenProHub = {
-                                                    viewModel.navigateTo(NavRoute.ProV23Hub)
+                                                    viewModel.navigateTo(NavRoute.ProV23Hub())
+                                                },
+                                                onOpenVerifyIdentity = {
+                                                    viewModel.navigateTo(NavRoute.ProV23Hub(initialTab = "verify"))
                                                 },
                                                 onUpdateProfile = { bio, rate, city, cp, radius, avail, portfolioUrl ->
                                                     viewModel.updateCraftsmanProfile(
@@ -694,6 +702,9 @@ fun OfiYaApp(
                                         },
                                         onSubmitTicket = { ticket ->
                                             viewModel.submitSupportTicket(ticket)
+                                        },
+                                        onRequestAccountDeletion = { reason ->
+                                            viewModel.submitAccountDeletionRequest(reason)
                                         },
                                         onSignOut = {
                                             viewModel.signOut()
@@ -978,6 +989,7 @@ fun OfiYaApp(
                         craftsman = currentCraftsman,
                         requests = proRequests,
                         v23Client = viewModel.v23Client,
+                        initialTab = route.initialTab,
                         onBackClick = { viewModel.navigateBack() }
                     )
                 }
@@ -1083,7 +1095,7 @@ private fun AppUpdateDialog(
         AppLanguage.ES -> info.releaseNotesEs
         AppLanguage.CA -> info.releaseNotesCa
         AppLanguage.EN -> info.releaseNotesEn
-        AppLanguage.FR -> info.releaseNotesEn.ifBlank { info.releaseNotesEs }
+        AppLanguage.FR -> info.releaseNotesFr.ifBlank { info.releaseNotesEn }
     }.ifBlank { info.releaseNotesEs.ifBlank { info.releaseNotesEn } }
 
     AlertDialog(
@@ -1155,17 +1167,14 @@ private fun AppUpdateDialog(
                     }
                     is ApkUpdateState.Error -> {
                         Text(
-                            text = strings.downloadErrorFallback,
+                            text = if (downloadState.isIntegrityError) {
+                                strings.apkIntegrityError
+                            } else {
+                                strings.downloadErrorFallback
+                            },
                             fontSize = 12.sp,
                             color = StatusError,
                             fontWeight = FontWeight.Medium
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = strings.signatureMismatchHint,
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            lineHeight = 15.sp
                         )
                     }
                     else -> Unit
@@ -1200,15 +1209,24 @@ private fun AppUpdateDialog(
                     }
                 }
                 is ApkUpdateState.Error -> {
-                    Button(
-                        onClick = onOpenBrowserFallback,
-                        colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary)
-                    ) {
-                        Text(
-                            text = strings.openInBrowserBtn,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = onOpenBrowserFallback) {
+                            Text(
+                                text = strings.openInBrowserBtn,
+                                color = AmberPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Button(
+                            onClick = onDownloadAndInstall,
+                            colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary)
+                        ) {
+                            Text(
+                                text = strings.retryDownloadBtn,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
                 is ApkUpdateState.Idle -> {
