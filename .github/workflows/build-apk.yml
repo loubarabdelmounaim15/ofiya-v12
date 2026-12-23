@@ -67,12 +67,51 @@ jobs:
             echo "- SHA-256: \`$SHA256\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Write Firebase google-services.json
+        run: |
+          if [ ! -f app/google-services.json ]; then
+            echo "Writing app/google-services.json (not present in checkout)"
+            mkdir -p app
+            cat <<'EOF' > app/google-services.json
+          {
+            "project_info": {
+              "project_number": "1029874944668",
+              "project_id": "ofiya-48d4e",
+              "storage_bucket": "ofiya-48d4e.firebasestorage.app"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:1029874944668:android:efefcde7b0fc2b9ba1f9a9",
+                  "android_client_info": {
+                    "package_name": "com.aistudio.ofiya.kxmpzq"
+                  }
+                },
+                "oauth_client": [],
+                "api_key": [
+                  {
+                    "current_key": "AIzaSyAp5M3A7c7CfMj-WcQPSPuT2sP_cyuCUVU"
+                  }
+                ],
+                "services": {
+                  "appinvite_service": {
+                    "other_platform_oauth_client": []
+                  }
+                }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          EOF
+          fi
+
       - name: Check Firebase google-services.json
         run: |
           if [ -f app/google-services.json ]; then
             echo "Found app/google-services.json"
           else
-            echo "::warning::app/google-services.json not found in checkout; google-services plugin will be skipped."
+            echo "::error::app/google-services.json not found after write step."
+            exit 1
           fi
 
       - name: Run unit tests
