@@ -47,6 +47,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -74,6 +75,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.SpainData
+import com.example.localization.LocalLanguage
 import com.example.localization.LocalStrings
 import com.example.model.CraftType
 import com.example.model.Craftsman
@@ -118,8 +120,10 @@ fun SpainInteractiveMap(
 ) {
     val context = LocalContext.current
     val strings = LocalStrings.current
+    val currentLanguage = LocalLanguage.current
     val reducedMotion = LocalReducedMotion.current
 
+    var activeCity by remember(selectedCity) { mutableStateOf(selectedCity) }
     var focusedCraftsman by remember { mutableStateOf<Craftsman?>(craftsmen.firstOrNull()) }
     var userLocation by remember { mutableStateOf<Location?>(null) }
     var hasLocationPermission by remember {
@@ -238,7 +242,7 @@ fun SpainInteractiveMap(
             map.setStyle(OPENFREEMAP_LIBERTY_STYLE) { style ->
                 mapStyleRef = style
                 styleLoadError = false
-                if (selectedCity == null) {
+                if (activeCity == null) {
                     map.cameraPosition = CameraPosition.Builder()
                         .target(LatLng(40.4168, -3.7038))
                         .zoom(5.6)
@@ -288,15 +292,16 @@ fun SpainInteractiveMap(
     }
 
     // Animate camera whenever a city chip is selected or cleared
-    LaunchedEffect(mapRef, mapStyleRef, selectedCity) {
+    LaunchedEffect(mapRef, mapStyleRef, activeCity) {
         val map = mapRef ?: return@LaunchedEffect
         if (mapStyleRef == null) return@LaunchedEffect
-        val target = if (selectedCity != null) {
-            LatLng(selectedCity.latitude, selectedCity.longitude)
+        val city = activeCity
+        val target = if (city != null) {
+            LatLng(city.latitude, city.longitude)
         } else {
             LatLng(40.4168, -3.7038)
         }
-        val zoom = if (selectedCity != null) 10.5 else 5.6
+        val zoom = if (city != null) 10.5 else 5.6
         val duration = if (reducedMotion) 0 else 750
         runCatching {
             map.animateCamera(CameraUpdateFactory.newLatLngZoom(target, zoom), duration)
@@ -315,12 +320,12 @@ fun SpainInteractiveMap(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Cream50)
+            .background(MaterialTheme.colorScheme.background)
     ) {
         // GPS permission rationale banner if not granted
         if (!hasLocationPermission) {
             Surface(
-                color = if (permissionDeniedOnce) Cream200 else AmberContainer,
+                color = if (permissionDeniedOnce) MaterialTheme.colorScheme.surfaceVariant else AmberContainer,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -338,7 +343,7 @@ fun SpainInteractiveMap(
                         text = if (permissionDeniedOnce) strings.mapPermissionDeniedHint else strings.gpsPermissionRationale,
                         fontSize = 11.sp,
                         lineHeight = 15.sp,
-                        color = CharcoalText,
+                        color = if (permissionDeniedOnce) MaterialTheme.colorScheme.onSurfaceVariant else CharcoalText,
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -374,23 +379,27 @@ fun SpainInteractiveMap(
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Cream100)
+                .background(MaterialTheme.colorScheme.surface)
                 .padding(vertical = 8.dp),
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(SpainData.SPANISH_CITIES, key = { it.name }) { city ->
-                val isCitySelected = selectedCity?.name == city.name
+                val isCitySelected = activeCity?.name == city.name
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = if (isCitySelected) AmberPrimary else Cream200,
+                    color = if (isCitySelected) AmberPrimary else MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .clickable {
-                            onCitySelected(city)
-                            val matching = sortedCraftsmen.firstOrNull { it.city.equals(city.name, ignoreCase = true) }
-                            if (matching != null) {
-                                focusedCraftsman = matching
+                            val nextCity = if (isCitySelected) null else city
+                            activeCity = nextCity
+                            if (nextCity != null) {
+                                onCitySelected(nextCity)
+                                val matching = sortedCraftsmen.firstOrNull { it.city.equals(nextCity.name, ignoreCase = true) }
+                                if (matching != null) {
+                                    focusedCraftsman = matching
+                                }
                             }
                         }
                         .testTag("map_city_chip_${city.name}")
@@ -402,7 +411,7 @@ fun SpainInteractiveMap(
                         Icon(
                             imageVector = Icons.Default.LocationOn,
                             contentDescription = city.name,
-                            tint = if (isCitySelected) Color.White else Charcoal800,
+                            tint = if (isCitySelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
@@ -410,7 +419,7 @@ fun SpainInteractiveMap(
                             text = city.name,
                             fontSize = 13.sp,
                             fontWeight = if (isCitySelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isCitySelected) Color.White else CharcoalText,
+                            color = if (isCitySelected) Color.White else MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -516,7 +525,7 @@ fun SpainInteractiveMap(
             if (styleLoadError) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = Cream100,
+                    color = MaterialTheme.colorScheme.surface,
                     shadowElevation = 6.dp,
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -531,7 +540,7 @@ fun SpainInteractiveMap(
                             text = strings.mapLoadingError,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = CharcoalText
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Button(
@@ -601,7 +610,7 @@ fun SpainInteractiveMap(
 
                         Card(
                             shape = RoundedCornerShape(20.dp),
-                            colors = CardDefaults.cardColors(containerColor = Cream50),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             elevation = CardDefaults.cardElevation(8.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -624,7 +633,7 @@ fun SpainInteractiveMap(
                                                 text = craftsman.name,
                                                 fontSize = 16.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = CharcoalText,
+                                                color = MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f, fill = false)
@@ -641,9 +650,9 @@ fun SpainInteractiveMap(
                                         }
                                         Text(
                                             text = "${craftsman.city} (${craftsman.postalCode}) • ${craftsman.pricePerHour.toInt()} €/h" +
-                                                if (distanceKm != null) " • ${String.format(Locale.getDefault(), "%.1f", distanceKm)} km ${strings.distanceAwayLabel}" else "",
+                                                if (distanceKm != null) " • ${String.format(Locale.forLanguageTag(currentLanguage.code), "%.1f", distanceKm)} km ${strings.distanceAwayLabel}" else "",
                                             fontSize = 13.sp,
-                                            color = Charcoal600,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -659,7 +668,7 @@ fun SpainInteractiveMap(
                                                 text = "${craftsman.rating} (${craftsman.reviewCount} ${strings.ratingReviews})",
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = CharcoalText,
+                                                color = MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -683,7 +692,7 @@ fun SpainInteractiveMap(
                                             .height(48.dp)
                                             .testTag("map_open_google_maps_button"),
                                         shape = RoundedCornerShape(12.dp),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, Charcoal700)
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.LocationOn,
@@ -695,7 +704,7 @@ fun SpainInteractiveMap(
                                         Text(
                                             text = strings.openInGoogleMaps,
                                             fontSize = 12.sp,
-                                            color = CharcoalText,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             softWrap = false,
                                             overflow = TextOverflow.Ellipsis

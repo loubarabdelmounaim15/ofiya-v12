@@ -28,6 +28,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -40,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,24 +65,30 @@ import com.example.ui.theme.Cream100
 import com.example.ui.theme.Cream200
 import com.example.ui.theme.Cream300
 import com.example.ui.theme.Cream50
+import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusWarning
+import com.example.v5.OfiYaV5Features
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CraftsmanSubscriptionScreen(
     craftsman: Craftsman,
     onBackClick: () -> Unit,
-    onSaveIban: (String) -> Unit,
+    onSaveIban: suspend (String) -> Result<Unit>,
     onCancelSubscription: () -> Unit,
     onActivatePaidPlan: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
+    val scope = rememberCoroutineScope()
 
     // IBAN field intentionally starts empty unless user explicitly saves draft
     var ibanInput by remember(craftsman.iban) { mutableStateOf(craftsman.iban) }
+    var isSavingIban by remember { mutableStateOf(false) }
     var isIbanSavedNotice by remember { mutableStateOf(false) }
+    var ibanErrorMsg by remember { mutableStateOf<String?>(null) }
 
     val isProActive = craftsman.isProAccessAllowed()
     val statusText = when {
@@ -123,7 +131,7 @@ fun CraftsmanSubscriptionScreen(
         LazyColumn(
             modifier = modifier
                 .fillMaxSize()
-                .background(Cream50)
+                .background(MaterialTheme.colorScheme.background)
                 .padding(innerPadding),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -215,8 +223,8 @@ fun CraftsmanSubscriptionScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Cream100),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -224,7 +232,7 @@ fun CraftsmanSubscriptionScreen(
                             text = strings.benefitsTitle,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            color = CharcoalText
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(12.dp))
 
@@ -251,7 +259,7 @@ fun CraftsmanSubscriptionScreen(
                                 Text(
                                     text = b,
                                     fontSize = 13.sp,
-                                    color = Charcoal800
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
@@ -263,8 +271,8 @@ fun CraftsmanSubscriptionScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Cream100),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -280,7 +288,7 @@ fun CraftsmanSubscriptionScreen(
                                 text = strings.paymentDetails,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = CharcoalText
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
 
@@ -317,18 +325,23 @@ fun CraftsmanSubscriptionScreen(
                             text = strings.ibanLabel,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = CharcoalText
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(6.dp))
 
                         OutlinedTextField(
                             value = ibanInput,
-                            onValueChange = { ibanInput = it },
+                            onValueChange = {
+                                ibanInput = it.uppercase()
+                                ibanErrorMsg = null
+                                isIbanSavedNotice = false
+                            },
+                            isError = ibanErrorMsg != null,
                             placeholder = {
                                 Text(
                                     text = strings.ibanPlaceholder,
                                     fontSize = 13.sp,
-                                    color = Color(0xFFA8A29E)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             },
                             singleLine = true,
@@ -337,8 +350,8 @@ fun CraftsmanSubscriptionScreen(
                                 .testTag("subscription_iban_input"),
                             shape = RoundedCornerShape(10.dp),
                             colors = TextFieldDefaults.colors(
-                                focusedContainerColor = Cream50,
-                                unfocusedContainerColor = Cream50,
+                                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                                 focusedIndicatorColor = AmberPrimary
                             )
                         )
@@ -350,9 +363,27 @@ fun CraftsmanSubscriptionScreen(
                             horizontalArrangement = Arrangement.End
                         ) {
                             Button(
+                                enabled = !isSavingIban,
                                 onClick = {
-                                    onSaveIban(ibanInput)
-                                    isIbanSavedNotice = true
+                                    val check = OfiYaV5Features.validateIban(ibanInput)
+                                    if (!check.isValid) {
+                                        ibanErrorMsg = strings.errorInvalidIban
+                                        isIbanSavedNotice = false
+                                        return@Button
+                                    }
+                                    scope.launch {
+                                        isSavingIban = true
+                                        ibanErrorMsg = null
+                                        isIbanSavedNotice = false
+                                        val res = onSaveIban(check.normalized)
+                                        if (res.isSuccess) {
+                                            ibanInput = check.normalized
+                                            isIbanSavedNotice = true
+                                        } else {
+                                            ibanErrorMsg = strings.errorSaveFailed
+                                        }
+                                        isSavingIban = false
+                                    }
                                 },
                                 shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
@@ -367,6 +398,16 @@ fun CraftsmanSubscriptionScreen(
                                     color = Color.White
                                 )
                             }
+                        }
+
+                        ibanErrorMsg?.let { err ->
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = err,
+                                fontSize = 11.sp,
+                                color = StatusError,
+                                fontWeight = FontWeight.Medium
+                            )
                         }
 
                         if (isIbanSavedNotice) {
@@ -385,8 +426,8 @@ fun CraftsmanSubscriptionScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Cream100),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -394,13 +435,13 @@ fun CraftsmanSubscriptionScreen(
                             text = strings.subscriptionManageTitle,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = CharcoalText
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = strings.subscriptionManageDesc,
                             fontSize = 12.sp,
-                            color = Charcoal600
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(12.dp))
 
@@ -408,7 +449,7 @@ fun CraftsmanSubscriptionScreen(
                             OutlinedButton(
                                 onClick = onCancelSubscription,
                                 shape = RoundedCornerShape(10.dp),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444)),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, StatusError),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
@@ -416,7 +457,7 @@ fun CraftsmanSubscriptionScreen(
                             ) {
                                 Text(
                                     text = strings.cancelSubscription,
-                                    color = Color(0xFFDC2626),
+                                    color = StatusError,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.sp
                                 )
@@ -426,7 +467,7 @@ fun CraftsmanSubscriptionScreen(
                                 Text(
                                     text = strings.trialAlreadyUsedNote,
                                     fontSize = 11.sp,
-                                    color = Charcoal600
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                             }

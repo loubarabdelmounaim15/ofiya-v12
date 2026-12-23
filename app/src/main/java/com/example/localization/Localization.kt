@@ -417,6 +417,18 @@ interface TranslationStrings {
     val statusSentLabel: String
     val errorInvalidDocTypeMismatch: String
 
+    // V1.6.0 Validation, Feedback, Admin Summary & Release Notes
+    val errorInvalidIban: String
+    val errorInvalidPostalCode: String
+    val errorSaveFailed: String
+    val profileNotFoundLabel: String
+    val emptyUsersLabel: String
+    val emptyReportsLabel: String
+    val euCountriesLabel: String
+    val catalogTradesLabel: String
+    val coreCategoriesLabel: String
+    val releaseNotesV160: String
+
     // Common
     val cancel: String
     val save: String

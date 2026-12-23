@@ -105,6 +105,62 @@ object OfiYaV5Features {
     }
 
     @Keep
+    data class IbanValidationResult(
+        val normalized: String,
+        val isEmptyDraft: Boolean,
+        val isValid: Boolean,
+        val countryCode: String = ""
+    )
+
+    private val IBAN_LENGTH_BY_COUNTRY = mapOf(
+        "ES" to 24, "FR" to 27, "PT" to 25, "IT" to 27, "DE" to 22, "BE" to 16, "NL" to 18
+    )
+
+    /**
+     * Validates an IBAN using ISO 13616 Mod-97 checksum rules.
+     * Blank strings are treated as an allowed empty draft so pros are never forced to enter bank data yet.
+     */
+    fun validateIban(raw: String): IbanValidationResult {
+        val cleaned = raw.trim().uppercase(Locale.ROOT).replace(" ", "").replace("-", "")
+        if (cleaned.isEmpty()) {
+            return IbanValidationResult(normalized = "", isEmptyDraft = true, isValid = true, countryCode = "")
+        }
+        val detectedCountry = if (cleaned.length >= 2 && cleaned[0] in 'A'..'Z' && cleaned[1] in 'A'..'Z') {
+            cleaned.substring(0, 2)
+        } else {
+            ""
+        }
+        if (cleaned.length !in 15..34 || !Regex("^[A-Z]{2}\\d{2}[A-Z0-9]+$").matches(cleaned)) {
+            return IbanValidationResult(normalized = cleaned, isEmptyDraft = false, isValid = false, countryCode = detectedCountry)
+        }
+        val expectedLen = IBAN_LENGTH_BY_COUNTRY[detectedCountry]
+        if (expectedLen != null && cleaned.length != expectedLen) {
+            return IbanValidationResult(normalized = cleaned, isEmptyDraft = false, isValid = false, countryCode = detectedCountry)
+        }
+        val rearranged = cleaned.substring(4) + cleaned.substring(0, 4)
+        var remainder = 0
+        for (ch in rearranged) {
+            val value = if (ch in '0'..'9') (ch - '0').toString() else ((ch - 'A') + 10).toString()
+            for (digit in value) {
+                remainder = (remainder * 10 + (digit - '0')) % 97
+            }
+        }
+        return IbanValidationResult(
+            normalized = cleaned,
+            isEmptyDraft = false,
+            isValid = remainder == 1,
+            countryCode = detectedCountry
+        )
+    }
+
+    fun isValidSpanishPostalCode(raw: String): Boolean {
+        val cleaned = raw.trim()
+        if (!Regex("^\\d{5}$").matches(cleaned)) return false
+        val code = cleaned.toIntOrNull() ?: return false
+        return code in 1000..52999
+    }
+
+    @Keep
     data class WorkTimerState(
         val isRunning: Boolean = false,
         val accumulatedMillis: Long = 0L,
@@ -132,8 +188,9 @@ object OfiYaV5Features {
         fun reset(): WorkTimerState = WorkTimerState()
 
         fun billableEstimateEur(hourlyRate: Double, nowMillis: Long): Double {
+            val safeRate = hourlyRate.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
             val hours = elapsedMillis(nowMillis) / 3_600_000.0
-            return ((hours * max(0.0, hourlyRate)) * 100.0).roundToInt() / 100.0
+            return ((hours * safeRate) * 100.0).roundToInt() / 100.0
         }
     }
 

@@ -131,7 +131,7 @@ jobs:
           "$APKSIGNER" verify --verbose --print-certs OfiYa.apk
           sha256sum OfiYa.apk | tee OfiYa.apk.sha256
           {
-            echo "### OfiYa v1.5.0 APK"
+            echo "### OfiYa v1.6.0 APK"
             echo '```'
             cat OfiYa.apk.sha256
             echo '```'
@@ -140,17 +140,17 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OfiYa-v1.5.0-APK
+          name: OfiYa-v1.6.0-APK
           path: |
             OfiYa.apk
             OfiYa.apk.sha256
 
-      - name: Publish or update GitHub Release v1.5.0
+      - name: Publish or update GitHub Release v1.6.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v1.5.0 >/dev/null 2>&1 || \
-            gh release create v1.5.0 \
-              --title "OfiYa v1.5.0" \
-              --notes "OfiYa 1.5.0 (versionCode 7). Bug-fix release covering auth/email validation, Google account switching, MapLibre GPS permissions & marker matching, FCM device_tokens & deduplication, Realtime backoff, admin queue actions, dark mode theme wiring, and centralized ES/EN/FR/CA labels. Direct APK download: install OfiYa.apk directly (do not install the Actions artifact ZIP). If Android reports a signature mismatch, uninstall the previous OfiYa build first, then install OfiYa.apk."
-          gh release upload v1.5.0 OfiYa.apk OfiYa.apk.sha256 --clobber
+          gh release view v1.6.0 >/dev/null 2>&1 || \
+            gh release create v1.6.0 \
+              --title "OfiYa v1.6.0" \
+              --notes "OfiYa 1.6.0 (versionCode 8). Reliability, validation, dark-mode, and UX hardening release: ISO 13616 Mod-97 IBAN validation, Spanish postal code validation, PDF resource-leak & NaN/Infinity guards, forced JWT refresh on HTTP 401, literal JSON null filtering across Supabase & Realtime, proper navigation backstack & admin route guard, FCM token sync retry on failure, stale update-permission observer fix, interactive MapLibre city chip toggle, V2.3 job cancellation/FlowRow/retry banners, dark-mode MaterialTheme token alignment, and updated ES/EN/FR/CA strings (placeholder French IBAN sample removed). Direct APK download: install OfiYa.apk directly (do not install the Actions artifact ZIP). If Android reports a signature mismatch, uninstall the previous OfiYa build first, then install OfiYa.apk."
+          gh release upload v1.6.0 OfiYa.apk OfiYa.apk.sha256 --clobber

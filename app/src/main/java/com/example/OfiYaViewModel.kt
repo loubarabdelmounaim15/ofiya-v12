@@ -27,6 +27,7 @@ import com.example.update.ManualUpdateCheckStatus
 import com.example.update.UpdateManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -63,13 +64,13 @@ class OfiYaViewModel(
 ) : AndroidViewModel(application) {
 
     private val tokenStore = SessionTokenStore(application)
-    private var refreshCallback: (suspend () -> Boolean)? = null
+    private var refreshCallback: (suspend (force: Boolean) -> Boolean)? = null
     private val supabaseClient = SupabaseClient(
         accessTokenProvider = { tokenStore.accessToken },
-        onUnauthorizedRefresh = { refreshCallback?.invoke() ?: false }
+        onUnauthorizedRefresh = { force -> refreshCallback?.invoke(force) ?: false }
     )
     val authManager: AuthManager = AuthManager(application, tokenStore, supabaseClient).also { mgr ->
-        refreshCallback = { mgr.refreshSessionIfNeeded() }
+        refreshCallback = { force -> mgr.refreshSessionIfNeeded(force) }
     }
     val repository: OfiYaRepository = SupabaseOfiYaRepository(application, supabaseClient)
     val v23Client: SupabaseV23Client = SupabaseV23Client(supabaseClient)
@@ -125,16 +126,24 @@ class OfiYaViewModel(
 
     private var chatPollingJob: Job? = null
     private var lastSyncedUserId: String? = null
+    private var lastSyncedFcmToken: String? = null
+    private val routeBackStack = ArrayDeque<NavRoute>()
 
     init {
         NotificationCenter.initFcm(application)
+        val initialRoute = _currentRoute.value
+        if (initialRoute is NavRoute.Chat) {
+            startChatPolling(initialRoute.reqId)
+        }
         viewModelScope.launch {
             launch { repository.refreshPublicCatalog() }
             launch { checkForUpdates(manual = false) }
             launch {
                 val restored = authManager.restoreSession()
                 if (restored != null && _currentRoute.value is NavRoute.Auth) {
-                    navigateTo(NavRoute.Main)
+                    navigateTo(NavRoute.Main, clearBackStack = true)
+                } else if (restored == null && isAuthenticatedRoute(_currentRoute.value)) {
+                    navigateTo(NavRoute.Auth, clearBackStack = true)
                 }
             }
         }
@@ -169,30 +178,32 @@ class OfiYaViewModel(
             _manualUpdateCheckStatus.value = ManualUpdateCheckStatus.CHECKING
         }
         try {
-            val rcDeferred = viewModelScope.async {
-                runCatching {
-                    updateManager.fetchRemoteConfigCandidate(
-                        currentVersionCode = BuildConfig.VERSION_CODE,
-                        forceRefresh = manual
-                    )
-                }.getOrNull()
+            val best = coroutineScope {
+                val rcDeferred = async {
+                    runCatching {
+                        updateManager.fetchRemoteConfigCandidate(
+                            currentVersionCode = BuildConfig.VERSION_CODE,
+                            forceRefresh = manual
+                        )
+                    }.getOrNull()
+                }
+                val sbDeferred = async {
+                    runCatching {
+                        repository.checkAppUpdate(BuildConfig.VERSION_CODE)
+                    }.getOrNull()
+                }
+                val appUpdatesDeferred = async {
+                    runCatching {
+                        v23Client.fetchAppUpdatesFallback(BuildConfig.VERSION_CODE)
+                    }.getOrNull()
+                }
+                UpdateManager.pickBestUpdateCandidate(
+                    currentVersionCode = BuildConfig.VERSION_CODE,
+                    remoteConfigCandidate = rcDeferred.await(),
+                    supabaseCandidate = sbDeferred.await(),
+                    appUpdatesCandidate = appUpdatesDeferred.await()
+                )
             }
-            val sbDeferred = viewModelScope.async {
-                runCatching {
-                    repository.checkAppUpdate(BuildConfig.VERSION_CODE)
-                }.getOrNull()
-            }
-            val appUpdatesDeferred = viewModelScope.async {
-                runCatching {
-                    v23Client.fetchAppUpdatesFallback(BuildConfig.VERSION_CODE)
-                }.getOrNull()
-            }
-            val best = UpdateManager.pickBestUpdateCandidate(
-                currentVersionCode = BuildConfig.VERSION_CODE,
-                remoteConfigCandidate = rcDeferred.await(),
-                supabaseCandidate = sbDeferred.await(),
-                appUpdatesCandidate = appUpdatesDeferred.await()
-            )
             if (best != null) {
                 _appUpdateInfo.value = best
                 _updateDismissed.value = false
@@ -254,11 +265,34 @@ class OfiYaViewModel(
         _pendingTradeSearch.value = null
     }
 
-    fun navigateTo(route: NavRoute) {
+    private fun isAuthenticatedRoute(route: NavRoute): Boolean =
+        route !is NavRoute.Splash && route !is NavRoute.Onboarding && route !is NavRoute.Auth
+
+    fun navigateTo(route: NavRoute, clearBackStack: Boolean = false) {
+        val current = _currentRoute.value
+        if (clearBackStack || route is NavRoute.Main || route is NavRoute.Auth || route is NavRoute.Splash) {
+            routeBackStack.clear()
+        } else if (current != route && isAuthenticatedRoute(current)) {
+            if (routeBackStack.lastOrNull() != current) {
+                routeBackStack.addLast(current)
+                while (routeBackStack.size > 16) routeBackStack.removeFirst()
+            }
+        }
         _currentRoute.value = route
         persistRoute(route)
         if (route is NavRoute.Chat) {
             startChatPolling(route.reqId)
+        } else {
+            stopChatPolling()
+        }
+    }
+
+    fun navigateBack() {
+        val prev = if (routeBackStack.isNotEmpty()) routeBackStack.removeLast() else NavRoute.Main
+        _currentRoute.value = prev
+        persistRoute(prev)
+        if (prev is NavRoute.Chat) {
+            startChatPolling(prev.reqId)
         } else {
             stopChatPolling()
         }
@@ -344,11 +378,13 @@ class OfiYaViewModel(
     fun signOut() {
         stopChatPolling()
         realtimeClient.disconnect()
+        lastSyncedUserId = null
+        lastSyncedFcmToken = null
         authManager.signOut()
         _actionErrorKey.value = null
         _pendingTradeSearch.value = null
         selectTab(0)
-        navigateTo(NavRoute.Auth)
+        navigateTo(NavRoute.Auth, clearBackStack = true)
     }
 
     fun refreshAll() {
@@ -362,10 +398,19 @@ class OfiYaViewModel(
 
     fun syncFcmTokenIfNeeded(token: String) {
         val user = currentUser.value ?: return
-        if (token.isNotBlank() && user.fcmToken != token) {
-            authManager.updateFcmToken(token)
-            viewModelScope.launch {
-                repository.saveFcmTokenToProfile(user.id, token)
+        val clean = token.trim()
+        if (clean.isBlank() || clean == "null") return
+        val tokenKey = "${user.id}:$clean"
+        if (user.fcmToken == clean && lastSyncedFcmToken == tokenKey) return
+        if (lastSyncedFcmToken == tokenKey) return
+        lastSyncedFcmToken = tokenKey
+        viewModelScope.launch {
+            val res = repository.saveFcmTokenToProfile(user.id, clean)
+            if (res.isSuccess) {
+                authManager.updateFcmToken(clean)
+            } else {
+                // Allow retry on next trigger if backend sync failed
+                if (lastSyncedFcmToken == tokenKey) lastSyncedFcmToken = null
             }
         }
     }
@@ -442,7 +487,10 @@ class OfiYaViewModel(
 
     fun addReview(review: Review) {
         viewModelScope.launch {
-            repository.addReview(review)
+            val res = repository.addReview(review)
+            if (res.isFailure) {
+                _actionErrorKey.value = "save_failed"
+            }
         }
     }
 
@@ -512,51 +560,57 @@ class OfiYaViewModel(
         newPortfolioUrl: String?
     ) {
         viewModelScope.launch {
-            repository.updateCraftsmanProfile(
+            val res = repository.updateCraftsmanProfile(
                 craftsmanId, bio, pricePerHour, city, postalCode, serviceRadiusKm, availability, newPortfolioUrl
             )
+            if (res.isFailure) _actionErrorKey.value = "save_failed"
         }
     }
 
-    fun updateCraftsmanIban(craftsmanId: String, iban: String) {
-        viewModelScope.launch {
-            repository.updateCraftsmanIban(craftsmanId, iban)
-        }
+    suspend fun saveCraftsmanIban(craftsmanId: String, iban: String): Result<Unit> {
+        val res = repository.updateCraftsmanIban(craftsmanId, iban)
+        if (res.isFailure) _actionErrorKey.value = "save_failed"
+        return res
     }
 
     fun cancelSubscription(craftsmanId: String) {
         viewModelScope.launch {
-            repository.cancelSubscription(craftsmanId)
+            val res = repository.cancelSubscription(craftsmanId)
+            if (res.isFailure) _actionErrorKey.value = "save_failed"
         }
     }
 
     fun activatePaidSubscription(craftsmanId: String) {
         viewModelScope.launch {
-            repository.activatePaidSubscription(craftsmanId)
+            val res = repository.activatePaidSubscription(craftsmanId)
+            if (res.isFailure) _actionErrorKey.value = "save_failed"
         }
     }
 
     fun verifyCraftsman(craftsmanId: String, verified: Boolean) {
         viewModelScope.launch {
-            repository.updateCraftsmanVerification(craftsmanId, verified)
+            val res = repository.updateCraftsmanVerification(craftsmanId, verified)
+            if (res.isFailure) _actionErrorKey.value = "save_failed"
         }
     }
 
-    fun createSupportTicket(ticket: SupportTicket) {
-        viewModelScope.launch {
-            repository.createSupportTicket(ticket)
-        }
+    suspend fun submitSupportTicket(ticket: SupportTicket): Result<Unit> {
+        val res = repository.createSupportTicket(ticket)
+        if (res.isFailure) _actionErrorKey.value = "save_failed"
+        return res
     }
 
     fun resolveSupportTicket(ticketId: String) {
         viewModelScope.launch {
-            repository.resolveSupportTicket(ticketId)
+            val res = repository.resolveSupportTicket(ticketId)
+            if (res.isFailure) _actionErrorKey.value = "save_failed"
         }
     }
 
     fun resolveModerationReport(reportId: String) {
         viewModelScope.launch {
-            repository.resolveModerationReport(reportId)
+            val res = repository.resolveModerationReport(reportId)
+            if (res.isFailure) _actionErrorKey.value = "save_failed"
         }
     }
 

@@ -33,8 +33,8 @@ import org.junit.Test
 class ExampleUnitTest {
     @Test
     fun testApkVersionBump() {
-        assertEquals(7, BuildConfig.VERSION_CODE)
-        assertEquals("1.5.0", BuildConfig.VERSION_NAME)
+        assertEquals(8, BuildConfig.VERSION_CODE)
+        assertEquals("1.6.0", BuildConfig.VERSION_NAME)
         assertEquals("com.aistudio.ofiya.kxmpzq", BuildConfig.APPLICATION_ID)
     }
 
@@ -421,7 +421,21 @@ class ExampleUnitTest {
             assertTrue(strings.statusDraftLabel.isNotBlank())
             assertTrue(strings.statusSentLabel.isNotBlank())
             assertTrue(strings.errorInvalidDocTypeMismatch.isNotBlank())
+            assertTrue(strings.errorInvalidIban.isNotBlank())
+            assertTrue(strings.errorInvalidPostalCode.isNotBlank())
+            assertTrue(strings.errorSaveFailed.isNotBlank())
+            assertTrue(strings.profileNotFoundLabel.isNotBlank())
+            assertTrue(strings.emptyUsersLabel.isNotBlank())
+            assertTrue(strings.emptyReportsLabel.isNotBlank())
+            assertTrue(strings.euCountriesLabel.isNotBlank())
+            assertTrue(strings.catalogTradesLabel.isNotBlank())
+            assertTrue(strings.coreCategoriesLabel.isNotBlank())
+            assertTrue(strings.releaseNotesV160.contains("1.6.0"))
         }
+        assertFalse(
+            "French IBAN placeholder must not contain sample account digits",
+            FrenchStrings.ibanPlaceholder.any { it.isDigit() }
+        )
     }
 
     @Test
@@ -661,5 +675,89 @@ class ExampleUnitTest {
         assertEquals(16_000L, com.example.supabase.SupabaseRealtimeClient.computeReconnectDelayMs(3))
         assertEquals(30_000L, com.example.supabase.SupabaseRealtimeClient.computeReconnectDelayMs(4))
         assertEquals(30_000L, com.example.supabase.SupabaseRealtimeClient.computeReconnectDelayMs(10))
+    }
+
+    @Test
+    fun testIbanValidationAndPostalCodeAndTimerGuards() {
+        // Blank draft is allowed so pros can defer payout setup
+        val blank = OfiYaV5Features.validateIban("   ")
+        assertTrue(blank.isValid)
+        assertEquals("", blank.normalized)
+
+        // Official test IBANs (ISO 13616 Mod-97)
+        val validEs = OfiYaV5Features.validateIban("es91 2100 0418 4502 0005 1332")
+        assertTrue(validEs.isValid)
+        assertEquals("ES9121000418450200051332", validEs.normalized)
+        assertEquals("ES", validEs.countryCode)
+
+        val validFr = OfiYaV5Features.validateIban("FR76 3000 6000 0112 3456 7890 189")
+        assertTrue(validFr.isValid)
+        assertEquals("FR", validFr.countryCode)
+
+        val validDe = OfiYaV5Features.validateIban("DE89370400440532013000")
+        assertTrue(validDe.isValid)
+        assertEquals("DE", validDe.countryCode)
+
+        // Invalid checksum, wrong length, garbage
+        assertFalse(OfiYaV5Features.validateIban("ES9221000418450200051332").isValid)
+        assertFalse(OfiYaV5Features.validateIban("ES9121000418").isValid)
+        assertFalse(OfiYaV5Features.validateIban("NOT_AN_IBAN").isValid)
+
+        // Spanish postal codes (01000..52999)
+        assertTrue(OfiYaV5Features.isValidSpanishPostalCode("28001"))
+        assertTrue(OfiYaV5Features.isValidSpanishPostalCode("08001"))
+        assertTrue(OfiYaV5Features.isValidSpanishPostalCode("52001"))
+        assertFalse(OfiYaV5Features.isValidSpanishPostalCode("00999"))
+        assertFalse(OfiYaV5Features.isValidSpanishPostalCode("53000"))
+        assertFalse(OfiYaV5Features.isValidSpanishPostalCode("2800"))
+        assertFalse(OfiYaV5Features.isValidSpanishPostalCode("ABCDE"))
+
+        // Non-finite or negative hourly rates must yield 0.0 instead of NaN/negative totals
+        val timer = OfiYaV5Features.WorkTimerState().start(0L)
+        assertEquals(0.0, timer.billableEstimateEur(Double.NaN, 3_600_000L), 0.001)
+        assertEquals(0.0, timer.billableEstimateEur(Double.NEGATIVE_INFINITY, 3_600_000L), 0.001)
+        assertEquals(0.0, timer.billableEstimateEur(Double.POSITIVE_INFINITY, 3_600_000L), 0.001)
+        assertEquals(0.0, timer.billableEstimateEur(-25.0, 3_600_000L), 0.001)
+    }
+
+    @Test
+    fun testUpdateCandidateTieBreakingPrefersMandatoryAndNotes() {
+        val optionalNoNotes = UpdateManager.buildUpdateCandidate(
+            currentVersionCode = 7,
+            remoteVersionCode = 8,
+            remoteVersionName = "1.6.0",
+            downloadUrl = "https://example.com/a.apk",
+            releaseNotesEs = "",
+            releaseNotesCa = "",
+            releaseNotesEn = "",
+            isMandatory = false
+        )
+        val optionalWithNotes = UpdateManager.buildUpdateCandidate(
+            currentVersionCode = 7,
+            remoteVersionCode = 8,
+            remoteVersionName = "1.6.0",
+            downloadUrl = "https://example.com/b.apk",
+            releaseNotesEs = "Notas 1.6.0",
+            releaseNotesCa = "",
+            releaseNotesEn = "Notes 1.6.0",
+            isMandatory = false
+        )
+        val mandatory = UpdateManager.buildUpdateCandidate(
+            currentVersionCode = 7,
+            remoteVersionCode = 8,
+            remoteVersionName = "1.6.0",
+            downloadUrl = "https://example.com/c.apk",
+            releaseNotesEs = "",
+            releaseNotesCa = "",
+            releaseNotesEn = "",
+            isMandatory = true
+        )
+
+        val pickedNotes = UpdateManager.pickBestUpdateCandidate(7, optionalNoNotes, optionalWithNotes)
+        assertEquals("https://example.com/b.apk", pickedNotes?.downloadUrl)
+
+        val pickedMandatory = UpdateManager.pickBestUpdateCandidate(7, optionalWithNotes, mandatory)
+        assertEquals("https://example.com/c.apk", pickedMandatory?.downloadUrl)
+        assertTrue(pickedMandatory?.isMandatory == true)
     }
 }

@@ -23,7 +23,7 @@ data class SupabaseHttpResult(
 
 class SupabaseClient(
     private val accessTokenProvider: () -> String? = { null },
-    private val onUnauthorizedRefresh: (suspend () -> Boolean)? = null,
+    private val onUnauthorizedRefresh: (suspend (force: Boolean) -> Boolean)? = null,
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
@@ -57,12 +57,17 @@ class SupabaseClient(
         if (!rawBody.isNullOrBlank()) {
             try {
                 val obj = JSONObject(rawBody)
-                errMsg = obj.optString("error_description")
-                    .ifBlank { obj.optString("msg") }
-                    .ifBlank { obj.optString("message") }
-                    .ifBlank { obj.optString("error") }
+                fun JSONObject.optClean(key: String): String {
+                    if (!has(key) || isNull(key)) return ""
+                    val v = optString(key, "")
+                    return if (v == "null") "" else v
+                }
+                errMsg = obj.optClean("error_description")
+                    .ifBlank { obj.optClean("msg") }
+                    .ifBlank { obj.optClean("message") }
+                    .ifBlank { obj.optClean("error") }
                     .ifBlank { fallbackMessage }
-                errCode = obj.optString("error_code").ifBlank { obj.optString("code") }.ifBlank { null }
+                errCode = obj.optClean("error_code").ifBlank { obj.optClean("code") }.ifBlank { null }
             } catch (_: Exception) {
                 errMsg = rawBody
             }
@@ -294,7 +299,7 @@ class SupabaseClient(
 
         var jwt = userJwtToken()
         if (requireAuth && jwt.isNullOrBlank()) {
-            val refreshed = onUnauthorizedRefresh?.invoke() == true
+            val refreshed = onUnauthorizedRefresh?.invoke(false) == true
             jwt = if (refreshed) userJwtToken() else null
             if (jwt.isNullOrBlank()) {
                 return@withContext SupabaseHttpResult(401, errorCode = "unauthorized", errorMessage = "Authentication required")
@@ -319,7 +324,7 @@ class SupabaseClient(
                 }
 
                 if (firstRes.statusCode == 401 && onUnauthorizedRefresh != null) {
-                    val refreshed = onUnauthorizedRefresh.invoke()
+                    val refreshed = onUnauthorizedRefresh.invoke(true)
                     val newJwt = if (refreshed) userJwtToken() else null
                     if (!newJwt.isNullOrBlank()) {
                         val retryHeaders = buildPostgrestHeaders(SupabaseConfig.SUPABASE_ANON_KEY, newJwt, requireAuth)

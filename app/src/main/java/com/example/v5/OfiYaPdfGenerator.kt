@@ -103,8 +103,8 @@ object OfiYaPdfGenerator {
 
         // Totals box
         y += 28f
-        val net = request.estimatedPrice
-        val vatAmount = net * (vatPercent / 100.0)
+        val net = request.estimatedPrice.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+        val vatAmount = net * (vatPercent.coerceIn(0, 100) / 100.0)
         val total = net + vatAmount
         val boxPaint = Paint().apply { color = Color.parseColor("#FAF6EE") }
         canvas.drawRect(42f, y, 553f, y + 92f, boxPaint)
@@ -121,12 +121,14 @@ object OfiYaPdfGenerator {
             Paint().apply { color = Color.GRAY; textSize = 9.5f; isAntiAlias = true }
         )
 
-        doc.finishPage(page)
-
         val dir = File(context.cacheDir, "reports").apply { mkdirs() }
         val file = File(dir, "ofiya_resumen_${System.currentTimeMillis()}.pdf")
-        FileOutputStream(file).use { doc.writeTo(it) }
-        doc.close()
+        try {
+            doc.finishPage(page)
+            FileOutputStream(file).use { doc.writeTo(it) }
+        } finally {
+            doc.close()
+        }
         return file
     }
 }

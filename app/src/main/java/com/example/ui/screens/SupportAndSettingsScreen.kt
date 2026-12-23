@@ -39,6 +39,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -51,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,6 +83,8 @@ import com.example.ui.theme.Cream50
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
 import com.example.update.ManualUpdateCheckStatus
+import com.example.v5.OfiYaV5Features
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,17 +95,20 @@ fun SupportAndSettingsScreen(
     onLanguageChange: (AppLanguage) -> Unit,
     onUpdateUserProfile: (displayName: String, city: String, postalCode: String, phone: String) -> Unit = { _, _, _, _ -> },
     onToggleNotifications: (Boolean) -> Unit = {},
-    onSubmitTicket: (SupportTicket) -> Unit,
+    onSubmitTicket: suspend (SupportTicket) -> Result<Unit>,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val strings = LocalStrings.current
     val currentLang = LocalLanguage.current
+    val scope = rememberCoroutineScope()
 
     var supportSubject by remember { mutableStateOf("") }
     var supportMessage by remember { mutableStateOf("") }
+    var isSendingTicket by remember { mutableStateOf(false) }
     var ticketSentSuccess by remember { mutableStateOf(false) }
+    var ticketErrorMsg by remember { mutableStateOf<String?>(null) }
 
     var expandedFaqIndex by remember { mutableStateOf<Int?>(null) }
     var showEditProfileDialog by remember { mutableStateOf(false) }
@@ -117,7 +124,7 @@ fun SupportAndSettingsScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(Cream50)
+            .background(MaterialTheme.colorScheme.background)
             .testTag("settings_list"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -190,8 +197,8 @@ fun SupportAndSettingsScreen(
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Cream100),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -207,7 +214,7 @@ fun SupportAndSettingsScreen(
                             text = strings.languageSetting,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            color = CharcoalText
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
 
@@ -221,7 +228,7 @@ fun SupportAndSettingsScreen(
                             val isSelected = currentLang == lang
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = if (isSelected) AmberPrimary else Cream200,
+                                color = if (isSelected) AmberPrimary else MaterialTheme.colorScheme.surfaceVariant,
                                 modifier = Modifier
                                     .weight(1f)
                                     .minimumInteractiveComponentSize()
@@ -239,7 +246,7 @@ fun SupportAndSettingsScreen(
                                         text = lang.displayName,
                                         fontSize = 11.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelected) Color.White else CharcoalText,
+                                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Ellipsis
@@ -256,8 +263,8 @@ fun SupportAndSettingsScreen(
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Cream100),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -278,7 +285,7 @@ fun SupportAndSettingsScreen(
                                 text = strings.notificationsToggle,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = CharcoalText
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                         Switch(
@@ -312,7 +319,7 @@ fun SupportAndSettingsScreen(
                             text = "${strings.privacyPolicy} • ${strings.termsOfService}",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = CharcoalText
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
@@ -323,8 +330,8 @@ fun SupportAndSettingsScreen(
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Cream100),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -340,7 +347,7 @@ fun SupportAndSettingsScreen(
                             text = strings.faqTitle,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            color = CharcoalText
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
 
@@ -364,20 +371,20 @@ fun SupportAndSettingsScreen(
                                     text = q,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = CharcoalText,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.weight(1f)
                                 )
                                 Icon(
                                     imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                                     contentDescription = null,
-                                    tint = Charcoal600
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             AnimatedVisibility(visible = isExpanded) {
                                 Text(
                                     text = a,
                                     fontSize = 12.sp,
-                                    color = Charcoal600,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     lineHeight = 17.sp,
                                     modifier = Modifier.padding(top = 6.dp)
                                 )
@@ -392,8 +399,8 @@ fun SupportAndSettingsScreen(
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Cream100),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -401,13 +408,13 @@ fun SupportAndSettingsScreen(
                         text = strings.contactSupportTitle,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
-                        color = CharcoalText
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(10.dp))
 
                     OutlinedTextField(
                         value = supportSubject,
-                        onValueChange = { supportSubject = it },
+                        onValueChange = { supportSubject = it; ticketErrorMsg = null; ticketSentSuccess = false },
                         placeholder = { Text(strings.subjectLabel, fontSize = 12.sp) },
                         singleLine = true,
                         shape = RoundedCornerShape(10.dp),
@@ -418,7 +425,7 @@ fun SupportAndSettingsScreen(
 
                     OutlinedTextField(
                         value = supportMessage,
-                        onValueChange = { supportMessage = it },
+                        onValueChange = { supportMessage = it; ticketErrorMsg = null; ticketSentSuccess = false },
                         placeholder = { Text(strings.messageLabel, fontSize = 12.sp) },
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
@@ -432,21 +439,31 @@ fun SupportAndSettingsScreen(
                         onClick = {
                             val user = currentUser
                             if (user != null && supportSubject.isNotBlank() && supportMessage.isNotBlank()) {
-                                onSubmitTicket(
-                                    SupportTicket(
-                                        userId = user.id,
-                                        userName = user.displayName,
-                                        userEmail = user.email,
-                                        subject = supportSubject.trim(),
-                                        message = supportMessage.trim()
+                                scope.launch {
+                                    isSendingTicket = true
+                                    ticketErrorMsg = null
+                                    ticketSentSuccess = false
+                                    val res = onSubmitTicket(
+                                        SupportTicket(
+                                            userId = user.id,
+                                            userName = user.displayName,
+                                            userEmail = user.email,
+                                            subject = supportSubject.trim(),
+                                            message = supportMessage.trim()
+                                        )
                                     )
-                                )
-                                ticketSentSuccess = true
-                                supportSubject = ""
-                                supportMessage = ""
+                                    if (res.isSuccess) {
+                                        ticketSentSuccess = true
+                                        supportSubject = ""
+                                        supportMessage = ""
+                                    } else {
+                                        ticketErrorMsg = strings.errorSaveFailed
+                                    }
+                                    isSendingTicket = false
+                                }
                             }
                         },
-                        enabled = currentUser != null && supportSubject.isNotBlank() && supportMessage.isNotBlank(),
+                        enabled = !isSendingTicket && currentUser != null && supportSubject.isNotBlank() && supportMessage.isNotBlank(),
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
                         modifier = Modifier
@@ -467,6 +484,16 @@ fun SupportAndSettingsScreen(
                         )
                     }
 
+                    ticketErrorMsg?.let { err ->
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = err,
+                            fontSize = 11.sp,
+                            color = StatusError,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
                     if (ticketSentSuccess) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
@@ -483,8 +510,8 @@ fun SupportAndSettingsScreen(
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Cream100),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -501,12 +528,12 @@ fun SupportAndSettingsScreen(
                                 text = strings.checkUpdatesTitle,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = CharcoalText
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = "${strings.appVersion} v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
                                 fontSize = 12.sp,
-                                color = Charcoal600
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -582,22 +609,23 @@ fun SupportAndSettingsScreen(
                 OutlinedButton(
                     onClick = onSignOut,
                     shape = RoundedCornerShape(10.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, StatusError),
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("settings_signout_button")
                 ) {
-                    Text(text = strings.signOut, color = Color(0xFFDC2626), fontWeight = FontWeight.Bold)
+                    Text(text = strings.signOut, color = StatusError, fontWeight = FontWeight.Bold)
                 }
             }
         }
     }
 
     if (showEditProfileDialog && currentUser != null) {
-        var nameInput by remember { mutableStateOf(currentUser.displayName) }
-        var cityInput by remember { mutableStateOf(currentUser.city) }
-        var cpInput by remember { mutableStateOf(currentUser.postalCode) }
-        var phoneInput by remember { mutableStateOf(currentUser.phoneNumber) }
+        var nameInput by remember(currentUser) { mutableStateOf(currentUser.displayName) }
+        var cityInput by remember(currentUser) { mutableStateOf(currentUser.city) }
+        var cpInput by remember(currentUser) { mutableStateOf(currentUser.postalCode) }
+        var phoneInput by remember(currentUser) { mutableStateOf(currentUser.phoneNumber) }
+        var cpErrorMsg by remember(currentUser) { mutableStateOf<String?>(null) }
 
         AlertDialog(
             onDismissRequest = { showEditProfileDialog = false },
@@ -629,19 +657,32 @@ fun SupportAndSettingsScreen(
                         )
                         OutlinedTextField(
                             value = cpInput,
-                            onValueChange = { if (it.length <= 5) cpInput = it },
+                            onValueChange = {
+                                if (it.length <= 5) {
+                                    cpInput = it.filter { ch -> ch.isDigit() }
+                                    cpErrorMsg = null
+                                }
+                            },
+                            isError = cpErrorMsg != null,
                             label = { Text(strings.postalCodeLabel, fontSize = 12.sp) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
                     }
+                    cpErrorMsg?.let { err ->
+                        Text(text = err, fontSize = 11.sp, color = StatusError)
+                    }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        onUpdateUserProfile(nameInput, cityInput, cpInput, phoneInput)
+                        if (cpInput.isNotBlank() && !OfiYaV5Features.isValidSpanishPostalCode(cpInput)) {
+                            cpErrorMsg = strings.errorInvalidPostalCode
+                            return@Button
+                        }
+                        onUpdateUserProfile(nameInput.trim(), cityInput.trim(), cpInput.trim(), phoneInput.trim())
                         showEditProfileDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary)
@@ -651,7 +692,7 @@ fun SupportAndSettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showEditProfileDialog = false }) {
-                    Text(strings.cancel, color = Charcoal600)
+                    Text(strings.cancel, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -666,7 +707,7 @@ fun SupportAndSettingsScreen(
                     Text(
                         text = strings.privacyContent,
                         fontSize = 13.sp,
-                        color = CharcoalText,
+                        color = MaterialTheme.colorScheme.onSurface,
                         lineHeight = 19.sp
                     )
                     TextButton(

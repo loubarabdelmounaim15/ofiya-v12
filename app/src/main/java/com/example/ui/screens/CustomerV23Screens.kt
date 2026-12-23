@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,9 +39,11 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,8 +79,10 @@ import com.example.ui.theme.Cream300
 import com.example.ui.theme.Cream50
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CustomerV23HubScreen(
     currentUser: UserAccount?,
@@ -104,8 +110,16 @@ fun CustomerV23HubScreen(
     var privacyType by remember { mutableStateOf("export") }
     var privacyDetails by remember { mutableStateOf("") }
 
+    var loadJob by remember { mutableStateOf<Job?>(null) }
+
     fun loadTab(tab: String) {
-        scope.launch {
+        loadJob?.cancel()
+        if (tab == "privacy") {
+            isLoading = false
+            errorMsg = null
+            return
+        }
+        loadJob = scope.launch {
             isLoading = true
             errorMsg = null
             when (tab) {
@@ -128,7 +142,7 @@ fun CustomerV23HubScreen(
 
     LaunchedEffect(selectedTab) { loadTab(selectedTab) }
 
-    Column(modifier = modifier.fillMaxSize().background(Cream50)) {
+    Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Surface(color = Charcoal900, modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
@@ -150,7 +164,7 @@ fun CustomerV23HubScreen(
         }
 
         LazyRow(
-            modifier = Modifier.fillMaxWidth().background(Cream100).padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             listOf(
@@ -162,7 +176,7 @@ fun CustomerV23HubScreen(
                 item {
                     FilterChip(
                         selected = selectedTab == key,
-                        onClick = { selectedTab = key; feedbackMsg = null },
+                        onClick = { selectedTab = key; feedbackMsg = null; errorMsg = null },
                         label = { Text(label, fontSize = 12.sp, maxLines = 1, softWrap = false) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = AmberPrimary,
@@ -173,27 +187,37 @@ fun CustomerV23HubScreen(
             }
         }
 
-        if (feedbackMsg != null) {
+        feedbackMsg?.let { msg ->
             Text(
-                text = feedbackMsg!!,
+                text = msg,
                 color = StatusSuccess,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
             )
         }
-        if (errorMsg != null) {
+        errorMsg?.let { err ->
             Surface(
                 color = StatusError.copy(alpha = 0.1f),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
-                Text(
-                    text = "${strings.errorGenericLoad}: $errorMsg",
-                    color = StatusError,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(10.dp)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${strings.errorGenericLoad}: $err",
+                        color = StatusError,
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (selectedTab != "privacy") {
+                        TextButton(onClick = { loadTab(selectedTab) }) {
+                            Text(strings.retryBtn, color = AmberPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
         }
 
@@ -212,8 +236,8 @@ fun CustomerV23HubScreen(
                         if (currentUser != null) {
                             item {
                                 Card(
-                                    colors = CardDefaults.cardColors(containerColor = Cream100),
-                                    border = BorderStroke(1.dp, Cream300),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     shape = RoundedCornerShape(14.dp)
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -260,13 +284,16 @@ fun CustomerV23HubScreen(
                             item { EmptyStateText(strings.emptySavedSearches) }
                         } else {
                             items(savedSearches, key = { it.id }) { s ->
-                                Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
                                     Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.Search, contentDescription = null, tint = AmberPrimary)
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(s.query.ifBlank { s.trade }, fontWeight = FontWeight.Bold, color = CharcoalText)
-                                            Text(s.city, fontSize = 12.sp, color = Charcoal600)
+                                            Text(s.query.ifBlank { s.trade }, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                            Text(s.city, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         IconButton(onClick = {
                                             scope.launch {
@@ -287,8 +314,8 @@ fun CustomerV23HubScreen(
                         if (currentUser != null) {
                             item {
                                 Card(
-                                    colors = CardDefaults.cardColors(containerColor = Cream100),
-                                    border = BorderStroke(1.dp, Cream300),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     shape = RoundedCornerShape(14.dp)
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -322,13 +349,16 @@ fun CustomerV23HubScreen(
                             item { EmptyStateText(strings.emptyReminders) }
                         } else {
                             items(reminders, key = { it.id }) { rem ->
-                                Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
                                     Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.EventRepeat, contentDescription = null, tint = AmberPrimary)
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column {
-                                            Text(rem.title, fontWeight = FontWeight.Bold, color = CharcoalText)
-                                            Text("${rem.dueDate} · ${rem.notes}", fontSize = 12.sp, color = Charcoal600)
+                                            Text(rem.title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                            Text("${rem.dueDate} · ${rem.notes}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
                                 }
@@ -340,16 +370,19 @@ fun CustomerV23HubScreen(
                             item { EmptyStateText(strings.emptySuccessStories) }
                         } else {
                             items(stories, key = { it.id }) { st ->
-                                Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
                                     Column(modifier = Modifier.padding(14.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(Icons.Default.Star, contentDescription = null, tint = AmberPrimary, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text(st.title, fontWeight = FontWeight.Bold, color = CharcoalText)
+                                            Text(st.title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                         }
                                         Spacer(modifier = Modifier.height(4.dp))
-                                        Text(st.summary, fontSize = 12.sp, color = Charcoal800)
-                                        Text(st.city, fontSize = 11.sp, color = Charcoal600)
+                                        Text(st.summary, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                                        Text(st.city, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                             }
@@ -358,17 +391,20 @@ fun CustomerV23HubScreen(
                     "privacy" -> {
                         item {
                             Card(
-                                colors = CardDefaults.cardColors(containerColor = Cream100),
-                                border = BorderStroke(1.dp, Cream300),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 shape = RoundedCornerShape(14.dp)
                             ) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.PrivacyTip, contentDescription = null, tint = AmberPrimary)
                                         Spacer(modifier = Modifier.width(8.dp))
-                                        Text(strings.privacyRequestsTab, fontWeight = FontWeight.Bold, color = CharcoalText)
+                                        Text(strings.privacyRequestsTab, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
                                         listOf(
                                             "export" to strings.privacyTypeExport,
                                             "delete" to strings.privacyTypeDelete,

@@ -119,18 +119,23 @@ class SessionTokenStore(context: Context) {
         val raw = prefs.getString(KEY_CACHED_USER, null) ?: return null
         return try {
             val obj = JSONObject(raw)
-            val uid = obj.optString("id")
+            val uid = obj.optString("id").takeIf { it != "null" }.orEmpty()
             if (uid.isBlank()) return null
+            fun JSONObject.optClean(key: String, default: String = ""): String {
+                if (!has(key) || isNull(key)) return default
+                val v = optString(key, default)
+                return if (v == "null") default else v
+            }
             UserAccount(
                 id = uid,
-                email = obj.optString("email"),
-                displayName = obj.optString("display_name"),
-                role = obj.optString("role", "client"),
-                photoUrl = obj.optString("photo_url"),
-                phoneNumber = obj.optString("phone_number"),
-                city = obj.optString("city", "Madrid"),
-                postalCode = obj.optString("postal_code", "28001"),
-                fcmToken = obj.optString("fcm_token"),
+                email = obj.optClean("email"),
+                displayName = obj.optClean("display_name"),
+                role = obj.optClean("role", "client"),
+                photoUrl = obj.optClean("photo_url"),
+                phoneNumber = obj.optClean("phone_number"),
+                city = obj.optClean("city", "Madrid"),
+                postalCode = obj.optClean("postal_code", "28001"),
+                fcmToken = obj.optClean("fcm_token"),
                 notificationsEnabled = obj.optBoolean("notifications_enabled", true),
                 createdAtMillis = obj.optLong("created_at_millis", System.currentTimeMillis())
             )
@@ -234,10 +239,10 @@ class AuthManager(
         return _currentUser.value
     }
 
-    suspend fun refreshSessionIfNeeded(): Boolean = refreshMutex.withLock {
+    suspend fun refreshSessionIfNeeded(forceRefresh: Boolean = false): Boolean = refreshMutex.withLock {
         val access = tokenStore.accessToken
         val nowSec = System.currentTimeMillis() / 1000L
-        if (!access.isNullOrBlank() && nowSec < tokenStore.expiresAtEpochSec - 20L) {
+        if (!forceRefresh && !access.isNullOrBlank() && nowSec < tokenStore.expiresAtEpochSec - 20L) {
             return@withLock true
         }
         val refresh = tokenStore.refreshToken ?: return@withLock false
@@ -334,7 +339,8 @@ class AuthManager(
                 put("phone_number", phone.trim())
                 if (safeRole == "craftsman") {
                     put("craft", craft)
-                    put("price_per_hour", hourlyRate)
+                    val safeRate = hourlyRate.takeIf { it.isFinite() && it >= 0.0 } ?: 35.0
+                    put("price_per_hour", safeRate)
                 }
             }
             val res = supabaseClient.authSignUp(email, password, metadata)
@@ -604,23 +610,24 @@ class AuthManager(
         return try {
             val arr = JSONArray(res.body)
             val obj = arr.optJSONObject(0) ?: return null
-            val roleFromDb = obj.optString("role", "client")
+            val roleFromDb = obj.optCleanString("role", "client")
             val safeRole = when (roleFromDb) {
                 "admin", "craftsman", "client" -> roleFromDb
                 else -> "client"
             }
+            val emailVal = obj.optCleanString("email")
             UserAccount(
-                id = obj.optString("id", uid),
-                email = obj.optString("email"),
-                displayName = obj.optString("display_name").ifBlank { obj.optString("email").substringBefore("@") },
+                id = obj.optCleanString("id", uid),
+                email = emailVal,
+                displayName = obj.optCleanString("display_name").ifBlank { emailVal.substringBefore("@") },
                 role = safeRole,
-                photoUrl = obj.optString("photo_url"),
-                phoneNumber = obj.optString("phone_number"),
-                city = obj.optString("city", "Madrid").ifBlank { "Madrid" },
-                postalCode = obj.optString("postal_code", "28001").ifBlank { "28001" },
-                fcmToken = obj.optString("fcm_token"),
+                photoUrl = obj.optCleanString("photo_url"),
+                phoneNumber = obj.optCleanString("phone_number"),
+                city = obj.optCleanString("city", "Madrid").ifBlank { "Madrid" },
+                postalCode = obj.optCleanString("postal_code", "28001").ifBlank { "28001" },
+                fcmToken = obj.optCleanString("fcm_token"),
                 notificationsEnabled = obj.optBoolean("notifications_enabled", true),
-                createdAtMillis = IsoDateUtil.parseIsoToMillis(obj.optString("created_at"))
+                createdAtMillis = IsoDateUtil.parseIsoToMillis(obj.optCleanString("created_at"))
             )
         } catch (_: Exception) {
             null
@@ -780,6 +787,12 @@ class AuthManager(
         private val EMAIL_REGEX = Regex("^[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}$")
 
         fun isValidEmail(email: String): Boolean = EMAIL_REGEX.matches(email.trim())
+
+        internal fun JSONObject.optCleanString(key: String, fallback: String = ""): String {
+            if (!has(key) || isNull(key)) return fallback
+            val value = optString(key, fallback)
+            return if (value == "null") fallback else value
+        }
     }
 
     private data class ParsedAuthSession(
@@ -802,10 +815,10 @@ class AuthManager(
         return try {
             val root = JSONObject(rawJson)
             val sessionObj = root.optJSONObject("session") ?: root
-            val accessToken = sessionObj.optString("access_token")
-            val refreshToken = sessionObj.optString("refresh_token")
+            val accessToken = sessionObj.optCleanString("access_token")
+            val refreshToken = sessionObj.optCleanString("refresh_token")
             val userObj = sessionObj.optJSONObject("user") ?: root.optJSONObject("user")
-            val userId = userObj?.optString("id").orEmpty()
+            val userId = userObj?.optCleanString("id").orEmpty()
             if (accessToken.isBlank() || userId.isBlank()) return null
 
             val expiresIn = sessionObj.optLong("expires_in", 3600L)
@@ -816,20 +829,22 @@ class AuthManager(
                 refreshToken = refreshToken,
                 expiresAtSec = expiresAt,
                 userId = userId,
-                email = userObj?.optString("email").orEmpty(),
-                displayName = meta?.optString("display_name")
-                    ?.ifBlank { meta.optString("full_name") }
-                    ?.ifBlank { meta.optString("name") }
+                email = userObj?.optCleanString("email").orEmpty(),
+                displayName = meta?.optCleanString("display_name")
+                    ?.ifBlank { meta.optCleanString("full_name") }
+                    ?.ifBlank { meta.optCleanString("name") }
                     .orEmpty(),
-                photoUrl = meta?.optString("avatar_url")
-                    ?.ifBlank { meta.optString("picture") }
+                photoUrl = meta?.optCleanString("avatar_url")
+                    ?.ifBlank { meta.optCleanString("picture") }
                     .orEmpty(),
-                metadataRole = meta?.optString("role").orEmpty(),
-                phone = meta?.optString("phone_number").orEmpty(),
-                city = meta?.optString("city").orEmpty(),
-                postalCode = meta?.optString("postal_code").orEmpty(),
-                craft = meta?.optString("craft").orEmpty(),
-                hourlyRate = if (meta?.has("price_per_hour") == true) meta.optDouble("price_per_hour", 35.0) else null
+                metadataRole = meta?.optCleanString("role").orEmpty(),
+                phone = meta?.optCleanString("phone_number").orEmpty(),
+                city = meta?.optCleanString("city").orEmpty(),
+                postalCode = meta?.optCleanString("postal_code").orEmpty(),
+                craft = meta?.optCleanString("craft").orEmpty(),
+                hourlyRate = if (meta != null && meta.has("price_per_hour") && !meta.isNull("price_per_hour")) {
+                    meta.optDouble("price_per_hour", 35.0).takeIf { it.isFinite() && it >= 0.0 }
+                } else null
             )
         } catch (_: Exception) {
             null

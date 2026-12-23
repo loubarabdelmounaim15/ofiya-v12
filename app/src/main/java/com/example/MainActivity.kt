@@ -44,6 +44,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -59,6 +60,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -191,11 +193,12 @@ fun OfiYaApp(
     val moderationReports by viewModel.repository.observeModerationReports().collectAsState(initial = emptyList())
     val favouriteIds by viewModel.repository.observeFavourites().collectAsState(initial = emptySet())
 
+    val currentDownloadState by rememberUpdatedState(downloadState)
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME &&
-                downloadState is ApkUpdateState.NeedsInstallPermission &&
+                currentDownloadState is ApkUpdateState.NeedsInstallPermission &&
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                 context.packageManager.canRequestPackageInstalls()
             ) {
@@ -255,6 +258,7 @@ fun OfiYaApp(
         val key = actionErrorKey ?: return@LaunchedEffect
         val message = when (key) {
             "subscription_required" -> strings.subscriptionBlockedAcceptError
+            "save_failed" -> strings.errorSaveFailed
             else -> strings.errorNetwork
         }
         snackbarHostState.showSnackbar(message)
@@ -627,13 +631,21 @@ fun OfiYaApp(
                                                     )
                                                 }
                                             )
-                                        } else {
+                                        } else if (isCatalogLoading) {
                                             Box(
                                                 modifier = Modifier.fillMaxSize(),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 CircularProgressIndicator(color = AmberPrimary)
                                             }
+                                        } else {
+                                            MissingEntityState(
+                                                message = strings.profileNotFoundLabel,
+                                                retryLabel = strings.retryBtn,
+                                                backLabel = strings.back,
+                                                onRetry = { viewModel.refreshAll() },
+                                                onBack = { viewModel.selectTab(0) }
+                                            )
                                         }
                                     } else if (isAdmin) {
                                         AdminPanelScreen(
@@ -681,7 +693,7 @@ fun OfiYaApp(
                                             if (enabled) requestPushPermissionIfNeeded()
                                         },
                                         onSubmitTicket = { ticket ->
-                                            viewModel.createSupportTicket(ticket)
+                                            viewModel.submitSupportTicket(ticket)
                                         },
                                         onSignOut = {
                                             viewModel.signOut()
@@ -694,14 +706,24 @@ fun OfiYaApp(
                 }
 
                 is NavRoute.CraftsmanDetail -> {
-                    BackHandler { viewModel.navigateTo(NavRoute.Main) }
+                    BackHandler { viewModel.navigateBack() }
                     LaunchedEffect(route.craftsmanId) {
                         viewModel.loadCraftsmanReviews(route.craftsmanId)
                     }
                     val detailCraftsman = craftsmen.firstOrNull { it.id == route.craftsmanId }
                     if (detailCraftsman == null) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = AmberPrimary)
+                        if (isCatalogLoading) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = AmberPrimary)
+                            }
+                        } else {
+                            MissingEntityState(
+                                message = strings.profileNotFoundLabel,
+                                retryLabel = strings.retryBtn,
+                                backLabel = strings.back,
+                                onRetry = { viewModel.refreshAll() },
+                                onBack = { viewModel.navigateBack() }
+                            )
                         }
                     } else {
                         val reviews by viewModel.repository.observeReviewsForCraftsman(detailCraftsman.id)
@@ -712,7 +734,7 @@ fun OfiYaApp(
                             reviews = reviews,
                             isFavourite = favouriteIds.contains(detailCraftsman.id),
                             onToggleFavourite = { viewModel.toggleFavourite(detailCraftsman.id) },
-                            onBackClick = { viewModel.navigateTo(NavRoute.Main) },
+                            onBackClick = { viewModel.navigateBack() },
                             onChatClick = { c ->
                                 viewModel.navigateTo(
                                     NavRoute.Chat(
@@ -735,12 +757,22 @@ fun OfiYaApp(
                 }
 
                 is NavRoute.NewBooking -> {
-                    BackHandler { viewModel.navigateTo(NavRoute.Main) }
+                    BackHandler { viewModel.navigateBack() }
                     val bookingCraftsman = craftsmen.firstOrNull { it.id == route.craftsmanId }
                     val user = currentUser
                     if (bookingCraftsman == null || user == null) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = AmberPrimary)
+                        if (isCatalogLoading) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = AmberPrimary)
+                            }
+                        } else {
+                            MissingEntityState(
+                                message = strings.profileNotFoundLabel,
+                                retryLabel = strings.retryBtn,
+                                backLabel = strings.back,
+                                onRetry = { viewModel.refreshAll() },
+                                onBack = { viewModel.navigateBack() }
+                            )
                         }
                     } else {
                         NewBookingScreen(
@@ -748,7 +780,7 @@ fun OfiYaApp(
                             clientId = user.id,
                             clientName = user.displayName,
                             clientPhone = user.phoneNumber,
-                            onBackClick = { viewModel.navigateTo(NavRoute.Main) },
+                            onBackClick = { viewModel.navigateBack() },
                             onSubmitSuccess = { req ->
                                 viewModel.createRequest(req)
                             }
@@ -757,7 +789,7 @@ fun OfiYaApp(
                 }
 
                 is NavRoute.Chat -> {
-                    BackHandler { viewModel.navigateTo(NavRoute.Main) }
+                    BackHandler { viewModel.navigateBack() }
                     val messages by viewModel.repository.observeChatMessages(route.reqId)
                         .collectAsState(initial = emptyList())
                     val hasMoreMessages by viewModel.repository.observeHasMoreMessages(route.reqId)
@@ -783,7 +815,7 @@ fun OfiYaApp(
                         hasMoreMessages = hasMoreMessages,
                         isLoading = isChatLoading,
                         isRealtimeConnected = isRealtimeConnected,
-                        onBackClick = { viewModel.navigateTo(NavRoute.Main) },
+                        onBackClick = { viewModel.navigateBack() },
                         onSendMessage = { text ->
                             viewModel.sendMessage(
                                 requestId = route.reqId,
@@ -801,7 +833,7 @@ fun OfiYaApp(
                 }
 
                 is NavRoute.Conversations -> {
-                    BackHandler { viewModel.navigateTo(NavRoute.Main) }
+                    BackHandler { viewModel.navigateBack() }
                     LaunchedEffect(uid) {
                         if (uid.isNotBlank()) {
                             viewModel.repository.refreshConversations(uid)
@@ -820,12 +852,12 @@ fun OfiYaApp(
                                 )
                             )
                         },
-                        onBackClick = { viewModel.navigateTo(NavRoute.Main) }
+                        onBackClick = { viewModel.navigateBack() }
                     )
                 }
 
                 is NavRoute.CraftsmanSubscription -> {
-                    BackHandler { viewModel.navigateTo(NavRoute.Main) }
+                    BackHandler { viewModel.navigateBack() }
                     val proUid = currentUser?.id.orEmpty()
                     val currentCraftsman = craftsmen.firstOrNull {
                         it.userId == proUid || it.id == proUid
@@ -841,9 +873,9 @@ fun OfiYaApp(
 
                     CraftsmanSubscriptionScreen(
                         craftsman = currentCraftsman,
-                        onBackClick = { viewModel.navigateTo(NavRoute.Main) },
+                        onBackClick = { viewModel.navigateBack() },
                         onSaveIban = { iban ->
-                            viewModel.updateCraftsmanIban(currentCraftsman.id, iban)
+                            viewModel.saveCraftsmanIban(currentCraftsman.id, iban)
                         },
                         onCancelSubscription = {
                             viewModel.cancelSubscription(currentCraftsman.id)
@@ -855,7 +887,7 @@ fun OfiYaApp(
                 }
 
                 is NavRoute.Notifications -> {
-                    BackHandler { viewModel.navigateTo(NavRoute.Main) }
+                    BackHandler { viewModel.navigateBack() }
                     NotificationsScreen(
                         notifications = notifications,
                         onNotificationClick = { notif ->
@@ -889,12 +921,12 @@ fun OfiYaApp(
                         },
                         onMarkAllRead = { viewModel.markAllNotificationsRead() },
                         onRequestPushPermission = requestPushPermissionIfNeeded,
-                        onBackClick = { viewModel.navigateTo(NavRoute.Main) }
+                        onBackClick = { viewModel.navigateBack() }
                     )
                 }
 
                 is NavRoute.Favourites -> {
-                    BackHandler { viewModel.navigateTo(NavRoute.Main) }
+                    BackHandler { viewModel.navigateBack() }
                     val favCraftsmen = craftsmen.filter {
                         favouriteIds.contains(it.id) && it.isProAccessAllowed()
                     }
@@ -909,31 +941,31 @@ fun OfiYaApp(
                         onToggleFavourite = { id ->
                             viewModel.toggleFavourite(id)
                         },
-                        onBackClick = { viewModel.navigateTo(NavRoute.Main) }
+                        onBackClick = { viewModel.navigateBack() }
                     )
                 }
 
                 is NavRoute.TradesDirectory -> {
-                    BackHandler { viewModel.navigateTo(NavRoute.Main) }
+                    BackHandler { viewModel.navigateBack() }
                     TradesDirectoryScreen(
                         onTradeSelected = { entry ->
                             viewModel.openTradeSearch(entry.localizedName(currentLanguage.code))
                         },
-                        onBackClick = { viewModel.navigateTo(NavRoute.Main) }
+                        onBackClick = { viewModel.navigateBack() }
                     )
                 }
 
                 is NavRoute.CustomerV23Hub -> {
-                    BackHandler { viewModel.navigateTo(NavRoute.Main) }
+                    BackHandler { viewModel.navigateBack() }
                     CustomerV23HubScreen(
                         currentUser = currentUser,
                         v23Client = viewModel.v23Client,
-                        onBackClick = { viewModel.navigateTo(NavRoute.Main) }
+                        onBackClick = { viewModel.navigateBack() }
                     )
                 }
 
                 is NavRoute.ProV23Hub -> {
-                    BackHandler { viewModel.navigateTo(NavRoute.Main) }
+                    BackHandler { viewModel.navigateBack() }
                     val uid = currentUser?.id.orEmpty()
                     val currentCraftsman = craftsmen.firstOrNull {
                         it.userId == uid || it.id == uid
@@ -946,16 +978,22 @@ fun OfiYaApp(
                         craftsman = currentCraftsman,
                         requests = proRequests,
                         v23Client = viewModel.v23Client,
-                        onBackClick = { viewModel.navigateTo(NavRoute.Main) }
+                        onBackClick = { viewModel.navigateBack() }
                     )
                 }
 
                 is NavRoute.AdminV23Queues -> {
-                    BackHandler { viewModel.navigateTo(NavRoute.Main) }
-                    AdminV23QueuesScreen(
-                        v23Client = viewModel.v23Client,
-                        onBackClick = { viewModel.navigateTo(NavRoute.Main) }
-                    )
+                    BackHandler { viewModel.navigateBack() }
+                    if (currentUser?.role != "admin") {
+                        LaunchedEffect(Unit) {
+                            viewModel.navigateTo(NavRoute.Main, clearBackStack = true)
+                        }
+                    } else {
+                        AdminV23QueuesScreen(
+                            v23Client = viewModel.v23Client,
+                            onBackClick = { viewModel.navigateBack() }
+                        )
+                    }
                 }
             }
         }
@@ -980,6 +1018,50 @@ fun OfiYaApp(
                 },
                 onDismissOptional = { viewModel.dismissOptionalUpdate() }
             )
+        }
+    }
+}
+
+@Composable
+private fun MissingEntityState(
+    message: String,
+    retryLabel: String,
+    backLabel: String,
+    onRetry: () -> Unit,
+    onBack: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            OfiYaBrandLogo(size = 56.dp, borderWidth = 1.5.dp)
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = message,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TextButton(onClick = onBack, modifier = Modifier.height(48.dp)) {
+                    Text(text = backLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Button(
+                    onClick = onRetry,
+                    colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Text(text = retryLabel, color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 }
@@ -1020,7 +1102,7 @@ private fun AppUpdateDialog(
                     text = "${strings.updateAvailableTitle} (v${info.versionName})",
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
-                    color = CharcoalText
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
         },
@@ -1029,7 +1111,7 @@ private fun AppUpdateDialog(
                 Text(
                     text = if (info.isMandatory) strings.updateMandatoryDesc else strings.updateOptionalDesc,
                     fontSize = 13.sp,
-                    color = Charcoal800,
+                    color = MaterialTheme.colorScheme.onSurface,
                     lineHeight = 18.sp
                 )
                 if (notes.isNotBlank()) {
@@ -1037,12 +1119,12 @@ private fun AppUpdateDialog(
                         text = strings.releaseNotesTitle,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = CharcoalText
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = notes,
                         fontSize = 12.sp,
-                        color = Charcoal600,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         lineHeight = 17.sp
                     )
                 }
@@ -1081,7 +1163,7 @@ private fun AppUpdateDialog(
                         Text(
                             text = strings.signatureMismatchHint,
                             fontSize = 11.sp,
-                            color = Charcoal600,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             lineHeight = 15.sp
                         )
                     }
@@ -1149,7 +1231,7 @@ private fun AppUpdateDialog(
                 }
             } else if (!info.isMandatory && downloadState !is ApkUpdateState.Downloading) {
                 TextButton(onClick = onDismissOptional) {
-                    Text(text = strings.updateLaterBtn, color = Charcoal600)
+                    Text(text = strings.updateLaterBtn, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

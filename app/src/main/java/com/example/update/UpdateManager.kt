@@ -169,10 +169,10 @@ class UpdateManager(
         }
 
         _downloadState.value = ApkUpdateState.Downloading(0)
+        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val tempFile = File(updatesDir, "ofiya-update.apk.part")
+        val finalFile = File(updatesDir, "ofiya-update.apk")
         try {
-            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val tempFile = File(updatesDir, "ofiya-update.apk.part")
-            val finalFile = File(updatesDir, "ofiya-update.apk")
             if (tempFile.exists()) tempFile.delete()
 
             val request = Request.Builder().url(cleanUrl).get().build()
@@ -232,6 +232,7 @@ class UpdateManager(
                 launchInstallerForFile(finalFile, cleanUrl)
             }
         } catch (e: Exception) {
+            runCatching { if (tempFile.exists()) tempFile.delete() }
             Log.e("UpdateManager", "APK download failed: ${e.message}", e)
             _downloadState.value = ApkUpdateState.Error(cleanUrl)
         }
@@ -346,7 +347,13 @@ class UpdateManager(
                 appUpdatesCandidate
             ).filter { it.versionCode > currentVersionCode && it.downloadUrl.isNotBlank() }
             if (validCandidates.isEmpty()) return null
-            return validCandidates.maxByOrNull { it.versionCode }
+            return validCandidates.maxWithOrNull(
+                compareBy<AppVersionInfo>(
+                    { it.versionCode },
+                    { it.isMandatory },
+                    { it.releaseNotesEs.isNotBlank() || it.releaseNotesEn.isNotBlank() }
+                )
+            )
         }
     }
 }

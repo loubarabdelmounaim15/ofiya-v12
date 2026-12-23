@@ -28,6 +28,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -92,7 +93,7 @@ fun AdminPanelScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Cream50)
+            .background(MaterialTheme.colorScheme.background)
     ) {
         // Admin Header
         Surface(
@@ -156,8 +157,8 @@ fun AdminPanelScreen(
             Card(
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = Cream100),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Cream300)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
                     Text(
@@ -167,16 +168,16 @@ fun AdminPanelScreen(
                         minLines = 2,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        color = Charcoal600
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Text(text = "${users.size}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = CharcoalText, maxLines = 1, softWrap = false)
+                    Text(text = "${users.size}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false)
                 }
             }
             Card(
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = Cream100),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Cream300)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
                     Text(
@@ -186,7 +187,7 @@ fun AdminPanelScreen(
                         minLines = 2,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        color = Charcoal600
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(text = "${craftsmen.size}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AmberDark, maxLines = 1, softWrap = false)
                 }
@@ -194,8 +195,8 @@ fun AdminPanelScreen(
             Card(
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = Cream100),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Cream300)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
                     Text(
@@ -205,7 +206,7 @@ fun AdminPanelScreen(
                         minLines = 2,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        color = Charcoal600
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(text = "${craftsmen.count { it.isProAccessAllowed() }}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = StatusSuccess, maxLines = 1, softWrap = false)
                 }
@@ -296,64 +297,68 @@ fun AdminPanelScreen(
         ) {
             when (selectedTab) {
                 "verification" -> {
-                    items(craftsmen, key = { it.id }) { craftsman ->
-                        Card(
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = Cream100),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                    if (craftsmen.isEmpty()) {
+                        item { EmptyStateText(strings.emptyQueueLabel) }
+                    } else {
+                        items(craftsmen, key = { it.id }) { craftsman ->
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                AnimatedCraftIcon(
-                                    craftType = CraftType.fromId(craftsman.craft),
-                                    size = 44.dp,
-                                    isSelected = craftsman.verified
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = craftsman.name,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = CharcoalText
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AnimatedCraftIcon(
+                                        craftType = CraftType.fromId(craftsman.craft),
+                                        size = 44.dp,
+                                        isSelected = craftsman.verified
                                     )
-                                    Text(
-                                        text = "${getCraftLocalizedName(CraftType.fromId(craftsman.craft), strings)} • ${craftsman.city} (${craftsman.postalCode})",
-                                        fontSize = 12.sp,
-                                        color = Charcoal600
-                                    )
-                                    Text(
-                                        text = if (craftsman.verified) strings.verifiedBadge else strings.statusPending,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (craftsman.verified) StatusSuccess else AmberDark
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
-                                if (!craftsman.verified) {
-                                    Button(
-                                        onClick = { onVerifyCraftsman(craftsman.id, true) },
-                                        contentPadding = PaddingValues(horizontal = 12.dp),
-                                        shape = RoundedCornerShape(8.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
-                                        modifier = Modifier.height(48.dp)
-                                    ) {
-                                        Text(strings.adminApprove, fontSize = 11.sp, color = Color.White, maxLines = 1, softWrap = false)
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = craftsman.name,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "${getCraftLocalizedName(CraftType.fromId(craftsman.craft), strings)} • ${craftsman.city} (${craftsman.postalCode})",
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = if (craftsman.verified) strings.verifiedBadge else strings.statusPending,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (craftsman.verified) StatusSuccess else AmberDark
+                                        )
                                     }
-                                } else {
-                                    OutlinedButton(
-                                        onClick = { onVerifyCraftsman(craftsman.id, false) },
-                                        contentPadding = PaddingValues(horizontal = 12.dp),
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, Charcoal700),
-                                        modifier = Modifier.height(48.dp)
-                                    ) {
-                                        Text(strings.adminRevoke, fontSize = 11.sp, color = CharcoalText, maxLines = 1, softWrap = false)
+
+                                    Spacer(modifier = Modifier.width(8.dp))
+
+                                    if (!craftsman.verified) {
+                                        Button(
+                                            onClick = { onVerifyCraftsman(craftsman.id, true) },
+                                            contentPadding = PaddingValues(horizontal = 12.dp),
+                                            shape = RoundedCornerShape(8.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                                            modifier = Modifier.height(48.dp)
+                                        ) {
+                                            Text(strings.adminApprove, fontSize = 11.sp, color = Color.White, maxLines = 1, softWrap = false)
+                                        }
+                                    } else {
+                                        OutlinedButton(
+                                            onClick = { onVerifyCraftsman(craftsman.id, false) },
+                                            contentPadding = PaddingValues(horizontal = 12.dp),
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                            modifier = Modifier.height(48.dp)
+                                        ) {
+                                            Text(strings.adminRevoke, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false)
+                                        }
                                     }
                                 }
                             }
@@ -361,125 +366,126 @@ fun AdminPanelScreen(
                     }
                 }
                 "users" -> {
-                    items(users, key = { it.id }) { user ->
-                        Card(
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = Cream100),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                    if (users.isEmpty()) {
+                        item { EmptyStateText(strings.emptyUsersLabel) }
+                    } else {
+                        items(users, key = { it.id }) { user ->
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Person,
-                                    contentDescription = null,
-                                    tint = AmberPrimary,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = user.displayName,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = CharcoalText,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${user.email} • ${user.city} (${user.postalCode})",
-                                        fontSize = 11.sp,
-                                        color = Charcoal600,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = AmberContainer
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = user.role.uppercase(),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = AmberDark,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    Icon(
+                                        imageVector = Icons.Default.Person,
+                                        contentDescription = null,
+                                        tint = AmberPrimary,
+                                        modifier = Modifier.size(28.dp)
                                     )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = user.displayName,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${user.email} • ${user.city} (${user.postalCode})",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = AmberContainer
+                                    ) {
+                                        Text(
+                                            text = user.role.uppercase(),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AmberDark,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
                 "subscriptions" -> {
-                    items(craftsmen, key = { it.id }) { craftsman ->
-                        Card(
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = Cream100),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                Text(
-                                    text = craftsman.name,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = CharcoalText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                val isProActive = craftsman.isProAccessAllowed()
-                                val subBadgeText = when {
-                                    craftsman.subscriptionStatus == "active" && isProActive -> strings.paidPlanActiveStatus
-                                    craftsman.subscriptionStatus == "trial" && isProActive ->
-                                        "${strings.trialDaysLeftPrefix}${craftsman.trialDaysRemaining}${strings.trialDaysLeftSuffix}"
-                                    craftsman.subscriptionStatus == "expired" -> strings.trialExpiredStatus
-                                    else -> strings.subscriptionPausedStatus
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (isProActive) AmberContainer else Cream200
-                                ) {
+                    if (craftsmen.isEmpty()) {
+                        item { EmptyStateText(strings.emptyQueueLabel) }
+                    } else {
+                        items(craftsmen, key = { it.id }) { craftsman ->
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp)) {
                                     Text(
-                                        text = subBadgeText,
-                                        fontSize = 11.sp,
+                                        text = craftsman.name,
+                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isProActive) AmberDark else Charcoal600,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    val isProActive = craftsman.isProAccessAllowed()
+                                    val subBadgeText = when {
+                                        craftsman.subscriptionStatus == "active" && isProActive -> strings.paidPlanActiveStatus
+                                        craftsman.subscriptionStatus == "trial" && isProActive ->
+                                            "${strings.trialDaysLeftPrefix}${craftsman.trialDaysRemaining}${strings.trialDaysLeftSuffix}"
+                                        craftsman.subscriptionStatus == "expired" -> strings.trialExpiredStatus
+                                        else -> strings.subscriptionPausedStatus
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (isProActive) AmberContainer else MaterialTheme.colorScheme.surfaceVariant
+                                    ) {
+                                        Text(
+                                            text = subBadgeText,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isProActive) AmberDark else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = "${strings.ibanLabel}: ${if (craftsman.iban.isNotBlank()) craftsman.iban else strings.ibanPlaceholder}",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = "${strings.ibanLabel}: ${if (craftsman.iban.isNotBlank()) craftsman.iban else strings.ibanPlaceholder}",
-                                    fontSize = 11.sp,
-                                    color = Charcoal600
-                                )
                             }
                         }
                     }
                 }
                 "tickets" -> {
                     if (supportTickets.isEmpty()) {
-                        item {
-                            Text(
-                                text = strings.emptyRequests,
-                                fontSize = 13.sp,
-                                color = Charcoal600,
-                                modifier = Modifier.padding(16.dp)
-                            )
-                        }
+                        item { EmptyStateText(strings.emptyRequests) }
                     } else {
                         items(supportTickets, key = { it.id }) { ticket ->
                             val isResolved = ticket.status == "resolved"
                             Card(
                                 shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = Cream100),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(14.dp)) {
@@ -492,7 +498,7 @@ fun AdminPanelScreen(
                                             text = ticket.subject,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 14.sp,
-                                            color = CharcoalText,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
@@ -513,9 +519,9 @@ fun AdminPanelScreen(
                                             )
                                         }
                                     }
-                                    Text(text = "${ticket.userName} (${ticket.userEmail})", fontSize = 11.sp, color = Charcoal600)
+                                    Text(text = "${ticket.userName} (${ticket.userEmail})", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Spacer(modifier = Modifier.height(6.dp))
-                                    Text(text = ticket.message, fontSize = 12.sp, color = Charcoal800)
+                                    Text(text = ticket.message, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
                                     if (!isResolved) {
                                         Spacer(modifier = Modifier.height(8.dp))
                                         Button(
@@ -533,68 +539,72 @@ fun AdminPanelScreen(
                     }
                 }
                 "reports" -> {
-                    items(moderationReports, key = { it.id }) { report ->
-                        val isResolved = report.status == "resolved"
-                        Card(
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = Cream100),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
+                    if (moderationReports.isEmpty()) {
+                        item { EmptyStateText(strings.emptyReportsLabel) }
+                    } else {
+                        items(moderationReports, key = { it.id }) { report ->
+                            val isResolved = report.status == "resolved"
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp)) {
                                     Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Flag,
-                                            contentDescription = null,
-                                            tint = StatusWarning,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = report.reason,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp,
-                                            color = CharcoalText,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Flag,
+                                                contentDescription = null,
+                                                tint = StatusWarning,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = report.reason,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = if (isResolved) StatusSuccess.copy(alpha = 0.15f) else AmberContainer
+                                        ) {
+                                            Text(
+                                                text = if (isResolved) strings.adminResolvedBadge else strings.statusPending,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isResolved) StatusSuccess else AmberDark,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
                                     }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = if (isResolved) StatusSuccess.copy(alpha = 0.15f) else AmberContainer
-                                    ) {
-                                        Text(
-                                            text = if (isResolved) strings.adminResolvedBadge else strings.statusPending,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isResolved) StatusSuccess else AmberDark,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(text = "${report.reporterName} → ${report.targetName}", fontSize = 11.sp, color = Charcoal600)
-                                Text(text = report.details, fontSize = 12.sp, color = Charcoal800)
-                                if (!isResolved) {
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Button(
-                                        onClick = { onResolveReport(report.id) },
-                                        shape = RoundedCornerShape(8.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
-                                        modifier = Modifier.height(48.dp)
-                                    ) {
-                                        Text(strings.adminResolveBtn, fontSize = 12.sp, color = Color.White)
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(text = "${report.reporterName} → ${report.targetName}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(text = report.details, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    if (!isResolved) {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Button(
+                                            onClick = { onResolveReport(report.id) },
+                                            shape = RoundedCornerShape(8.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                                            modifier = Modifier.height(48.dp)
+                                        ) {
+                                            Text(strings.adminResolveBtn, fontSize = 12.sp, color = Color.White)
+                                        }
                                     }
                                 }
                             }
@@ -609,7 +619,7 @@ fun AdminPanelScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "EUROPA · ${EuCountries.ALL.size} EU countries · ${TradeCatalog.ENTRIES.size} catalog trades · ${CraftType.entries.size} core categories",
+                                text = "${EuCountries.ALL.size} ${strings.euCountriesLabel} · ${TradeCatalog.ENTRIES.size} ${strings.catalogTradesLabel} · ${CraftType.entries.size} ${strings.coreCategoriesLabel}",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = AmberDark,
@@ -627,8 +637,8 @@ fun AdminPanelScreen(
                     items(CraftType.entries.toTypedArray()) { craft ->
                         Card(
                             shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = Cream100),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -638,8 +648,17 @@ fun AdminPanelScreen(
                                 AnimatedCraftIcon(craftType = craft, size = 40.dp, isSelected = true)
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(text = getCraftLocalizedName(craft, strings), fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                    Text(text = "${strings.standardRateLabel}: ${craft.defaultPricePerHour.toInt()} € ${strings.perHour}", fontSize = 11.sp, color = Charcoal600)
+                                    Text(
+                                        text = getCraftLocalizedName(craft, strings),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${strings.standardRateLabel}: ${craft.defaultPricePerHour.toInt()} € ${strings.perHour}",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }

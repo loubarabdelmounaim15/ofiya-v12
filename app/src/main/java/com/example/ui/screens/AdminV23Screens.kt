@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,9 +33,11 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,8 +73,10 @@ import com.example.ui.theme.Cream300
 import com.example.ui.theme.Cream50
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AdminV23QueuesScreen(
     v23Client: SupabaseV23Client,
@@ -96,8 +102,11 @@ fun AdminV23QueuesScreen(
     var pushBody by remember { mutableStateOf("") }
     var pushAudience by remember { mutableStateOf("all") }
 
+    var loadJob by remember { mutableStateOf<Job?>(null) }
+
     fun loadTab(tab: String) {
-        scope.launch {
+        loadJob?.cancel()
+        loadJob = scope.launch {
             isLoading = true
             errorMsg = null
             when (tab) {
@@ -132,7 +141,7 @@ fun AdminV23QueuesScreen(
 
     LaunchedEffect(selectedTab) { loadTab(selectedTab) }
 
-    Column(modifier = modifier.fillMaxSize().background(Cream50)) {
+    Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Surface(color = Charcoal900, modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
@@ -154,7 +163,7 @@ fun AdminV23QueuesScreen(
         }
 
         LazyRow(
-            modifier = Modifier.fillMaxWidth().background(Cream100).padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             listOf(
@@ -168,7 +177,7 @@ fun AdminV23QueuesScreen(
                 item {
                     FilterChip(
                         selected = selectedTab == key,
-                        onClick = { selectedTab = key; feedbackMsg = null },
+                        onClick = { selectedTab = key; feedbackMsg = null; errorMsg = null },
                         label = { Text(label, fontSize = 12.sp, maxLines = 1, softWrap = false) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = AmberPrimary,
@@ -179,12 +188,20 @@ fun AdminV23QueuesScreen(
             }
         }
 
-        if (feedbackMsg != null) {
-            Text(feedbackMsg!!, color = StatusSuccess, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+        feedbackMsg?.let { msg ->
+            Text(msg, color = StatusSuccess, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         }
-        if (errorMsg != null) {
+        errorMsg?.let { err ->
             Surface(color = StatusError.copy(alpha = 0.1f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-                Text("${strings.errorGenericLoad}: $errorMsg", color = StatusError, fontSize = 12.sp, modifier = Modifier.padding(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("${strings.errorGenericLoad}: $err", color = StatusError, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { loadTab(selectedTab) }) {
+                        Text(strings.retryBtn, color = AmberPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
 
@@ -207,10 +224,13 @@ fun AdminV23QueuesScreen(
                                 "rejected" -> strings.statusRejectedLabel
                                 else -> strings.statusPendingLabel
                             }
-                            Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("${v.documentType}: ${v.documentNumber}", fontWeight = FontWeight.Bold, color = CharcoalText)
-                                    Text("$statusLabel · ${v.submittedAt}", fontSize = 11.sp, color = Charcoal600)
+                                    Text("${v.documentType}: ${v.documentNumber}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                    Text("$statusLabel · ${v.submittedAt}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     if (v.status.equals("pending", ignoreCase = true)) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Button(
@@ -247,11 +267,14 @@ fun AdminV23QueuesScreen(
                         if (disputes.isEmpty()) item { EmptyStateText(strings.emptyQueueLabel) }
                         else items(disputes, key = { it.id }) { d ->
                             val isResolved = d.status.equals("resolved", ignoreCase = true)
-                            Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(d.reason, fontWeight = FontWeight.Bold, color = CharcoalText)
-                                    Text(d.details, fontSize = 12.sp, color = Charcoal800)
-                                    Text("${if (isResolved) strings.statusResolvedLabel else strings.statusPendingLabel} · ${d.createdAt}", fontSize = 11.sp, color = Charcoal600)
+                                    Text(d.reason, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(d.details, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Text("${if (isResolved) strings.statusResolvedLabel else strings.statusPendingLabel} · ${d.createdAt}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     if (!isResolved) {
                                         Button(
                                             onClick = {
@@ -280,10 +303,13 @@ fun AdminV23QueuesScreen(
                                 "rectify" -> strings.privacyTypeRectify
                                 else -> p.requestType
                             }
-                            Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("$typeLabel · ${if (isResolved) strings.statusResolvedLabel else strings.statusPendingLabel}", fontWeight = FontWeight.Bold, color = CharcoalText)
-                                    Text(p.details, fontSize = 12.sp, color = Charcoal800)
+                                    Text("$typeLabel · ${if (isResolved) strings.statusResolvedLabel else strings.statusPendingLabel}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(p.details, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
                                     if (!isResolved) {
                                         Button(
                                             onClick = {
@@ -304,11 +330,17 @@ fun AdminV23QueuesScreen(
                     }
                     "push" -> {
                         item {
-                            Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedTextField(value = pushTitle, onValueChange = { pushTitle = it }, label = { Text(strings.subjectLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                                     OutlinedTextField(value = pushBody, onValueChange = { pushBody = it }, label = { Text(strings.messageLabel) }, modifier = Modifier.fillMaxWidth())
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
                                         listOf(
                                             "all" to strings.audienceAllLabel,
                                             "clients" to strings.audienceClientsLabel,
@@ -349,11 +381,14 @@ fun AdminV23QueuesScreen(
                                 else -> strings.audienceAllLabel
                             }
                             val isDraft = c.status.equals("draft", ignoreCase = true)
-                            Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(c.title, fontWeight = FontWeight.Bold, color = CharcoalText)
-                                    Text(c.body, fontSize = 12.sp, color = Charcoal800)
-                                    Text("$audLabel · ${if (isDraft) strings.statusDraftLabel else strings.statusSentLabel}", fontSize = 11.sp, color = Charcoal600)
+                                    Text(c.title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(c.body, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Text("$audLabel · ${if (isDraft) strings.statusDraftLabel else strings.statusSentLabel}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     if (isDraft) {
                                         Button(
                                             onClick = {
@@ -375,10 +410,13 @@ fun AdminV23QueuesScreen(
                     "partners" -> {
                         if (partners.isEmpty()) item { EmptyStateText(strings.emptyQueueLabel) }
                         else items(partners, key = { it.id }) { pt ->
-                            Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
                                 Column(modifier = Modifier.padding(14.dp)) {
-                                    Text(pt.name, fontWeight = FontWeight.Bold, color = CharcoalText)
-                                    Text("${pt.code} · ${pt.country}", fontSize = 12.sp, color = Charcoal600)
+                                    Text(pt.name, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                    Text("${pt.code} · ${pt.country}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -386,11 +424,14 @@ fun AdminV23QueuesScreen(
                     "audit" -> {
                         if (auditLogs.isEmpty()) item { EmptyStateText(strings.emptyQueueLabel) }
                         else items(auditLogs, key = { it.id }) { log ->
-                            Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
                                 Column(modifier = Modifier.padding(14.dp)) {
-                                    Text("${log.action} (${log.targetTable})", fontWeight = FontWeight.Bold, color = CharcoalText)
-                                    Text(log.details, fontSize = 12.sp, color = Charcoal800)
-                                    Text(log.createdAt, fontSize = 11.sp, color = Charcoal600)
+                                    Text("${log.action} (${log.targetTable})", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(log.details, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(log.createdAt, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }

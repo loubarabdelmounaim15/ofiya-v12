@@ -423,7 +423,7 @@ private fun DrawScope.drawHvacIcon(w: Float, h: Float, spin: Float, secondaryInk
         style = Stroke(width = 3f)
     )
     for (i in 0..2) {
-        val rad = Math.toRadians((spin + (i * 120.0)).toDouble())
+        val rad = Math.toRadians(spin + (i * 120.0))
         val bx = cx + (r * cos(rad)).toFloat()
         val by = cy + (r * sin(rad)).toFloat()
         drawLine(

@@ -64,8 +64,9 @@ object NotificationCenter {
     val fcmToken: StateFlow<String> = _fcmToken.asStateFlow()
 
     fun updateToken(token: String) {
-        if (token.isNotBlank()) {
-            _fcmToken.value = token
+        val clean = token.trim()
+        if (clean.isNotBlank() && clean != "null") {
+            _fcmToken.value = clean
             Log.i("NotificationCenter", "FCM token updated")
         }
     }
@@ -354,7 +355,9 @@ class OfiYaFirebaseMessagingService : FirebaseMessagingService() {
         val title = remoteMessage.notification?.title ?: data["title"] ?: "OfiYa"
         val body = remoteMessage.notification?.body ?: data["body"] ?: ""
         val type = data["type"] ?: "request"
-        val requestId = data["request_id"] ?: ""
+        val requestId = data["request_id"]?.takeIf { it.isNotBlank() }
+            ?: data["job_request_id"]?.takeIf { it.isNotBlank() }
+            ?: ""
         val craftsmanId = data["craftsman_id"] ?: ""
         val senderName = data["sender_name"] ?: ""
         val senderPhone = data["sender_phone"] ?: ""

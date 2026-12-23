@@ -626,12 +626,30 @@ class SupabaseOfiYaRepository(
             put("is_read", true)
             put("read_at", IsoDateUtil.millisToIso(System.currentTimeMillis()))
         }.toString()
-        supabaseClient.patchResult(
+        var res = supabaseClient.patchResult(
             table = SupabaseConfig.Tables.MESSAGES,
             filterQuery = "request_id=eq.$requestId&receiver_id=eq.$currentUserId&is_read=eq.false",
             jsonPayload = payload,
             requireAuth = true
         )
+        if (!res.isSuccess && res.statusCode == 400) {
+            val minimalIsRead = JSONObject().apply { put("is_read", true) }.toString()
+            res = supabaseClient.patchResult(
+                table = SupabaseConfig.Tables.MESSAGES,
+                filterQuery = "request_id=eq.$requestId&receiver_id=eq.$currentUserId&is_read=eq.false",
+                jsonPayload = minimalIsRead,
+                requireAuth = true
+            )
+        }
+        if (!res.isSuccess && res.statusCode == 400) {
+            val readColPayload = JSONObject().apply { put("read", true) }.toString()
+            supabaseClient.patchResult(
+                table = SupabaseConfig.Tables.MESSAGES,
+                filterQuery = "request_id=eq.$requestId&receiver_id=eq.$currentUserId&read=eq.false",
+                jsonPayload = readColPayload,
+                requireAuth = true
+            )
+        }
     }
 
     override suspend fun sendMessage(message: ChatMessage): Result<Unit> {
@@ -788,11 +806,12 @@ class SupabaseOfiYaRepository(
     }
 
     override suspend fun updateCraftsmanIban(craftsmanId: String, iban: String): Result<Unit> {
-        val payload = JSONObject().apply { put("iban", iban) }.toString()
+        val normalizedIban = iban.trim().uppercase().replace(" ", "").replace("-", "")
+        val payload = JSONObject().apply { put("iban", normalizedIban) }.toString()
         val res = supabaseClient.patchResult(SupabaseConfig.Tables.CRAFTSMEN, "id=eq.$craftsmanId", payload, requireAuth = true)
         return if (res.isSuccess) {
             craftsmenState.value = craftsmenState.value.map {
-                if (it.id == craftsmanId) it.copy(iban = iban) else it
+                if (it.id == craftsmanId) it.copy(iban = normalizedIban) else it
             }
             Result.success(Unit)
         } else {
@@ -1301,13 +1320,13 @@ class SupabaseOfiYaRepository(
             val obj = arr.optJSONObject(i) ?: continue
             result.add(
                 ModerationReport(
-                    id = obj.optString("id"),
-                    reporterName = obj.optString("reporter_name").ifBlank { obj.optString("reporter_id") },
-                    targetName = obj.optString("target_name").ifBlank { obj.optString("target_type") },
-                    reason = obj.optString("reason"),
-                    details = obj.optString("details").ifBlank { obj.optString("description") },
-                    status = obj.optString("status", "open"),
-                    createdAtMillis = IsoDateUtil.parseIsoToMillis(obj.optString("created_at"))
+                    id = obj.optNonNullString("id"),
+                    reporterName = obj.optNonNullString("reporter_name").ifBlank { obj.optNonNullString("reporter_id") },
+                    targetName = obj.optNonNullString("target_name").ifBlank { obj.optNonNullString("target_type") },
+                    reason = obj.optNonNullString("reason"),
+                    details = obj.optNonNullString("details").ifBlank { obj.optNonNullString("description") },
+                    status = obj.optNonNullString("status", "open").ifBlank { "open" },
+                    createdAtMillis = IsoDateUtil.parseIsoToMillis(obj.optNonNullString("created_at"))
                 )
             )
         }
@@ -1321,17 +1340,17 @@ class SupabaseOfiYaRepository(
             val obj = arr.optJSONObject(i) ?: continue
             result.add(
                 UserAccount(
-                    id = obj.optString("id"),
-                    email = obj.optString("email"),
-                    displayName = obj.optString("display_name"),
-                    role = obj.optString("role", "client"),
-                    photoUrl = obj.optString("photo_url"),
-                    phoneNumber = obj.optString("phone_number"),
-                    city = obj.optString("city", "Madrid"),
-                    postalCode = obj.optString("postal_code", "28001"),
-                    fcmToken = obj.optString("fcm_token"),
+                    id = obj.optNonNullString("id"),
+                    email = obj.optNonNullString("email"),
+                    displayName = obj.optNonNullString("display_name"),
+                    role = obj.optNonNullString("role", "client").ifBlank { "client" },
+                    photoUrl = obj.optNonNullString("photo_url"),
+                    phoneNumber = obj.optNonNullString("phone_number"),
+                    city = obj.optNonNullString("city", "Madrid").ifBlank { "Madrid" },
+                    postalCode = obj.optNonNullString("postal_code", "28001").ifBlank { "28001" },
+                    fcmToken = obj.optNonNullString("fcm_token"),
                     notificationsEnabled = obj.optBoolean("notifications_enabled", true),
-                    createdAtMillis = IsoDateUtil.parseIsoToMillis(obj.optString("created_at"))
+                    createdAtMillis = IsoDateUtil.parseIsoToMillis(obj.optNonNullString("created_at"))
                 )
             )
         }
@@ -1345,15 +1364,15 @@ class SupabaseOfiYaRepository(
             val obj = arr.optJSONObject(i) ?: continue
             result.add(
                 SupportTicket(
-                    id = obj.optString("id"),
-                    userId = obj.optString("user_id"),
-                    userName = obj.optString("user_name"),
-                    userEmail = obj.optString("user_email"),
-                    subject = obj.optString("subject"),
-                    category = obj.optString("category", "technical"),
-                    message = obj.optString("message"),
-                    status = obj.optString("status", "open"),
-                    createdAtMillis = IsoDateUtil.parseIsoToMillis(obj.optString("created_at"))
+                    id = obj.optNonNullString("id"),
+                    userId = obj.optNonNullString("user_id"),
+                    userName = obj.optNonNullString("user_name"),
+                    userEmail = obj.optNonNullString("user_email"),
+                    subject = obj.optNonNullString("subject"),
+                    category = obj.optNonNullString("category", "technical").ifBlank { "technical" },
+                    message = obj.optNonNullString("message"),
+                    status = obj.optNonNullString("status", "open").ifBlank { "open" },
+                    createdAtMillis = IsoDateUtil.parseIsoToMillis(obj.optNonNullString("created_at"))
                 )
             )
         }

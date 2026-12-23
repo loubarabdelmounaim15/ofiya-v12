@@ -146,14 +146,23 @@ class SupabaseRealtimeClient(
             if (event == "postgres_changes") {
                 val data = obj.optJSONObject("payload")?.optJSONObject("data")
                 val record = data?.optJSONObject("record") ?: data?.optJSONObject("old_record")
-                val reqId = record?.optString("request_id")?.takeIf { it.isNotBlank() }
-                    ?: record?.optString("job_request_id")?.takeIf { it.isNotBlank() }
+                val reqId = extractRequestId(record)
                 scope.launch {
                     onMessagesChanged(reqId)
                 }
             }
         } catch (_: Exception) {
         }
+    }
+
+    private fun extractRequestId(record: JSONObject?): String? {
+        if (record == null) return null
+        fun clean(key: String): String? {
+            if (!record.has(key) || record.isNull(key)) return null
+            val v = record.optString(key, "")
+            return v.takeIf { it.isNotBlank() && it != "null" }
+        }
+        return clean("request_id") ?: clean("job_request_id")
     }
 
     private fun cleanupSocket() {

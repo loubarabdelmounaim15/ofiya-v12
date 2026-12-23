@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PictureAsPdf
@@ -33,9 +34,11 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -77,6 +81,7 @@ import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
 import com.example.v5.OfiYaPdfGenerator
 import com.example.v5.OfiYaV5Features
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
@@ -113,8 +118,16 @@ fun ProV23HubScreen(
     var verifyDocType by remember { mutableStateOf("DNI") }
     var verifyDocNumber by remember { mutableStateOf("") }
 
+    var loadJob by remember { mutableStateOf<Job?>(null) }
+
     fun loadTab(tab: String) {
-        scope.launch {
+        loadJob?.cancel()
+        if (tab == "verify" || tab == "pdf") {
+            isLoading = false
+            errorMsg = null
+            return
+        }
+        loadJob = scope.launch {
             isLoading = true
             errorMsg = null
             when (tab) {
@@ -147,7 +160,7 @@ fun ProV23HubScreen(
 
     LaunchedEffect(selectedTab) { loadTab(selectedTab) }
 
-    Column(modifier = modifier.fillMaxSize().background(Cream50)) {
+    Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Surface(color = Charcoal900, modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
@@ -169,7 +182,7 @@ fun ProV23HubScreen(
         }
 
         LazyRow(
-            modifier = Modifier.fillMaxWidth().background(Cream100).padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             listOf(
@@ -183,7 +196,7 @@ fun ProV23HubScreen(
                 item {
                     FilterChip(
                         selected = selectedTab == key,
-                        onClick = { selectedTab = key; feedbackMsg = null },
+                        onClick = { selectedTab = key; feedbackMsg = null; errorMsg = null },
                         label = { Text(label, fontSize = 12.sp, maxLines = 1, softWrap = false) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = AmberPrimary,
@@ -194,12 +207,22 @@ fun ProV23HubScreen(
             }
         }
 
-        if (feedbackMsg != null) {
-            Text(feedbackMsg!!, color = StatusSuccess, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+        feedbackMsg?.let { msg ->
+            Text(msg, color = StatusSuccess, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         }
-        if (errorMsg != null) {
+        errorMsg?.let { err ->
             Surface(color = StatusError.copy(alpha = 0.1f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-                Text("${strings.errorGenericLoad}: $errorMsg", color = StatusError, fontSize = 12.sp, modifier = Modifier.padding(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("${strings.errorGenericLoad}: $err", color = StatusError, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    if (selectedTab != "verify" && selectedTab != "pdf") {
+                        TextButton(onClick = { loadTab(selectedTab) }) {
+                            Text(strings.retryBtn, color = AmberPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
         }
 
@@ -217,13 +240,30 @@ fun ProV23HubScreen(
                     "diary" -> {
                         if (craftsman != null) {
                             item {
-                                Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedTextField(value = diaryTitle, onValueChange = { diaryTitle = it }, label = { Text(strings.subjectLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                                         OutlinedTextField(value = diaryNotes, onValueChange = { diaryNotes = it }, label = { Text(strings.messageLabel) }, modifier = Modifier.fillMaxWidth())
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            OutlinedTextField(value = diaryHours, onValueChange = { diaryHours = it }, label = { Text(strings.hoursLabel) }, singleLine = true, modifier = Modifier.weight(1f))
-                                            OutlinedTextField(value = diaryMaterial, onValueChange = { diaryMaterial = it }, label = { Text(strings.materialEurLabel) }, singleLine = true, modifier = Modifier.weight(1f))
+                                            OutlinedTextField(
+                                                value = diaryHours,
+                                                onValueChange = { diaryHours = it },
+                                                label = { Text(strings.hoursLabel) },
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                                singleLine = true,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            OutlinedTextField(
+                                                value = diaryMaterial,
+                                                onValueChange = { diaryMaterial = it },
+                                                label = { Text(strings.materialEurLabel) },
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                                singleLine = true,
+                                                modifier = Modifier.weight(1f)
+                                            )
                                         }
                                         Button(
                                             onClick = {
@@ -246,11 +286,14 @@ fun ProV23HubScreen(
                         }
                         if (diary.isEmpty()) item { EmptyStateText(strings.emptyDiary) }
                         else items(diary, key = { it.id }) { e ->
-                            Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
                                 Column(modifier = Modifier.padding(14.dp)) {
-                                    Text(e.title, fontWeight = FontWeight.Bold, color = CharcoalText)
-                                    Text(e.notes, fontSize = 12.sp, color = Charcoal800)
-                                    Text("${e.hoursLogged} h · ${e.materialCostEur} €", fontSize = 11.sp, color = Charcoal600)
+                                    Text(e.title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(e.notes, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Text("${e.hoursLogged} h · ${e.materialCostEur} €", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -258,11 +301,21 @@ fun ProV23HubScreen(
                     "templates" -> {
                         if (craftsman != null) {
                             item {
-                                Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedTextField(value = tplTitle, onValueChange = { tplTitle = it }, label = { Text(strings.subjectLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                                         OutlinedTextField(value = tplDesc, onValueChange = { tplDesc = it }, label = { Text(strings.jobDescription) }, modifier = Modifier.fillMaxWidth())
-                                        OutlinedTextField(value = tplPrice, onValueChange = { tplPrice = it }, label = { Text("€") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                        OutlinedTextField(
+                                            value = tplPrice,
+                                            onValueChange = { tplPrice = it },
+                                            label = { Text("€") },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
                                         Button(
                                             onClick = {
                                                 if (tplTitle.isBlank()) return@Button
@@ -283,10 +336,13 @@ fun ProV23HubScreen(
                         }
                         if (templates.isEmpty()) item { EmptyStateText(strings.emptyQuoteTemplates) }
                         else items(templates, key = { it.id }) { t ->
-                            Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
                                 Column(modifier = Modifier.padding(14.dp)) {
-                                    Text(t.title, fontWeight = FontWeight.Bold, color = CharcoalText)
-                                    Text(t.description, fontSize = 12.sp, color = Charcoal800)
+                                    Text(t.title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(t.description, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
                                     Text("${t.basePriceEur} € (+${t.vatPercent}% ${strings.vatIncludedLabel})", fontSize = 11.sp, color = AmberPrimary, fontWeight = FontWeight.Bold)
                                 }
                             }
@@ -301,18 +357,24 @@ fun ProV23HubScreen(
                                 "pending" -> strings.statusPendingLabel
                                 else -> ref.status
                             }
-                            Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
                                 Column(modifier = Modifier.padding(14.dp)) {
-                                    Text("${strings.codePrefixLabel}: ${ref.code}", fontWeight = FontWeight.Bold, color = CharcoalText)
-                                    Text("${ref.referredEmail} · $localizedStatus · ${ref.rewardEur} €", fontSize = 12.sp, color = Charcoal600)
+                                    Text("${strings.codePrefixLabel}: ${ref.code}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                    Text("${ref.referredEmail} · $localizedStatus · ${ref.rewardEur} €", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
                         items(promos, key = { "promo_${it.id}" }) { promo ->
-                            Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
                                 Column(modifier = Modifier.padding(14.dp)) {
                                     Text("${strings.promoPrefixLabel}: ${promo.code}", fontWeight = FontWeight.Bold, color = AmberPrimary)
-                                    Text(promo.discountLabel, fontSize = 12.sp, color = Charcoal800)
+                                    Text(promo.discountLabel, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
                                 }
                             }
                         }
@@ -320,25 +382,37 @@ fun ProV23HubScreen(
                     "campaigns" -> {
                         if (campaigns.isEmpty()) item { EmptyStateText(strings.emptyCampaigns) }
                         else items(campaigns, key = { it.id }) { c ->
-                            Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
                                 Column(modifier = Modifier.padding(14.dp)) {
-                                    Text(c.title, fontWeight = FontWeight.Bold, color = CharcoalText)
-                                    Text(c.description, fontSize = 12.sp, color = Charcoal800)
-                                    Text(c.season, fontSize = 11.sp, color = Charcoal600)
+                                    Text(c.title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(c.description, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(c.season, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
                     }
                     "verify" -> {
                         item {
-                            Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         listOf("DNI", "NIE", "CIF").forEach { dt ->
                                             FilterChip(selected = verifyDocType == dt, onClick = { verifyDocType = dt }, label = { Text(dt) })
                                         }
                                     }
-                                    OutlinedTextField(value = verifyDocNumber, onValueChange = { verifyDocNumber = it.uppercase() }, label = { Text("DNI / NIE / CIF") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                    OutlinedTextField(
+                                        value = verifyDocNumber,
+                                        onValueChange = { verifyDocNumber = it.uppercase(); errorMsg = null },
+                                        label = { Text("${strings.verifyIdentityTab} ($verifyDocType)") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
                                     Button(
                                         enabled = currentUser != null,
                                         onClick = {
@@ -371,11 +445,14 @@ fun ProV23HubScreen(
                     "pdf" -> {
                         if (requests.isEmpty()) item { EmptyStateText(strings.emptyRequests) }
                         else items(requests, key = { it.id }) { req ->
-                            Card(colors = CardDefaults.cardColors(containerColor = Cream100), border = BorderStroke(1.dp, Cream300)) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
                                 Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(req.title, fontWeight = FontWeight.Bold, color = CharcoalText)
-                                        Text("${req.city} · ${req.estimatedPrice} €", fontSize = 12.sp, color = Charcoal600)
+                                        Text(req.title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                        Text("${req.city} · ${req.estimatedPrice} €", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     Button(
                                         onClick = {
