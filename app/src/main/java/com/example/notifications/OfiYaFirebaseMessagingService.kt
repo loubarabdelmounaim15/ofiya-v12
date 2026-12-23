@@ -159,6 +159,8 @@ object NotificationCenter {
 
             val messaging = FirebaseMessaging.getInstance()
             messaging.isAutoInitEnabled = true
+            // Retained for compatibility with Supabase profiles.fcm_token delivery schema
+            @Suppress("DEPRECATION")
             messaging.token.addOnCompleteListener { task ->
                 fcmTokenRequestInFlight.set(false)
                 if (task.isSuccessful) {
@@ -290,6 +292,8 @@ object NotificationCenter {
 
 class OfiYaFirebaseMessagingService : FirebaseMessagingService() {
 
+    @Deprecated("Deprecated in firebase-messaging 26; retained for Supabase fcm_token sync")
+    @Suppress("DEPRECATION")
     override fun onNewToken(token: String) {
         super.onNewToken(token)
         NotificationCenter.updateToken(token)

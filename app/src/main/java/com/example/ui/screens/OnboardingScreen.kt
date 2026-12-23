@@ -154,8 +154,12 @@ fun OnboardingScreen(
         AnimatedContent(
             targetState = currentPage,
             transitionSpec = {
-                (slideInHorizontally(tween(340)) { width -> width / 3 } + fadeIn(tween(340))) togetherWith
-                    (slideOutHorizontally(tween(260)) { width -> -width / 3 } + fadeOut(tween(260)))
+                if (reducedMotion) {
+                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                } else {
+                    (slideInHorizontally(tween(340)) { width -> width / 3 } + fadeIn(tween(340))) togetherWith
+                        (slideOutHorizontally(tween(260)) { width -> -width / 3 } + fadeOut(tween(260)))
+                }
             },
             label = "onboarding_slide"
         ) { pageIndex ->

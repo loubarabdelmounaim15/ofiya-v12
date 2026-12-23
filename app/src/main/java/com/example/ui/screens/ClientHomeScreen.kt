@@ -48,7 +48,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -84,6 +83,7 @@ import com.example.model.CraftType
 import com.example.model.Craftsman
 import com.example.model.SpanishCityInfo
 import com.example.ui.components.AnimatedCraftIcon
+import com.example.ui.components.CraftsmanCardSkeletonList
 import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.components.SpainInteractiveMap
 import com.example.ui.theme.AmberContainer
@@ -99,8 +99,38 @@ import com.example.ui.theme.Cream100
 import com.example.ui.theme.Cream200
 import com.example.ui.theme.Cream300
 import com.example.ui.theme.Cream50
+import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.StatusSuccess
 import kotlin.math.roundToInt
+
+enum class CraftsmanSortOption(val id: String) {
+    RECOMMENDED("recommended"),
+    TOP_RATED("top_rated"),
+    LOWEST_PRICE("lowest_price"),
+    NEAREST("nearest")
+}
+
+fun sortCraftsmen(
+    craftsmen: List<Craftsman>,
+    sortOption: CraftsmanSortOption,
+    referenceCity: SpanishCityInfo
+): List<Craftsman> = when (sortOption) {
+    CraftsmanSortOption.RECOMMENDED -> craftsmen.sortedWith(
+        compareByDescending<Craftsman> { it.verified }
+            .thenByDescending { it.availability == "available" }
+            .thenByDescending { it.rating }
+            .thenByDescending { it.reviewCount }
+    )
+    CraftsmanSortOption.TOP_RATED -> craftsmen.sortedWith(
+        compareByDescending<Craftsman> { it.rating }.thenByDescending { it.reviewCount }
+    )
+    CraftsmanSortOption.LOWEST_PRICE -> craftsmen.sortedWith(
+        compareBy<Craftsman> { it.pricePerHour }.thenByDescending { it.rating }
+    )
+    CraftsmanSortOption.NEAREST -> craftsmen.sortedBy { c ->
+        SpainData.calculateDistanceKm(referenceCity.latitude, referenceCity.longitude, c.latitude, c.longitude)
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -122,47 +152,65 @@ fun ClientHomeScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
+    val reducedMotion = LocalReducedMotion.current
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedCraft by remember { mutableStateOf<CraftType?>(null) }
     var selectedCity by remember { mutableStateOf<SpanishCityInfo?>(null) }
     var isMapView by remember { mutableStateOf(false) }
 
-    // Advanced Filters
+    // Advanced Filters & Sort
     var showFiltersPanel by remember { mutableStateOf(false) }
     var minRating by remember { mutableDoubleStateOf(0.0) }
     var maxDistanceKm by remember { mutableStateOf<Int?>(null) }
     var availableOnly by remember { mutableStateOf(false) }
+    var sortOption by remember { mutableStateOf(CraftsmanSortOption.RECOMMENDED) }
 
     val referenceCity = selectedCity
         ?: SpainData.SPANISH_CITIES.firstOrNull { it.name.equals(userCity, ignoreCase = true) }
         ?: SpainData.SPANISH_CITIES.first()
 
-    val activeCraftsmen = craftsmen.filter { it.isProAccessAllowed() }
+    val activeCraftsmen = remember(craftsmen) {
+        craftsmen.filter { it.isProAccessAllowed() }
+    }
 
-    val filteredCraftsmen = activeCraftsmen.filter { c ->
-        val matchesCraft = selectedCraft == null || c.craft.equals(selectedCraft?.id, ignoreCase = true)
-        val matchesCity = selectedCity == null || c.city.equals(selectedCity?.name, ignoreCase = true)
-        val matchesRating = c.rating >= minRating
-        val matchesAvailability = !availableOnly || c.availability == "available"
-        val distanceKm = SpainData.calculateDistanceKm(
-            referenceCity.latitude,
-            referenceCity.longitude,
-            c.latitude,
-            c.longitude
-        )
-        val matchesDistance = maxDistanceKm == null || distanceKm <= (maxDistanceKm ?: Int.MAX_VALUE)
+    val filteredCraftsmen = remember(
+        activeCraftsmen,
+        selectedCraft,
+        selectedCity,
+        minRating,
+        availableOnly,
+        referenceCity,
+        maxDistanceKm,
+        searchQuery,
+        sortOption,
+        strings
+    ) {
+        val filtered = activeCraftsmen.filter { c ->
+            val matchesCraft = selectedCraft == null || c.craft.equals(selectedCraft?.id, ignoreCase = true)
+            val matchesCity = selectedCity == null || c.city.equals(selectedCity?.name, ignoreCase = true)
+            val matchesRating = c.rating >= minRating
+            val matchesAvailability = !availableOnly || c.availability == "available"
+            val distanceKm = SpainData.calculateDistanceKm(
+                referenceCity.latitude,
+                referenceCity.longitude,
+                c.latitude,
+                c.longitude
+            )
+            val matchesDistance = maxDistanceKm == null || distanceKm <= (maxDistanceKm ?: Int.MAX_VALUE)
 
-        val localizedCraftName = getCraftLocalizedName(CraftType.fromId(c.craft), strings)
-        val matchesQuery = searchQuery.isBlank() ||
-            c.name.contains(searchQuery, ignoreCase = true) ||
-            c.craft.contains(searchQuery, ignoreCase = true) ||
-            localizedCraftName.contains(searchQuery, ignoreCase = true) ||
-            c.city.contains(searchQuery, ignoreCase = true) ||
-            c.province.contains(searchQuery, ignoreCase = true) ||
-            c.postalCode.contains(searchQuery)
+            val localizedCraftName = getCraftLocalizedName(CraftType.fromId(c.craft), strings)
+            val matchesQuery = searchQuery.isBlank() ||
+                c.name.contains(searchQuery, ignoreCase = true) ||
+                c.craft.contains(searchQuery, ignoreCase = true) ||
+                localizedCraftName.contains(searchQuery, ignoreCase = true) ||
+                c.city.contains(searchQuery, ignoreCase = true) ||
+                c.province.contains(searchQuery, ignoreCase = true) ||
+                c.postalCode.contains(searchQuery)
 
-        matchesCraft && matchesCity && matchesRating && matchesAvailability && matchesDistance && matchesQuery
+            matchesCraft && matchesCity && matchesRating && matchesAvailability && matchesDistance && matchesQuery
+        }
+        sortCraftsmen(filtered, sortOption, referenceCity)
     }
 
     val hasActiveExtraFilters = minRating > 0.0 || maxDistanceKm != null || availableOnly
@@ -191,23 +239,23 @@ fun ClientHomeScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         OfiYaBrandLogo(
-                            size = 44.dp,
+                            size = 40.dp,
                             borderWidth = 1.5.dp,
                             modifier = Modifier.testTag("home_header_logo")
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = strings.appName,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 20.sp,
+                                fontSize = 18.sp,
                                 color = Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = strings.slogan,
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 color = AmberContainer,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -383,8 +431,8 @@ fun ClientHomeScreen(
         // Collapsible Filters Panel (Rating, Distance km, Availability)
         AnimatedVisibility(
             visible = showFiltersPanel,
-            enter = expandVertically(tween(240)) + fadeIn(tween(200)),
-            exit = shrinkVertically(tween(200)) + fadeOut(tween(180))
+            enter = if (reducedMotion) fadeIn(tween(0)) else expandVertically(tween(240)) + fadeIn(tween(200)),
+            exit = if (reducedMotion) fadeOut(tween(0)) else shrinkVertically(tween(200)) + fadeOut(tween(180))
         ) {
             Surface(
                 color = Cream100,
@@ -672,18 +720,49 @@ fun ClientHomeScreen(
                     }
                 }
 
+                // Sort Chips Row
+                item {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        item {
+                            Text(
+                                text = strings.sortByLabel,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Charcoal600,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        val sortItems = listOf(
+                            CraftsmanSortOption.RECOMMENDED to strings.sortRecommended,
+                            CraftsmanSortOption.TOP_RATED to strings.sortTopRated,
+                            CraftsmanSortOption.LOWEST_PRICE to strings.sortLowestPrice,
+                            CraftsmanSortOption.NEAREST to strings.sortNearest
+                        )
+                        items(sortItems, key = { it.first.id }) { (option, label) ->
+                            FilterChip(
+                                selected = sortOption == option,
+                                onClick = { sortOption = option },
+                                label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Charcoal900,
+                                    selectedLabelColor = AmberLight
+                                ),
+                                modifier = Modifier.testTag("sort_chip_${option.id}")
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+
                 if (isLoading && activeCraftsmen.isEmpty()) {
                     item {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            CircularProgressIndicator(color = AmberPrimary)
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(text = strings.loadingLabel, fontSize = 13.sp, color = Charcoal600)
-                        }
+                        CraftsmanCardSkeletonList(count = 3)
                     }
                 } else if (hasError && activeCraftsmen.isEmpty()) {
                     item {

@@ -12,6 +12,8 @@ import com.example.model.Craftsman
 import com.example.model.MessageSendStatus
 import com.example.model.ServiceRequest
 import com.example.supabase.SupabaseConfig
+import com.example.ui.screens.CraftsmanSortOption
+import com.example.ui.screens.sortCraftsmen
 import com.example.update.RemoteConfigUpdateKeys
 import com.example.update.UpdateManager
 import org.junit.Assert.assertEquals
@@ -316,6 +318,68 @@ class ExampleUnitTest {
             assertTrue(strings.openInstallSettingsBtn.isNotBlank())
             assertTrue(strings.openSystemNotificationSettingsBtn.isNotBlank())
             assertTrue(strings.downloadingUpdateProgress.isNotBlank())
+            assertTrue(strings.errorInvalidEmail.isNotBlank())
+            assertTrue(strings.sortByLabel.isNotBlank())
+            assertTrue(strings.sortRecommended.isNotBlank())
+            assertTrue(strings.sortTopRated.isNotBlank())
+            assertTrue(strings.sortLowestPrice.isNotBlank())
+            assertTrue(strings.sortNearest.isNotBlank())
+            assertTrue(strings.mapPermissionDeniedHint.isNotBlank())
+            assertTrue(strings.mapLoadingError.isNotBlank())
+            assertTrue(strings.emptyMapCraftsmen.isNotBlank())
+            assertTrue(strings.readReceiptRead.isNotBlank())
+            assertTrue(strings.readReceiptSent.isNotBlank())
         }
+    }
+
+    @Test
+    fun testSortCraftsmenOptions() {
+        val madrid = SpainData.SPANISH_CITIES.first { it.name == "Madrid" }
+        val pros = listOf(
+            Craftsman(
+                id = "c-unverified-cheap-far",
+                name = "Carlos",
+                city = "Barcelona",
+                latitude = 41.3874,
+                longitude = 2.1686,
+                verified = false,
+                rating = 4.2,
+                pricePerHour = 25.0
+            ),
+            Craftsman(
+                id = "c-verified-mid-near",
+                name = "Lucía",
+                city = "Madrid",
+                latitude = 40.4168,
+                longitude = -3.7038,
+                verified = true,
+                rating = 4.7,
+                pricePerHour = 45.0
+            ),
+            Craftsman(
+                id = "c-unverified-top-mid",
+                name = "Mateo",
+                city = "Valencia",
+                latitude = 39.4699,
+                longitude = -0.3763,
+                verified = false,
+                rating = 4.9,
+                pricePerHour = 60.0
+            )
+        )
+
+        val recommended = sortCraftsmen(pros, CraftsmanSortOption.RECOMMENDED, madrid)
+        assertEquals("c-verified-mid-near", recommended.first().id)
+
+        val topRated = sortCraftsmen(pros, CraftsmanSortOption.TOP_RATED, madrid)
+        assertEquals("c-unverified-top-mid", topRated.first().id)
+
+        val lowestPrice = sortCraftsmen(pros, CraftsmanSortOption.LOWEST_PRICE, madrid)
+        assertEquals("c-unverified-cheap-far", lowestPrice.first().id)
+
+        val nearest = sortCraftsmen(pros, CraftsmanSortOption.NEAREST, madrid)
+        assertEquals("c-verified-mid-near", nearest.first().id)
+        assertEquals("c-unverified-top-mid", nearest[1].id)
+        assertEquals("c-unverified-cheap-far", nearest[2].id)
     }
 }

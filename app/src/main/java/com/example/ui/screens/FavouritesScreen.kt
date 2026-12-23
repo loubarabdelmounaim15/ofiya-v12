@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -122,13 +123,14 @@ fun FavouritesScreen(
                             Text(
                                 text = strings.emptyFavourites,
                                 fontSize = 14.sp,
-                                color = Charcoal600
+                                color = Charcoal600,
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
                 }
             } else {
-                items(favouriteCraftsmen) { craftsman ->
+                items(favouriteCraftsmen, key = { it.id }) { craftsman ->
                     Card(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = Cream100),

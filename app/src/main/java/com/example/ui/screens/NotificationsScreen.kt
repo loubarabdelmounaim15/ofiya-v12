@@ -26,7 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Assignment
+import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Info
@@ -274,7 +274,7 @@ fun NotificationCard(
     val (icon, tint) = when (notification.type) {
         "message" -> Icons.Default.Chat to AmberPrimary
         "subscription" -> Icons.Default.Star to AmberDark
-        "request" -> Icons.Default.Assignment to AmberPrimary
+        "request" -> Icons.AutoMirrored.Filled.Assignment to AmberPrimary
         else -> Icons.Default.Info to Charcoal600
     }
 

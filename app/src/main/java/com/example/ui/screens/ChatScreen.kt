@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -156,10 +157,12 @@ fun ChatScreen(
                 actions = {
                     if (phoneNumber.isNotEmpty()) {
                         IconButton(onClick = {
-                            try {
-                                val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phoneNumber"))
-                                context.startActivity(intent)
-                            } catch (_: Exception) {
+                            val cleanPhone = phoneNumber.filter { it.isDigit() || it == '+' }
+                            if (cleanPhone.isNotEmpty()) {
+                                runCatching {
+                                    val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$cleanPhone"))
+                                    context.startActivity(intent)
+                                }
                             }
                         }) {
                             Icon(
@@ -390,7 +393,7 @@ fun ChatScreen(
                                             MessageSendStatus.SENT -> {
                                                 Icon(
                                                     imageVector = if (msg.isRead) Icons.Default.DoneAll else Icons.Default.Done,
-                                                    contentDescription = null,
+                                                    contentDescription = if (msg.isRead) strings.readReceiptRead else strings.readReceiptSent,
                                                     tint = if (msg.isRead) Color(0xFFDCFCE7) else Color.White.copy(alpha = 0.85f),
                                                     modifier = Modifier.size(14.dp)
                                                 )
@@ -408,11 +411,12 @@ fun ChatScreen(
                                 shape = RoundedCornerShape(10.dp),
                                 color = Color(0xFFFEE2E2),
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .clickable { onRetryMessage(msg.id) }
                                     .testTag("chat_retry_${msg.id}")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(

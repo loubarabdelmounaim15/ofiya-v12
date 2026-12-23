@@ -106,8 +106,10 @@ fun OfiYaBrandLogo(
             Image(
                 painter = painterResource(id = R.drawable.ofiya_logo),
                 contentDescription = "OfiYa",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(2.dp)
             )
         }
     }

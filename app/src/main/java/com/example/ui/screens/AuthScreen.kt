@@ -1,7 +1,11 @@
 package com.example.ui.screens
 
 import android.app.Activity
+import android.util.Patterns
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -87,6 +91,7 @@ import com.example.ui.theme.Cream100
 import com.example.ui.theme.Cream200
 import com.example.ui.theme.Cream300
 import com.example.ui.theme.Cream50
+import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
 
@@ -115,6 +120,7 @@ fun AuthScreen(
     val context = LocalContext.current
     val strings = LocalStrings.current
     val currentLang = LocalLanguage.current
+    val reducedMotion = LocalReducedMotion.current
 
     var isSignUpMode by rememberSaveable { mutableStateOf(false) }
     var selectedRole by rememberSaveable { mutableStateOf("client") } // Only "client" or "craftsman"
@@ -306,7 +312,11 @@ fun AuthScreen(
 
         // Role Selection Cards (Only Client or Craftsman; Admin is strictly server-assigned)
         item {
-            AnimatedVisibility(visible = isSignUpMode) {
+            AnimatedVisibility(
+                visible = isSignUpMode,
+                enter = if (reducedMotion) fadeIn(tween(0)) else fadeIn(tween(220)),
+                exit = if (reducedMotion) fadeOut(tween(0)) else fadeOut(tween(180))
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     RoleChoiceCard(
                         title = strings.roleClientTitle,
@@ -488,39 +498,54 @@ fun AuthScreen(
                     Button(
                         enabled = !isLoading,
                         onClick = {
+                            val cleanEmail = email.trim()
+                            val cleanName = fullName.trim()
+                            val cleanPhone = phone.trim()
+                            val cleanCity = city.trim()
+                            val cleanPostal = postalCode.trim()
+                            val isEmailValid = Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()
                             if (isSignUpMode) {
                                 when {
-                                    fullName.isBlank() || email.isBlank() || password.isBlank() -> {
+                                    cleanName.isBlank() || cleanEmail.isBlank() || password.isBlank() -> {
                                         localError = strings.errorMissingFields
+                                    }
+                                    !isEmailValid -> {
+                                        localError = strings.errorInvalidEmail
                                     }
                                     password.length < 6 -> {
                                         localError = strings.errorWeakPassword
                                     }
-                                    !SpainData.isValidSpanishPostalCode(postalCode) -> {
+                                    !SpainData.isValidSpanishPostalCode(cleanPostal) -> {
                                         localError = strings.invalidPostalCodeError
                                     }
                                     else -> {
                                         localError = null
-                                        val rate = hourlyRateInput.toDoubleOrNull() ?: 35.0
+                                        val rate = hourlyRateInput.trim().toDoubleOrNull() ?: 35.0
                                         onEmailSignUp(
                                             selectedRole,
-                                            fullName,
-                                            email,
+                                            cleanName,
+                                            cleanEmail,
                                             password,
-                                            phone,
-                                            city,
-                                            postalCode,
+                                            cleanPhone,
+                                            cleanCity,
+                                            cleanPostal,
                                             selectedCraft,
                                             rate
                                         )
                                     }
                                 }
                             } else {
-                                if (email.isBlank() || password.isBlank()) {
-                                    localError = strings.errorMissingFields
-                                } else {
-                                    localError = null
-                                    onEmailLogin(email, password)
+                                when {
+                                    cleanEmail.isBlank() || password.isBlank() -> {
+                                        localError = strings.errorMissingFields
+                                    }
+                                    !isEmailValid -> {
+                                        localError = strings.errorInvalidEmail
+                                    }
+                                    else -> {
+                                        localError = null
+                                        onEmailLogin(cleanEmail, password)
+                                    }
                                 }
                             }
                         },

@@ -226,7 +226,7 @@ fun ClientRequestsScreen(
                     }
                 }
             } else {
-                items(filteredRequests) { req ->
+                items(filteredRequests, key = { it.id }) { req ->
                     ClientRequestCard(
                         request = req,
                         onOpenChat = { onOpenChat(req) },

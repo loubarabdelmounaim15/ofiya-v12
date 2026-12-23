@@ -50,6 +50,7 @@ import com.example.model.ModerationReport
 import com.example.model.SupportTicket
 import com.example.model.UserAccount
 import com.example.ui.components.AnimatedCraftIcon
+import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberPrimary
@@ -90,27 +91,34 @@ fun AdminPanelScreen(
             color = Charcoal900,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Shield,
-                        contentDescription = null,
-                        tint = AmberPrimary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
+            Row(
+                modifier = Modifier.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OfiYaBrandLogo(size = 40.dp, borderWidth = 1.5.dp)
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Shield,
+                            contentDescription = null,
+                            tint = AmberPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = strings.adminTitle,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
                     Text(
-                        text = strings.adminTitle,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        text = strings.adminSubtitle,
+                        fontSize = 12.sp,
+                        color = Cream200
                     )
                 }
-                Text(
-                    text = strings.adminSubtitle,
-                    fontSize = 12.sp,
-                    color = Cream200
-                )
             }
         }
 

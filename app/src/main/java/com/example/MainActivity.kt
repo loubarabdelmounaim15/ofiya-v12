@@ -14,6 +14,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -21,15 +22,17 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Map
@@ -75,6 +78,7 @@ import com.example.model.AppVersionInfo
 import com.example.model.Craftsman
 import com.example.notifications.NotificationCenter
 import com.example.notifications.PushDeepLink
+import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.components.SpainInteractiveMap
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.AuthScreen
@@ -97,6 +101,7 @@ import com.example.ui.theme.Charcoal800
 import com.example.ui.theme.Charcoal900
 import com.example.ui.theme.CharcoalText
 import com.example.ui.theme.Cream200
+import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.OfiYaTheme
 import com.example.ui.theme.StatusError
 import com.example.update.ApkUpdateState
@@ -250,10 +255,18 @@ fun OfiYaApp(
         viewModel.clearActionError()
     }
 
+    val reducedMotion = LocalReducedMotion.current
+
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = currentRoute,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            transitionSpec = {
+                if (reducedMotion) {
+                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                } else {
+                    fadeIn(tween(240)) togetherWith fadeOut(tween(180))
+                }
+            },
             label = "screen_transition"
         ) { route ->
             when (route) {
@@ -371,7 +384,7 @@ fun OfiYaApp(
                                         onClick = { viewModel.selectTab(2) },
                                         icon = {
                                             Icon(
-                                                imageVector = Icons.Default.Assignment,
+                                                imageVector = Icons.AutoMirrored.Filled.Assignment,
                                                 contentDescription = strings.navRequests,
                                                 tint = if (selectedTab == 2) AmberPrimary else Cream200
                                             )
@@ -890,8 +903,11 @@ fun OfiYaApp(
                 onOpenInstallSettings = { viewModel.openInstallUnknownAppsSettings() },
                 onRetryInstall = { viewModel.retryInstallIfPermitted() },
                 onOpenBrowserFallback = {
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(updateInfo.downloadUrl)))
+                    val url = updateInfo.downloadUrl.trim()
+                    if (url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)) {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }
                     }
                 },
                 onDismissOptional = { viewModel.dismissOptionalUpdate() }
@@ -925,12 +941,19 @@ private fun AppUpdateDialog(
             }
         },
         title = {
-            Text(
-                text = "${strings.updateAvailableTitle} (v${info.versionName})",
-                fontWeight = FontWeight.Bold,
-                fontSize = 17.sp,
-                color = CharcoalText
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OfiYaBrandLogo(
+                    size = 40.dp,
+                    borderWidth = 1.5.dp
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "${strings.updateAvailableTitle} (v${info.versionName})",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = CharcoalText
+                )
+            }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

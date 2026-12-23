@@ -2,12 +2,18 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,8 +38,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -57,7 +66,7 @@ fun SplashScreen(
 ) {
     val strings = LocalStrings.current
     val reducedMotion = LocalReducedMotion.current
-    var visible by remember { mutableStateOf(false) }
+    var visible by remember { mutableStateOf(reducedMotion) }
 
     val logoEntranceScale by animateFloatAsState(
         targetValue = if (visible || reducedMotion) 1f else 0.72f,
@@ -69,13 +78,24 @@ fun SplashScreen(
     )
     val logoAlpha by animateFloatAsState(
         targetValue = if (visible || reducedMotion) 1f else 0f,
-        animationSpec = tween(if (reducedMotion) 0 else 550, easing = FastOutSlowInEasing),
+        animationSpec = tween(if (reducedMotion) 0 else 500, easing = FastOutSlowInEasing),
         label = "splash_logo_alpha"
+    )
+
+    val latticeTransition = rememberInfiniteTransition(label = "harfi_lattice")
+    val latticeShift by latticeTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = if (reducedMotion) 0f else 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 6000, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "lattice_shift"
     )
 
     LaunchedEffect(Unit) {
         visible = true
-        delay(if (reducedMotion) 1200 else 2400)
+        delay(if (reducedMotion) 900 else 1800)
         onContinue()
     }
 
@@ -89,6 +109,40 @@ fun SplashScreen(
             ),
         contentAlignment = Alignment.Center
     ) {
+        // Subtle animated Harfi geometric diamond lattice pattern
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val step = 56.dp.toPx()
+            val offsetShift = latticeShift * step * 0.25f
+            val cols = (size.width / step).toInt() + 2
+            val rows = (size.height / step).toInt() + 2
+            val strokeColor = AmberPrimary.copy(alpha = 0.06f + (latticeShift * 0.03f))
+            val path = Path()
+            for (r in -1..rows) {
+                for (c in -1..cols) {
+                    val cx = c * step + (if (r % 2 == 0) 0f else step / 2f) + offsetShift
+                    val cy = r * step
+                    val radius = step * 0.34f
+                    path.reset()
+                    path.moveTo(cx, cy - radius)
+                    path.lineTo(cx + radius, cy)
+                    path.lineTo(cx, cy + radius)
+                    path.lineTo(cx - radius, cy)
+                    path.close()
+                    drawPath(path, color = strokeColor, style = Stroke(width = 1.dp.toPx()))
+                }
+            }
+            // Subtle warm amber center glow
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(AmberPrimary.copy(alpha = 0.14f), Color.Transparent),
+                    center = Offset(size.width / 2f, size.height * 0.42f),
+                    radius = size.minDimension * 0.52f
+                ),
+                radius = size.minDimension * 0.52f,
+                center = Offset(size.width / 2f, size.height * 0.42f)
+            )
+        }
+
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
@@ -109,8 +163,12 @@ fun SplashScreen(
 
             AnimatedVisibility(
                 visible = visible,
-                enter = fadeIn(tween(600, delayMillis = 180)) +
-                    slideInVertically(tween(600, delayMillis = 180)) { it / 2 }
+                enter = if (reducedMotion) {
+                    fadeIn(tween(0))
+                } else {
+                    fadeIn(tween(520, delayMillis = 150)) +
+                        slideInVertically(tween(520, delayMillis = 150)) { it / 2 }
+                }
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Surface(

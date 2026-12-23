@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,6 +10,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -16,21 +18,51 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,21 +71,41 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.SpainData
 import com.example.localization.LocalStrings
 import com.example.model.CraftType
 import com.example.model.Craftsman
 import com.example.model.SpanishCityInfo
-import com.example.ui.theme.*
+import com.example.ui.theme.AmberContainer
+import com.example.ui.theme.AmberDark
+import com.example.ui.theme.AmberPrimary
+import com.example.ui.theme.Charcoal600
+import com.example.ui.theme.Charcoal700
+import com.example.ui.theme.Charcoal800
+import com.example.ui.theme.Charcoal900
+import com.example.ui.theme.CharcoalText
+import com.example.ui.theme.Cream100
+import com.example.ui.theme.Cream200
+import com.example.ui.theme.Cream50
+import com.example.ui.theme.LocalReducedMotion
+import com.example.ui.theme.StatusError
 import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
 import org.maplibre.android.MapLibre
 import org.maplibre.android.annotations.MarkerOptions
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.location.LocationComponentActivationOptions
+import org.maplibre.android.location.modes.CameraMode
+import org.maplibre.android.location.modes.RenderMode
+import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import java.util.Locale
+
+private const val OPENFREEMAP_LIBERTY_STYLE = "https://tiles.openfreemap.org/styles/liberty"
 
 @Composable
 fun SpainInteractiveMap(
@@ -65,6 +117,8 @@ fun SpainInteractiveMap(
 ) {
     val context = LocalContext.current
     val strings = LocalStrings.current
+    val reducedMotion = LocalReducedMotion.current
+
     var focusedCraftsman by remember { mutableStateOf<Craftsman?>(craftsmen.firstOrNull()) }
     var userLocation by remember { mutableStateOf<Location?>(null) }
     var hasLocationPermission by remember {
@@ -75,14 +129,26 @@ fun SpainInteractiveMap(
             ) == PackageManager.PERMISSION_GRANTED
         )
     }
+    var permissionDeniedOnce by remember { mutableStateOf(false) }
+
+    var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
+    var mapStyleRef by remember { mutableStateOf<Style?>(null) }
+    var styleLoadError by remember { mutableStateOf(false) }
+    var styleReloadToken by remember { mutableIntStateOf(0) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasLocationPermission = granted
+        permissionDeniedOnce = !granted
         if (granted) {
             fetchUserGpsLocation(context) { loc ->
                 userLocation = loc
+            }
+            val map = mapRef
+            val style = mapStyleRef
+            if (map != null && style != null) {
+                enableLocationPuckIfPermitted(context, map, style)
             }
         }
     }
@@ -107,6 +173,16 @@ fun SpainInteractiveMap(
         }
     }
 
+    // Keep focusedCraftsman synced when list loads or filters change
+    LaunchedEffect(sortedCraftsmen) {
+        val currentId = focusedCraftsman?.id
+        focusedCraftsman = if (currentId != null && sortedCraftsmen.any { it.id == currentId }) {
+            sortedCraftsmen.first { it.id == currentId }
+        } else {
+            sortedCraftsmen.firstOrNull()
+        }
+    }
+
     // Initialize MapLibre
     remember(context) {
         runCatching {
@@ -122,13 +198,20 @@ fun SpainInteractiveMap(
     }
 
     DisposableEffect(lifecycleOwner, mapView) {
+        val currentState = lifecycleOwner.lifecycle.currentState
+        if (currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            runCatching { mapView.onStart() }
+        }
+        if (currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            runCatching { mapView.onResume() }
+        }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> mapView.onStart()
-                Lifecycle.Event.ON_RESUME -> mapView.onResume()
-                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
-                Lifecycle.Event.ON_STOP -> mapView.onStop()
-                Lifecycle.Event.ON_DESTROY -> mapView.onDestroy()
+                Lifecycle.Event.ON_START -> runCatching { mapView.onStart() }
+                Lifecycle.Event.ON_RESUME -> runCatching { mapView.onResume() }
+                Lifecycle.Event.ON_PAUSE -> runCatching { mapView.onPause() }
+                Lifecycle.Event.ON_STOP -> runCatching { mapView.onStop() }
+                Lifecycle.Event.ON_DESTROY -> runCatching { mapView.onDestroy() }
                 else -> Unit
             }
         }
@@ -136,6 +219,84 @@ fun SpainInteractiveMap(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             runCatching { mapView.onDestroy() }
+        }
+    }
+
+    // Reload OpenFreeMap style initially or when user taps Retry
+    LaunchedEffect(mapRef, styleReloadToken) {
+        val map = mapRef ?: return@LaunchedEffect
+        styleLoadError = false
+        try {
+            map.setStyle(OPENFREEMAP_LIBERTY_STYLE) { style ->
+                mapStyleRef = style
+                styleLoadError = false
+                if (selectedCity == null) {
+                    map.cameraPosition = CameraPosition.Builder()
+                        .target(LatLng(40.4168, -3.7038))
+                        .zoom(5.6)
+                        .build()
+                }
+                if (hasLocationPermission) {
+                    enableLocationPuckIfPermitted(context, map, style)
+                }
+            }
+        } catch (_: Exception) {
+            styleLoadError = true
+        }
+    }
+
+    // Dynamically update markers whenever craftsmen list changes
+    LaunchedEffect(mapRef, mapStyleRef, sortedCraftsmen) {
+        val map = mapRef ?: return@LaunchedEffect
+        if (mapStyleRef == null) return@LaunchedEffect
+        runCatching {
+            @Suppress("DEPRECATION")
+            map.clear()
+            sortedCraftsmen.forEach { craftsman ->
+                @Suppress("DEPRECATION")
+                map.addMarker(
+                    MarkerOptions()
+                        .position(LatLng(craftsman.latitude, craftsman.longitude))
+                        .title(craftsman.name)
+                        .snippet("${craftsman.city} • ${craftsman.pricePerHour.toInt()} €/h")
+                )
+            }
+            @Suppress("DEPRECATION")
+            map.setOnMarkerClickListener { marker ->
+                val match = sortedCraftsmen.firstOrNull {
+                    kotlin.math.abs(it.latitude - marker.position.latitude) < 0.01 &&
+                        kotlin.math.abs(it.longitude - marker.position.longitude) < 0.01
+                }
+                if (match != null) {
+                    focusedCraftsman = match
+                }
+                true
+            }
+        }
+    }
+
+    // Animate camera whenever a city chip is selected or cleared
+    LaunchedEffect(mapRef, mapStyleRef, selectedCity) {
+        val map = mapRef ?: return@LaunchedEffect
+        if (mapStyleRef == null) return@LaunchedEffect
+        val target = if (selectedCity != null) {
+            LatLng(selectedCity.latitude, selectedCity.longitude)
+        } else {
+            LatLng(40.4168, -3.7038)
+        }
+        val zoom = if (selectedCity != null) 10.5 else 5.6
+        val duration = if (reducedMotion) 0 else 750
+        runCatching {
+            map.animateCamera(CameraUpdateFactory.newLatLngZoom(target, zoom), duration)
+        }
+    }
+
+    // Enable GPS puck when permission flips to granted after style load
+    LaunchedEffect(hasLocationPermission, mapRef, mapStyleRef) {
+        val map = mapRef
+        val style = mapStyleRef
+        if (hasLocationPermission && map != null && style != null) {
+            enableLocationPuckIfPermitted(context, map, style)
         }
     }
 
@@ -147,11 +308,11 @@ fun SpainInteractiveMap(
         // GPS permission rationale banner if not granted
         if (!hasLocationPermission) {
             Surface(
-                color = AmberContainer,
+                color = if (permissionDeniedOnce) Cream200 else AmberContainer,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.padding(12.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -162,8 +323,9 @@ fun SpainInteractiveMap(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = strings.gpsPermissionRationale,
+                        text = if (permissionDeniedOnce) strings.mapPermissionDeniedHint else strings.gpsPermissionRationale,
                         fontSize = 11.sp,
+                        lineHeight = 15.sp,
                         color = CharcoalText,
                         modifier = Modifier.weight(1f)
                     )
@@ -173,10 +335,19 @@ fun SpainInteractiveMap(
                             permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(36.dp)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("map_enable_gps_button")
                     ) {
-                        Text(text = strings.enableGpsBtn, fontSize = 11.sp, color = Color.White)
+                        Text(
+                            text = strings.enableGpsBtn,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }
@@ -191,7 +362,7 @@ fun SpainInteractiveMap(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(SpainData.SPANISH_CITIES) { city ->
+            items(SpainData.SPANISH_CITIES, key = { it.name }) { city ->
                 val isCitySelected = selectedCity?.name == city.name
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -205,6 +376,7 @@ fun SpainInteractiveMap(
                                 focusedCraftsman = matching
                             }
                         }
+                        .testTag("map_city_chip_${city.name}")
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -237,38 +409,13 @@ fun SpainInteractiveMap(
                 .fillMaxWidth()
         ) {
             AndroidView(
-                factory = { ctx ->
+                factory = {
                     mapView.apply {
+                        addOnDidFailLoadingMapListener {
+                            styleLoadError = true
+                        }
                         getMapAsync { map ->
-                            // Use free OpenFreeMap Liberty vector style (no Google Maps, no API key needed)
-                            map.setStyle("https://tiles.openfreemap.org/styles/liberty") { style ->
-                                // Center on Madrid by default
-                                map.cameraPosition = CameraPosition.Builder()
-                                    .target(LatLng(40.4168, -3.7038))
-                                    .zoom(6.0)
-                                    .build()
-
-                                // Add markers for craftsmen
-                                sortedCraftsmen.forEach { craftsman ->
-                                    map.addMarker(
-                                        MarkerOptions()
-                                            .position(LatLng(craftsman.latitude, craftsman.longitude))
-                                            .title(craftsman.name)
-                                            .snippet("${craftsman.craft} • ${craftsman.city}")
-                                    )
-                                }
-
-                                map.setOnMarkerClickListener { marker ->
-                                    val match = sortedCraftsmen.firstOrNull {
-                                        kotlin.math.abs(it.latitude - marker.position.latitude) < 0.01 &&
-                                            kotlin.math.abs(it.longitude - marker.position.longitude) < 0.01
-                                    }
-                                    if (match != null) {
-                                        focusedCraftsman = match
-                                    }
-                                    true
-                                }
-                            }
+                            mapRef = map
                         }
                     }
                 },
@@ -321,13 +468,13 @@ fun SpainInteractiveMap(
                     onClick = {
                         fetchUserGpsLocation(context) { loc ->
                             userLocation = loc
-                            mapView.getMapAsync { map ->
+                            mapRef?.let { map ->
                                 map.animateCamera(
                                     CameraUpdateFactory.newLatLngZoom(
                                         LatLng(loc.latitude, loc.longitude),
                                         11.0
                                     ),
-                                    1000
+                                    if (reducedMotion) 0 else 900
                                 )
                             }
                         }
@@ -338,11 +485,79 @@ fun SpainInteractiveMap(
                         .align(Alignment.TopEnd)
                         .padding(16.dp)
                         .size(48.dp)
+                        .testTag("map_recenter_gps_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.MyLocation,
                         contentDescription = strings.recenterMap,
                         modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+
+            // Style Load / Offline Error Banner with Retry
+            if (styleLoadError) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Cream100,
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(24.dp)
+                        .border(1.dp, StatusError.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = strings.mapLoadingError,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = CharcoalText
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Button(
+                            onClick = { styleReloadToken++ },
+                            colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("map_retry_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = strings.retryBtn,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Empty area notice when no craftsmen match
+            if (sortedCraftsmen.isEmpty() && !styleLoadError) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Charcoal900.copy(alpha = 0.88f),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(16.dp)
+                ) {
+                    Text(
+                        text = strings.emptyMapCraftsmen,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Cream200,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                     )
                 }
             }
@@ -356,8 +571,8 @@ fun SpainInteractiveMap(
             ) {
                 AnimatedVisibility(
                     visible = focusedCraftsman != null,
-                    enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                    exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+                    enter = if (reducedMotion) fadeIn(tween(0)) else slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                    exit = if (reducedMotion) fadeOut(tween(0)) else slideOutVertically(targetOffsetY = { it }) + fadeOut(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     val craftsman = focusedCraftsman
@@ -418,7 +633,7 @@ fun SpainInteractiveMap(
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(
                                                 imageVector = Icons.Default.Star,
-                                                contentDescription = "Rating",
+                                                contentDescription = null,
                                                 tint = AmberPrimary,
                                                 modifier = Modifier.size(14.dp)
                                             )
@@ -448,7 +663,8 @@ fun SpainInteractiveMap(
                                         contentPadding = PaddingValues(horizontal = 8.dp),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(48.dp),
+                                            .height(48.dp)
+                                            .testTag("map_open_google_maps_button"),
                                         shape = RoundedCornerShape(12.dp),
                                         border = androidx.compose.foundation.BorderStroke(1.dp, Charcoal700)
                                     ) {
@@ -474,7 +690,8 @@ fun SpainInteractiveMap(
                                         contentPadding = PaddingValues(horizontal = 8.dp),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(48.dp),
+                                            .height(48.dp)
+                                            .testTag("map_view_profile_button"),
                                         shape = RoundedCornerShape(12.dp),
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = AmberPrimary,
@@ -500,31 +717,65 @@ fun SpainInteractiveMap(
     }
 }
 
+@SuppressLint("MissingPermission")
+private fun enableLocationPuckIfPermitted(context: Context, map: MapLibreMap, style: Style) {
+    val granted = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_FINE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
+    if (!granted) return
+    runCatching {
+        val locationComponent = map.locationComponent
+        locationComponent.activateLocationComponent(
+            LocationComponentActivationOptions.builder(context, style).build()
+        )
+        locationComponent.isLocationComponentEnabled = true
+        locationComponent.cameraMode = CameraMode.NONE
+        locationComponent.renderMode = RenderMode.COMPASS
+    }
+}
+
+@SuppressLint("MissingPermission")
 private fun fetchUserGpsLocation(context: Context, onLocationResult: (Location) -> Unit) {
+    val granted = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_FINE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
+    if (!granted) return
     runCatching {
         val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
         fusedLocationClient.lastLocation.addOnSuccessListener { location ->
             if (location != null) {
                 onLocationResult(location)
+            } else {
+                fusedLocationClient
+                    .getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
+                    .addOnSuccessListener { fresh ->
+                        if (fresh != null) {
+                            onLocationResult(fresh)
+                        }
+                    }
             }
         }
     }
 }
 
 fun openGoogleMapsLocation(context: Context, lat: Double, lon: Double, label: String) {
+    val encodedLabel = Uri.encode(label)
     try {
-        val uri = Uri.parse("geo:$lat,$lon?q=$lat,$lon($label)")
+        val uri = Uri.parse("geo:$lat,$lon?q=$lat,$lon($encodedLabel)")
         val mapIntent = Intent(Intent.ACTION_VIEW, uri)
         mapIntent.setPackage("com.google.android.apps.maps")
         if (mapIntent.resolveActivity(context.packageManager) != null) {
             context.startActivity(mapIntent)
         } else {
             val webUri = Uri.parse("https://www.google.com/maps/search/?api=1&query=$lat,$lon")
-            val webIntent = Intent(Intent.ACTION_VIEW, webUri)
-            context.startActivity(webIntent)
+            context.startActivity(Intent(Intent.ACTION_VIEW, webUri))
         }
-    } catch (e: Exception) {
-        val fallbackUri = Uri.parse("https://www.google.com/maps/search/?api=1&query=$lat,$lon")
-        context.startActivity(Intent(Intent.ACTION_VIEW, fallbackUri))
+    } catch (_: Exception) {
+        runCatching {
+            val fallbackUri = Uri.parse("https://www.google.com/maps/search/?api=1&query=$lat,$lon")
+            context.startActivity(Intent(Intent.ACTION_VIEW, fallbackUri))
+        }
     }
 }

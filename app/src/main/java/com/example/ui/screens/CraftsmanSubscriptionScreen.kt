@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.localization.LocalStrings
 import com.example.model.Craftsman
+import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberLight
@@ -94,12 +95,17 @@ fun CraftsmanSubscriptionScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = strings.subscriptionTitle,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OfiYaBrandLogo(size = 30.dp, borderWidth = 1.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = strings.subscriptionTitle,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
                 },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {

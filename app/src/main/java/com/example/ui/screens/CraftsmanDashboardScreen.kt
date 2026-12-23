@@ -67,6 +67,7 @@ import com.example.model.CraftType
 import com.example.model.Craftsman
 import com.example.model.ServiceRequest
 import com.example.ui.components.AnimatedCraftIcon
+import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberLight
@@ -136,6 +137,23 @@ fun CraftsmanDashboardScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OfiYaBrandLogo(size = 28.dp, borderWidth = 1.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "${strings.appName} • ${strings.navProPanel}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AmberLight,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically

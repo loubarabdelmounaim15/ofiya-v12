@@ -62,6 +62,7 @@ import com.example.model.CraftType
 import com.example.model.Craftsman
 import com.example.model.Review
 import com.example.ui.components.AnimatedCraftIcon
+import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.components.openGoogleMapsLocation
 import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberPrimary
@@ -96,13 +97,18 @@ fun CraftsmanProfileScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = craftsman.name,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OfiYaBrandLogo(size = 30.dp, borderWidth = 1.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = craftsman.name,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {

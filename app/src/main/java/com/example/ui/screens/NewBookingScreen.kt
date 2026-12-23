@@ -70,6 +70,7 @@ import com.example.model.CraftType
 import com.example.model.Craftsman
 import com.example.model.ServiceRequest
 import com.example.ui.components.AnimatedCraftIcon
+import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.theme.AmberPrimary
 import com.example.ui.theme.Charcoal600
 import com.example.ui.theme.Charcoal800
@@ -126,12 +127,17 @@ fun NewBookingScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = strings.newBookingTitle,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OfiYaBrandLogo(size = 30.dp, borderWidth = 1.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = strings.newBookingTitle,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
                 },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {

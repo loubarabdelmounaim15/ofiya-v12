@@ -50,6 +50,7 @@ interface TranslationStrings {
     val errorInvalidCredentials: String
     val errorEmailTaken: String
     val errorMissingFields: String
+    val errorInvalidEmail: String
     val errorWeakPassword: String
     val errorGoogleUnavailable: String
     val errorGoogleNoAccount: String
@@ -110,6 +111,11 @@ interface TranslationStrings {
     val listLabel: String
     val mapLabel: String
     val kmAway: String
+    val sortByLabel: String
+    val sortRecommended: String
+    val sortTopRated: String
+    val sortLowestPrice: String
+    val sortNearest: String
 
     // Map View
     val mapTitle: String
@@ -120,6 +126,9 @@ interface TranslationStrings {
     val viewProfile: String
     val enableGpsBtn: String
     val gpsPermissionRationale: String
+    val mapPermissionDeniedHint: String
+    val mapLoadingError: String
+    val emptyMapCraftsmen: String
     val recenterMap: String
     val distanceAwayLabel: String
 
@@ -203,6 +212,8 @@ interface TranslationStrings {
     val offlineQueueBanner: String
     val realtimeConnectedLabel: String
     val unreadLabel: String
+    val readReceiptRead: String
+    val readReceiptSent: String
 
     // Reviews & Rating
     val ratingTitle: String
