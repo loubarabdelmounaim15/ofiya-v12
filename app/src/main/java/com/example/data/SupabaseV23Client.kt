@@ -129,6 +129,21 @@ class SupabaseV23Client(
         else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
     }
 
+    suspend fun toggleMaintenanceReminder(id: String, completed: Boolean): V23Result<Unit> {
+        if (id.isBlank()) return V23Result.Err("Invalid ID", 400)
+        val payload = JSONObject().apply { put("completed", completed) }.toString()
+        val res = client.patchResult(SupabaseConfig.Tables.MAINTENANCE_REMINDERS, "id=eq.$id", payload, requireAuth = true)
+        return if (res.isSuccess) V23Result.Ok(Unit)
+        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+    }
+
+    suspend fun deleteMaintenanceReminder(id: String): V23Result<Unit> {
+        if (id.isBlank()) return V23Result.Err("Invalid ID", 400)
+        val res = client.deleteResult(SupabaseConfig.Tables.MAINTENANCE_REMINDERS, "id=eq.$id", requireAuth = true)
+        return if (res.isSuccess) V23Result.Ok(Unit)
+        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+    }
+
     suspend fun fetchSuccessStories(): V23Result<List<SuccessStory>> {
         val res = client.getResult(SupabaseConfig.Tables.SUCCESS_STORIES, "select=*&limit=30", requireAuth = false)
         if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
@@ -187,6 +202,13 @@ class SupabaseV23Client(
         else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
     }
 
+    suspend fun deleteJobDiaryEntry(id: String): V23Result<Unit> {
+        if (id.isBlank()) return V23Result.Err("Invalid ID", 400)
+        val res = client.deleteResult(SupabaseConfig.Tables.PRO_JOB_DIARY, "id=eq.$id", requireAuth = true)
+        return if (res.isSuccess) V23Result.Ok(Unit)
+        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+    }
+
     suspend fun fetchQuoteTemplates(): V23Result<List<ProQuoteTemplate>> {
         val res = client.getResult(SupabaseConfig.Tables.PRO_QUOTE_TEMPLATES, "select=*&limit=50", requireAuth = true)
         if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
@@ -215,6 +237,13 @@ class SupabaseV23Client(
         else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
     }
 
+    suspend fun deleteQuoteTemplate(id: String): V23Result<Unit> {
+        if (id.isBlank()) return V23Result.Err("Invalid ID", 400)
+        val res = client.deleteResult(SupabaseConfig.Tables.PRO_QUOTE_TEMPLATES, "id=eq.$id", requireAuth = true)
+        return if (res.isSuccess) V23Result.Ok(Unit)
+        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+    }
+
     suspend fun fetchReferrals(): V23Result<List<ReferralInfo>> {
         val res = client.getResult(SupabaseConfig.Tables.REFERRALS, "select=*&limit=50", requireAuth = true)
         if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
@@ -228,6 +257,24 @@ class SupabaseV23Client(
                 rewardEur = o.optFiniteDouble("reward_eur", 3.0)
             )
         })
+    }
+
+    suspend fun createReferral(referrerId: String, code: String, referredEmail: String): V23Result<Unit> {
+        val cleanCode = code.trim().uppercase()
+        val cleanEmail = referredEmail.trim().lowercase()
+        if (referrerId.isBlank() || cleanCode.isBlank() || cleanEmail.isBlank()) {
+            return V23Result.Err("Missing referral fields", 400)
+        }
+        val payload = JSONObject().apply {
+            put("referrer_id", referrerId)
+            put("code", cleanCode)
+            put("referred_email", cleanEmail)
+            put("status", "pending")
+            put("reward_eur", 3.0)
+        }.toString()
+        val res = client.postResult(SupabaseConfig.Tables.REFERRALS, payload, requireAuth = true)
+        return if (res.isSuccess) V23Result.Ok(Unit)
+        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
     }
 
     suspend fun fetchPromoCodes(): V23Result<List<PromoCodeInfo>> {
@@ -389,6 +436,14 @@ class SupabaseV23Client(
         })
     }
 
+    suspend fun togglePartnerActive(id: String, active: Boolean): V23Result<Unit> {
+        if (id.isBlank()) return V23Result.Err("Invalid ID", 400)
+        val payload = JSONObject().apply { put("active", active) }.toString()
+        val res = client.patchResult(SupabaseConfig.Tables.PARTNERS, "id=eq.$id", payload, requireAuth = true)
+        return if (res.isSuccess) V23Result.Ok(Unit)
+        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+    }
+
     suspend fun fetchAuditLogs(): V23Result<List<AdminAuditLog>> {
         val res = client.getResult(SupabaseConfig.Tables.ADMIN_AUDIT_LOGS, "select=*&limit=50", requireAuth = true)
         if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
@@ -402,6 +457,23 @@ class SupabaseV23Client(
                 createdAt = o.optClean("created_at")
             )
         })
+    }
+
+    suspend fun createAuditLog(
+        actorId: String,
+        action: String,
+        targetTable: String,
+        details: String
+    ): V23Result<Unit> {
+        val payload = JSONObject().apply {
+            if (actorId.isNotBlank()) put("actor_id", actorId)
+            put("action", action)
+            put("target_table", targetTable)
+            put("details", details)
+        }.toString()
+        val res = client.postResult(SupabaseConfig.Tables.ADMIN_AUDIT_LOGS, payload, requireAuth = true)
+        return if (res.isSuccess) V23Result.Ok(Unit)
+        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
     }
 
     /**

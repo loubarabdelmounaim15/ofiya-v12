@@ -991,6 +991,7 @@ fun OfiYaApp(
                     } else {
                         AdminV23QueuesScreen(
                             v23Client = viewModel.v23Client,
+                            currentUserId = currentUser?.id.orEmpty(),
                             onBackClick = { viewModel.navigateBack() }
                         )
                     }

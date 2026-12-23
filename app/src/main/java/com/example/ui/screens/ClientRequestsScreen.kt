@@ -34,6 +34,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -101,7 +102,7 @@ fun ClientRequestsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Cream50)
+            .background(MaterialTheme.colorScheme.background)
     ) {
         // Header
         Surface(
@@ -223,7 +224,7 @@ fun ClientRequestsScreen(
                         Text(
                             text = strings.emptyRequests,
                             fontSize = 14.sp,
-                            color = Charcoal600
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -281,8 +282,8 @@ fun ClientRequestCard(
 
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Cream100),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -301,14 +302,14 @@ fun ClientRequestCard(
                         text = request.craftsmanName,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
-                        color = CharcoalText,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "${request.city} (${request.postalCode})",
                         fontSize = 12.sp,
-                        color = Charcoal600,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -336,12 +337,12 @@ fun ClientRequestCard(
                 text = request.title,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = CharcoalText
+                color = MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = request.description,
                 fontSize = 12.sp,
-                color = Charcoal800,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 lineHeight = 16.sp
             )
@@ -359,7 +360,7 @@ fun ClientRequestCard(
                 Text(
                     text = "${request.address} • ${strings.preferenceLabel}: ${request.preferredDate} (${request.preferredTime})",
                     fontSize = 11.sp,
-                    color = Charcoal600
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -426,7 +427,7 @@ fun ClientRequestCard(
                         .weight(1f)
                         .height(48.dp),
                     shape = RoundedCornerShape(10.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Charcoal800)
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Chat,
@@ -438,7 +439,7 @@ fun ClientRequestCard(
                     Text(
                         text = strings.navChat,
                         fontSize = 12.sp,
-                        color = CharcoalText,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
@@ -502,7 +503,7 @@ fun LeaveReviewDialog(
                 Text(
                     text = strings.ratingPrompt,
                     fontSize = 13.sp,
-                    color = Charcoal800
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(12.dp))
 
@@ -512,10 +513,11 @@ fun LeaveReviewDialog(
                     horizontalArrangement = Arrangement.Center
                 ) {
                     for (i in 1..5) {
+                        val starWord = if (i == 1) strings.ratingStarSingular else strings.ratingStarPlural
                         IconButton(onClick = { rating = i }) {
                             Icon(
                                 imageVector = Icons.Default.Star,
-                                contentDescription = "$i estrellas",
+                                contentDescription = "$i $starWord",
                                 tint = if (i <= rating) AmberPrimary else Cream300,
                                 modifier = Modifier.size(32.dp)
                             )
@@ -532,7 +534,7 @@ fun LeaveReviewDialog(
                         Text(
                             text = strings.commentPlaceholder,
                             fontSize = 12.sp,
-                            color = Color(0xFFA8A29E)
+                            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     },
                     modifier = Modifier
@@ -552,7 +554,7 @@ fun LeaveReviewDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(text = strings.cancel, color = Charcoal600)
+                Text(text = strings.cancel, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     )

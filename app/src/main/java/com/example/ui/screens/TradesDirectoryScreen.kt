@@ -56,13 +56,8 @@ import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberPrimary
-import com.example.ui.theme.Charcoal600
 import com.example.ui.theme.Charcoal900
-import com.example.ui.theme.CharcoalText
-import com.example.ui.theme.Cream100
 import com.example.ui.theme.Cream200
-import com.example.ui.theme.Cream300
-import com.example.ui.theme.Cream50
 
 /**
  * Full searchable directory browsing all 300 multilingual OfiYa trades with animated glyphs.
@@ -86,7 +81,7 @@ fun TradesDirectoryScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Cream50)
+            .background(MaterialTheme.colorScheme.background)
     ) {
         Surface(color = Charcoal900, modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -133,9 +128,9 @@ fun TradesDirectoryScreen(
                 shape = RoundedCornerShape(14.dp),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = Cream100,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
                     focusedIndicatorColor = AmberPrimary,
-                    unfocusedIndicatorColor = Cream300
+                    unfocusedIndicatorColor = MaterialTheme.colorScheme.outlineVariant
                 ),
                 modifier = Modifier.fillMaxWidth().testTag("trades_search_input")
             )
@@ -153,10 +148,11 @@ fun TradesDirectoryScreen(
                     )
                 }
                 items(TradeCatalog.CATEGORIES, key = { it }) { cat ->
+                    val localizedCat = TradeCatalog.localizedCategory(cat, language.code)
                     FilterChip(
                         selected = selectedCategory == cat,
                         onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
-                        label = { Text(cat, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                        label = { Text(localizedCat, fontSize = 11.sp, maxLines = 1, softWrap = false) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = AmberPrimary,
                             selectedLabelColor = Color.White
@@ -174,7 +170,7 @@ fun TradesDirectoryScreen(
             ) {
                 OfiYaBrandLogo(size = 64.dp, borderWidth = 1.5.dp)
                 Spacer(modifier = Modifier.height(12.dp))
-                Text(strings.emptySearchResults, color = Charcoal600, fontSize = 14.sp)
+                Text(strings.emptySearchResults, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
             }
         } else {
             LazyColumn(
@@ -183,10 +179,11 @@ fun TradesDirectoryScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(filteredTrades, key = { it.id }) { entry ->
+                    val localizedCat = TradeCatalog.localizedCategory(entry.categoryEs, language.code)
                     Card(
                         shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = Cream100),
-                        border = BorderStroke(1.dp, Cream300),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onTradeSelected(entry) }
@@ -207,14 +204,14 @@ fun TradesDirectoryScreen(
                                     text = entry.localizedName(language.code),
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = CharcoalText,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${entry.categoryEs} · ${entry.synonyms.take(3).joinToString(", ")}",
+                                    text = "$localizedCat · ${entry.synonyms.take(3).joinToString(", ")}",
                                     fontSize = 11.sp,
-                                    color = Charcoal600,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )

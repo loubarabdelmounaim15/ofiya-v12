@@ -38,6 +38,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -63,8 +64,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.SpainData
-import com.example.localization.AppLanguage
-import com.example.localization.LocalLanguage
 import com.example.localization.LocalStrings
 import com.example.model.CraftType
 import com.example.model.Craftsman
@@ -72,13 +71,8 @@ import com.example.model.ServiceRequest
 import com.example.ui.components.AnimatedCraftIcon
 import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.theme.AmberPrimary
-import com.example.ui.theme.Charcoal600
 import com.example.ui.theme.Charcoal800
 import com.example.ui.theme.Charcoal900
-import com.example.ui.theme.CharcoalText
-import com.example.ui.theme.Cream100
-import com.example.ui.theme.Cream300
-import com.example.ui.theme.Cream50
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
 
@@ -94,7 +88,6 @@ fun NewBookingScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
-    val currentLanguage = LocalLanguage.current
 
     var description by remember { mutableStateOf("") }
     var address by remember { mutableStateOf("") }
@@ -103,15 +96,18 @@ fun NewBookingScreen(
     var postalCodeError by remember { mutableStateOf<String?>(null) }
     var selectedPhotos by remember { mutableStateOf<List<Uri>>(emptyList()) }
 
-    val dateOptions = when (currentLanguage) {
-        AppLanguage.ES -> listOf("Hoy", "Mañana", "En 2-3 días", "Fin de semana")
-        AppLanguage.CA -> listOf("Avui", "Demà", "En 2-3 dies", "Cap de setmana")
-        AppLanguage.EN -> listOf("Today", "Tomorrow", "In 2-3 days", "Weekend")
-        AppLanguage.FR -> listOf("Aujourd'hui", "Demain", "Dans 2-3 jours", "Week-end")
+    val dateOptions = remember(strings) {
+        listOf(
+            strings.dateOptionToday,
+            strings.dateOptionTomorrow,
+            strings.dateOptionSoon,
+            strings.dateOptionWeekend
+        )
     }
     val timeOptions = listOf("09:00 - 12:00", "12:00 - 15:00", "15:00 - 18:00", "18:00 - 21:00")
 
-    var preferredDate by remember { mutableStateOf(dateOptions[1]) }
+    var preferredDateIndex by remember { mutableStateOf(1) }
+    val preferredDate = dateOptions.getOrElse(preferredDateIndex) { dateOptions[0] }
     var preferredTime by remember { mutableStateOf(timeOptions[0]) }
     var urgency by remember { mutableStateOf("normal") }
     var isSubmitted by remember { mutableStateOf(false) }
@@ -157,14 +153,14 @@ fun NewBookingScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Cream50)
+                    .background(MaterialTheme.colorScheme.background)
                     .padding(innerPadding),
                 contentAlignment = Alignment.Center
             ) {
                 Card(
                     shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = Cream100),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(24.dp)
@@ -184,14 +180,14 @@ fun NewBookingScreen(
                             text = strings.requestSentSuccess,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
-                            color = CharcoalText,
+                            color = MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = "${craftsman.name} (${craftsman.city}) ${strings.requestSentSubtitle}",
                             fontSize = 13.sp,
-                            color = Charcoal600,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             lineHeight = 18.sp,
                             textAlign = TextAlign.Center
                         )
@@ -211,7 +207,7 @@ fun NewBookingScreen(
             LazyColumn(
                 modifier = modifier
                     .fillMaxSize()
-                    .background(Cream50)
+                    .background(MaterialTheme.colorScheme.background)
                     .padding(innerPadding),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -220,8 +216,8 @@ fun NewBookingScreen(
                 item {
                     Card(
                         shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = Cream100),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -239,12 +235,12 @@ fun NewBookingScreen(
                                     text = craftsman.name,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = CharcoalText
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = "${craftsman.city} (${craftsman.postalCode}) • ${craftsman.pricePerHour.toInt()} € ${strings.perHour}",
                                     fontSize = 12.sp,
-                                    color = Charcoal600
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -255,8 +251,8 @@ fun NewBookingScreen(
                 item {
                     Card(
                         shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = Cream100),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
@@ -264,7 +260,7 @@ fun NewBookingScreen(
                                 text = strings.jobDescription,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = CharcoalText
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             OutlinedTextField(
@@ -278,13 +274,13 @@ fun NewBookingScreen(
                                     Text(
                                         text = strings.jobDescriptionPlaceholder,
                                         fontSize = 13.sp,
-                                        color = Color(0xFFA8A29E)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 },
                                 shape = RoundedCornerShape(12.dp),
                                 colors = TextFieldDefaults.colors(
-                                    focusedContainerColor = Cream50,
-                                    unfocusedContainerColor = Cream50,
+                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                                     focusedIndicatorColor = AmberPrimary
                                 )
                             )
@@ -295,7 +291,7 @@ fun NewBookingScreen(
                                 text = strings.attachPhotosLabel,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = CharcoalText
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(modifier = Modifier.height(8.dp))
 
@@ -310,7 +306,7 @@ fun NewBookingScreen(
                                         )
                                     },
                                     shape = RoundedCornerShape(10.dp),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, Charcoal800),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                                     modifier = Modifier
                                         .height(48.dp)
                                         .testTag("booking_add_photos_button")
@@ -325,7 +321,7 @@ fun NewBookingScreen(
                                     Text(
                                         text = strings.addPhotosBtn,
                                         fontSize = 12.sp,
-                                        color = CharcoalText
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                                 if (selectedPhotos.isNotEmpty()) {
@@ -362,8 +358,8 @@ fun NewBookingScreen(
                 item {
                     Card(
                         shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = Cream100),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
@@ -371,7 +367,7 @@ fun NewBookingScreen(
                                 text = strings.urgencyLabel,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = CharcoalText
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             FlowRow(
@@ -415,8 +411,8 @@ fun NewBookingScreen(
                 item {
                     Card(
                         shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = Cream100),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
@@ -424,17 +420,18 @@ fun NewBookingScreen(
                                 text = strings.dateTimeSectionTitle,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = CharcoalText
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            Text(text = strings.selectDate, fontSize = 12.sp, color = Charcoal600)
+                            Text(text = strings.selectDate, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(modifier = Modifier.height(6.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(dateOptions) { opt ->
+                                items(dateOptions.size) { index ->
+                                    val opt = dateOptions[index]
                                     FilterChip(
-                                        selected = preferredDate == opt,
-                                        onClick = { preferredDate = opt },
+                                        selected = preferredDateIndex == index,
+                                        onClick = { preferredDateIndex = index },
                                         label = { Text(opt, fontSize = 11.sp, maxLines = 1, softWrap = false) },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = AmberPrimary,
@@ -445,7 +442,7 @@ fun NewBookingScreen(
                             }
 
                             Spacer(modifier = Modifier.height(10.dp))
-                            Text(text = strings.selectTime, fontSize = 12.sp, color = Charcoal600)
+                            Text(text = strings.selectTime, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(modifier = Modifier.height(6.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 items(timeOptions) { opt ->
@@ -468,8 +465,8 @@ fun NewBookingScreen(
                 item {
                     Card(
                         shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = Cream100),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
@@ -477,7 +474,7 @@ fun NewBookingScreen(
                                 text = strings.locationSectionTitle,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = CharcoalText
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             OutlinedTextField(

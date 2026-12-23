@@ -16,6 +16,7 @@ import com.example.model.Craftsman
 import com.example.model.MessageSendStatus
 import com.example.model.ServiceRequest
 import com.example.supabase.SupabaseConfig
+import com.example.ui.components.TradeIconsRegistry
 import com.example.ui.screens.CraftsmanSortOption
 import com.example.ui.screens.sortCraftsmen
 import com.example.update.RemoteConfigUpdateKeys
@@ -33,8 +34,8 @@ import org.junit.Test
 class ExampleUnitTest {
     @Test
     fun testApkVersionBump() {
-        assertEquals(8, BuildConfig.VERSION_CODE)
-        assertEquals("1.6.0", BuildConfig.VERSION_NAME)
+        assertEquals(9, BuildConfig.VERSION_CODE)
+        assertEquals("1.7.0", BuildConfig.VERSION_NAME)
         assertEquals("com.aistudio.ofiya.kxmpzq", BuildConfig.APPLICATION_ID)
     }
 
@@ -431,6 +432,34 @@ class ExampleUnitTest {
             assertTrue(strings.catalogTradesLabel.isNotBlank())
             assertTrue(strings.coreCategoriesLabel.isNotBlank())
             assertTrue(strings.releaseNotesV160.contains("1.6.0"))
+            assertTrue(strings.ratingStarSingular.isNotBlank())
+            assertTrue(strings.ratingStarPlural.isNotBlank())
+            assertTrue(strings.dateOptionToday.isNotBlank())
+            assertTrue(strings.dateOptionTomorrow.isNotBlank())
+            assertTrue(strings.dateOptionSoon.isNotBlank())
+            assertTrue(strings.dateOptionWeekend.isNotBlank())
+            assertTrue(strings.offerExpiredLabel.isNotBlank())
+            assertTrue(strings.offerExpiresInPrefix.isNotBlank())
+            assertTrue(strings.workTimerTitle.isNotBlank())
+            assertTrue(strings.liveEstimateLabel.isNotBlank())
+            assertTrue(strings.timerStartLabel.isNotBlank())
+            assertTrue(strings.timerPauseLabel.isNotBlank())
+            assertTrue(strings.timerResetLabel.isNotBlank())
+            assertTrue(strings.taxIdCheckTitle.isNotBlank())
+            assertTrue(strings.taxIdValidFormat.isNotBlank())
+            assertTrue(strings.taxIdInvalidFormat.isNotBlank())
+            assertTrue(strings.csvExportTitle.isNotBlank())
+            assertTrue(strings.csvExportSubtitleSuffix.isNotBlank())
+            assertTrue(strings.csvExportButtonLabel.isNotBlank())
+            assertTrue(strings.csvExportEmptyMsg.isNotBlank())
+            assertTrue(strings.inviteEmailLabel.isNotBlank())
+            assertTrue(strings.referralCodeInputLabel.isNotBlank())
+            assertTrue(strings.createReferralBtn.isNotBlank())
+            assertTrue(strings.markCompletedLabel.isNotBlank())
+            assertTrue(strings.deleteActionLabel.isNotBlank())
+            assertTrue(strings.partnerActiveLabel.isNotBlank())
+            assertTrue(strings.partnerInactiveLabel.isNotBlank())
+            assertTrue(strings.releaseNotesV170.contains("1.7.0"))
         }
         assertFalse(
             "French IBAN placeholder must not contain sample account digits",
@@ -759,5 +788,46 @@ class ExampleUnitTest {
         val pickedMandatory = UpdateManager.pickBestUpdateCandidate(7, optionalWithNotes, mandatory)
         assertEquals("https://example.com/c.apk", pickedMandatory?.downloadUrl)
         assertTrue(pickedMandatory?.isMandatory == true)
+    }
+
+    @Test
+    fun testWorkflowUsesPermanentKeystoreAndExpectedShaCheck() {
+        val workflow = listOf(
+            File(".github/workflows/build-apk.yml"),
+            File("../.github/workflows/build-apk.yml")
+        ).firstOrNull { it.exists() }
+        assertNotNull(".github/workflows/build-apk.yml must exist", workflow)
+        val raw = workflow!!.readText(Charsets.UTF_8)
+        assertTrue(raw.contains("DEBUG_KEYSTORE_BASE64"))
+        assertTrue(raw.contains("PERMANENT_KEYSTORE_BASE64="))
+        assertTrue(raw.contains("EXPECTED_SHA1: \"50:8F:4A:D1:81:36:C3:20:9B:64:00:1C:84:F2:A8:60:D3:F2:7E:42\""))
+        assertTrue(raw.contains("EXPECTED_SHA256: \"BE:71:F2:63:86:38:79:4D:F9:53:D9:A8:45:95:3E:5C:88:BF:08:30:89:07:69:9A:83:F5:7F:FA:FF:72:77:FC\""))
+        assertTrue(raw.contains("apksigner"))
+        assertTrue(raw.contains("google-services.json"))
+        assertTrue(raw.contains("v1.7.0"))
+        assertFalse("CI must never generate a throwaway keystore", raw.contains("keytool -genkeypair"))
+        assertFalse("CI must not rely on evictable keystore cache", raw.contains("ofiya-debug-keystore"))
+    }
+
+    @Test
+    fun testTradeCatalogLocalizedCategoriesAndRegistryCoverage() {
+        assertEquals(30, TradeCatalog.CATEGORIES.size)
+        val langCodes = listOf("es", "en", "fr", "ca")
+        val enCognates = setOf("Industrial", "Multimedia")
+        TradeCatalog.CATEGORIES.forEach { catEs ->
+            langCodes.forEach { code ->
+                val localized = TradeCatalog.localizedCategory(catEs, code)
+                assertTrue("Category translation blank for $catEs ($code)", localized.isNotBlank())
+                if (code == "en" && catEs !in enCognates) {
+                    assertFalse("Expected localized translation for $catEs in $code", localized == catEs)
+                }
+            }
+            assertNotNull(TradeIconsRegistry.accentColorFor(catEs))
+        }
+        TradeCatalog.ALL_300.forEach { entry ->
+            assertNotNull("Icon vector missing for ${entry.id}", TradeIconsRegistry.iconFor(entry))
+        }
+        assertTrue(TradeCatalog.search("Plumbing", "en").any { it.categoryEs == "Agua y Sanitarios" })
+        assertTrue(TradeCatalog.search("Nettoyage", "fr").any { it.categoryEs == "Limpieza" })
     }
 }

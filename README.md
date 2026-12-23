@@ -1,16 +1,15 @@
-# OfiYa (Europa / España) — Marketplace de Profesionales y Oficios (v1.6.0)
+# OfiYa (Europa / España) — Marketplace de Profesionales y Oficios (v1.7.0)
 
-Aplicación Android nativa (Kotlin + Jetpack Compose, `applicationId = com.aistudio.ofiya.kxmpzq`, versión `1.6.0` / `versionCode = 8`).
+Aplicación Android nativa (Kotlin + Jetpack Compose, `applicationId = com.aistudio.ofiya.kxmpzq`, versión `1.7.0` / `versionCode = 9`).
 
-## Release (v1.6.0)
-- **Secuencia de versiones:** `1.0` (`2`) → `1.1` (`3`) → `1.2.0` (`4`) → `1.3.0` (`5`) → `1.4.0` (`6`) → `1.5.0` (`7`) → **`1.6.0` (`8`)** (manteniendo `applicationId = com.aistudio.ofiya.kxmpzq`).
-- **Correcciones principales en v1.6.0:**
-  - **Validación y PDF:** validación oficial de IBAN ISO 13616 Mod-97 (`OfiYaV5Features.validateIban`), validación de código postal español (`01000..52999`) al editar perfil, protección contra `NaN`/`Infinity` en cronómetro/tarifas/PDF y cierre seguro `try/finally` en `OfiYaPdfGenerator`.
-  - **Auth, Sesión y Supabase:** refresco forzado de JWT en respuestas HTTP `401`, limpieza de literales `"null"` y números no finitos en `AuthManager`, `SupabaseClient`, `SupabaseRealtimeClient`, `SupabaseV23Client` y `OfiYaRepository`, además de fallbacks `is_read`/`read` al marcar mensajes como leídos.
-  - **Navegación y Ciclo de vida:** pila real `routeBackStack` con `navigateBack()` (reactiva sondeo de chat al volver), guardia de rol `admin` en `AdminV23Queues`, estados de entidad no encontrada con Reintentar/Volver, y corrección de `downloadState` obsoleto al regresar de ajustes de instalación de APK desconocidos.
-  - **FCM y Auto-actualización:** reintento de sincronización de token FCM si falla el guardado en Supabase, fallback `job_request_id` en notificaciones, limpieza de archivo temporal en descargas fallidas y desempate de `UpdateManager` por `isMandatory` y notas de versión.
-  - **Mapa MapLibre y UX / Modo Oscuro:** chips de ciudad interactivos con toggle para volver a toda España, distancias formateadas según el idioma activo, cancelación de cargas solapadas, `FlowRow` y botones de reintento en los hubs V2.3, estados vacíos en Admin, alineación a `MaterialTheme.colorScheme`, limpieza del IBAN de ejemplo en francés y cadenas ES/EN/FR/CA actualizadas.
-  - **CI hermético:** pruebas JVM puras (`./gradlew :app:testDebugUnitTest`), escritura verificada de `app/google-services.json` en GitHub Actions y release `v1.6.0` con `OfiYa.apk` + SHA-256.
+## Release (v1.7.0)
+- **Secuencia de versiones:** `1.0` (`2`) → `1.1` (`3`) → `1.2.0` (`4`) → `1.3.0` (`5`) → `1.4.0` (`6`) → `1.5.0` (`7`) → `1.6.0` (`8`) → **`1.7.0` (`9`)** (manteniendo `applicationId = com.aistudio.ofiya.kxmpzq`).
+- **Correcciones y mejoras en v1.7.0:**
+  - **Clave de firma permanente en CI (actualizaciones sin desinstalar en v1.8.0+):** `.github/workflows/build-apk.yml` elimina el cache/generación efímera de keystore, usa `DEBUG_KEYSTORE_BASE64` (con respaldo byte-a-byte permanente embebido del `debug.keystore` del proyecto), imprime SHA-1/SHA-256 con `keytool` y `apksigner` y falla inmediatamente si el SHA-1 difiere de `50:8F:4A:D1:81:36:C3:20:9B:64:00:1C:84:F2:A8:60:D3:F2:7E:42`. (Si vienes de una build v1.6.0 firmada con la clave anterior `37:39:...`, desinstala una vez antes de instalar v1.7.0).
+  - **Cadenas centralizadas (ES/EN/FR/CA) y diseño adaptable:** eliminación de cadenas sueltas en `V5FeatureCards`, `NewBookingScreen`, `LeaveReviewDialog` (`ratingStarSingular`/`ratingStarPlural`), traducción completa de las 30 categorías de `TradeCatalog` (`localizedCategory`) y selector de idiomas responsivo con `FlowRow`.
+  - **Iconos de 300 oficios y modo oscuro completo:** colores de acento para las 30 categorías y ampliación de glifos en `TradeIconsRegistry`, descripciones accesibles localizadas y migración a `MaterialTheme.colorScheme` en `ClientHomeScreen`, `CraftsmanDashboardScreen`, `NewBookingScreen`, `TradesDirectoryScreen`, `NotificationsScreen`, `FavouritesScreen` y `ClientRequestsScreen`.
+  - **CRUD V2.3 y auditoría Admin en Supabase:** marcar/eliminar recordatorios en `CustomerV23Hub`, eliminar entradas/plantillas y crear invitaciones de referidos en `ProV23Hub`, activar/desactivar partners y registro automático de `admin_audit_logs` en acciones de `AdminV23Queues`.
+  - **CI hermético:** pruebas JVM puras (`./gradlew :app:testDebugUnitTest`), escritura verificada de `app/google-services.json` en GitHub Actions y release `v1.7.0` (`OfiYa-v1.7.0-APK`) con `OfiYa.apk` + SHA-256.
 
 ## Funciones principales
 - **Europa & Catálogo:** Directorio `EuCountries` con guía fiscal/regulatoria por país (ES, FR, PT, IT, DE, BE, NL) y 300 oficios multilingües (`TradeCatalog`).

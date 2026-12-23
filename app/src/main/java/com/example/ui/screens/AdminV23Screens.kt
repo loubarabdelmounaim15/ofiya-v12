@@ -36,6 +36,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -81,6 +83,7 @@ import kotlinx.coroutines.launch
 fun AdminV23QueuesScreen(
     v23Client: SupabaseV23Client,
     onBackClick: () -> Unit,
+    currentUserId: String = "",
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBackClick)
@@ -237,7 +240,16 @@ fun AdminV23QueuesScreen(
                                                 onClick = {
                                                     scope.launch {
                                                         when (val r = v23Client.updateVerificationSubmissionStatus(v.id, "approved")) {
-                                                            is V23Result.Ok -> { feedbackMsg = strings.savedSuccessLabel; loadTab("verify_queue") }
+                                                            is V23Result.Ok -> {
+                                                                v23Client.createAuditLog(
+                                                                    currentUserId,
+                                                                    "verification_approved",
+                                                                    "verification_submissions",
+                                                                    "Approved ${v.documentType} (${v.id})"
+                                                                )
+                                                                feedbackMsg = strings.savedSuccessLabel
+                                                                loadTab("verify_queue")
+                                                            }
                                                             is V23Result.Err -> errorMsg = r.message
                                                         }
                                                     }
@@ -249,7 +261,16 @@ fun AdminV23QueuesScreen(
                                                 onClick = {
                                                     scope.launch {
                                                         when (val r = v23Client.updateVerificationSubmissionStatus(v.id, "rejected")) {
-                                                            is V23Result.Ok -> { feedbackMsg = strings.savedSuccessLabel; loadTab("verify_queue") }
+                                                            is V23Result.Ok -> {
+                                                                v23Client.createAuditLog(
+                                                                    currentUserId,
+                                                                    "verification_rejected",
+                                                                    "verification_submissions",
+                                                                    "Rejected ${v.documentType} (${v.id})"
+                                                                )
+                                                                feedbackMsg = strings.savedSuccessLabel
+                                                                loadTab("verify_queue")
+                                                            }
                                                             is V23Result.Err -> errorMsg = r.message
                                                         }
                                                     }
@@ -280,7 +301,16 @@ fun AdminV23QueuesScreen(
                                             onClick = {
                                                 scope.launch {
                                                     when (val r = v23Client.resolveDispute(d.id)) {
-                                                        is V23Result.Ok -> { feedbackMsg = strings.savedSuccessLabel; loadTab("disputes") }
+                                                        is V23Result.Ok -> {
+                                                            v23Client.createAuditLog(
+                                                                currentUserId,
+                                                                "dispute_resolved",
+                                                                "disputes",
+                                                                "Resolved dispute ${d.id}"
+                                                            )
+                                                            feedbackMsg = strings.savedSuccessLabel
+                                                            loadTab("disputes")
+                                                        }
                                                         is V23Result.Err -> errorMsg = r.message
                                                     }
                                                 }
@@ -315,7 +345,16 @@ fun AdminV23QueuesScreen(
                                             onClick = {
                                                 scope.launch {
                                                     when (val r = v23Client.resolvePrivacyRequest(p.id)) {
-                                                        is V23Result.Ok -> { feedbackMsg = strings.savedSuccessLabel; loadTab("privacy") }
+                                                        is V23Result.Ok -> {
+                                                            v23Client.createAuditLog(
+                                                                currentUserId,
+                                                                "privacy_resolved",
+                                                                "privacy_requests",
+                                                                "Resolved ${p.requestType} (${p.id})"
+                                                            )
+                                                            feedbackMsg = strings.savedSuccessLabel
+                                                            loadTab("privacy")
+                                                        }
                                                         is V23Result.Err -> errorMsg = r.message
                                                     }
                                                 }
@@ -394,7 +433,16 @@ fun AdminV23QueuesScreen(
                                             onClick = {
                                                 scope.launch {
                                                     when (val r = v23Client.updatePushCampaignStatus(c.id, "sent")) {
-                                                        is V23Result.Ok -> { feedbackMsg = strings.savedSuccessLabel; loadTab("push") }
+                                                        is V23Result.Ok -> {
+                                                            v23Client.createAuditLog(
+                                                                currentUserId,
+                                                                "push_campaign_sent",
+                                                                "push_campaigns",
+                                                                "Marked sent: ${c.title} (${c.id})"
+                                                            )
+                                                            feedbackMsg = strings.savedSuccessLabel
+                                                            loadTab("push")
+                                                        }
                                                         is V23Result.Err -> errorMsg = r.message
                                                     }
                                                 }
@@ -414,9 +462,42 @@ fun AdminV23QueuesScreen(
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
-                                    Text(pt.name, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                    Text("${pt.code} · ${pt.country}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(pt.name, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                        Text(
+                                            text = "${pt.code} · ${pt.country} · ${if (pt.active) strings.partnerActiveLabel else strings.partnerInactiveLabel}",
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = pt.active,
+                                        onCheckedChange = { checked ->
+                                            scope.launch {
+                                                when (val r = v23Client.togglePartnerActive(pt.id, checked)) {
+                                                    is V23Result.Ok -> {
+                                                        v23Client.createAuditLog(
+                                                            currentUserId,
+                                                            if (checked) "partner_activated" else "partner_deactivated",
+                                                            "partners",
+                                                            "${pt.name} (${pt.id})"
+                                                        )
+                                                        feedbackMsg = strings.savedSuccessLabel
+                                                        loadTab("partners")
+                                                    }
+                                                    is V23Result.Err -> errorMsg = r.message
+                                                }
+                                            }
+                                        },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = Color.White,
+                                            checkedTrackColor = AmberPrimary
+                                        )
+                                    )
                                 }
                             }
                         }

@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -86,7 +88,7 @@ import com.example.update.ManualUpdateCheckStatus
 import com.example.v5.OfiYaV5Features
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SupportAndSettingsScreen(
     currentUser: UserAccount?,
@@ -220,9 +222,10 @@ fun SupportAndSettingsScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         AppLanguage.entries.forEach { lang ->
                             val isSelected = currentLang == lang
@@ -230,21 +233,20 @@ fun SupportAndSettingsScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 color = if (isSelected) AmberPrimary else MaterialTheme.colorScheme.surfaceVariant,
                                 modifier = Modifier
-                                    .weight(1f)
                                     .minimumInteractiveComponentSize()
                                     .clickable { onLanguageChange(lang) }
                                     .testTag("settings_lang_${lang.code}")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp),
+                                    modifier = Modifier.padding(vertical = 12.dp, horizontal = 12.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(text = lang.flag, fontSize = 15.sp, maxLines = 1, softWrap = false)
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = lang.displayName,
-                                        fontSize = 11.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,

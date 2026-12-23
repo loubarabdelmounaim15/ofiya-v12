@@ -41,6 +41,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -80,11 +81,8 @@ import com.example.ui.theme.Charcoal600
 import com.example.ui.theme.Charcoal700
 import com.example.ui.theme.Charcoal800
 import com.example.ui.theme.Charcoal900
-import com.example.ui.theme.CharcoalText
-import com.example.ui.theme.Cream100
 import com.example.ui.theme.Cream200
 import com.example.ui.theme.Cream300
-import com.example.ui.theme.Cream50
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
 
@@ -131,7 +129,7 @@ fun CraftsmanDashboardScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(Cream50),
+            .background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -415,8 +413,8 @@ fun CraftsmanDashboardScreen(
                 Card(
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Cream100),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Cream300)
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
@@ -426,7 +424,7 @@ fun CraftsmanDashboardScreen(
                             minLines = 2,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            color = Charcoal600
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
@@ -450,8 +448,8 @@ fun CraftsmanDashboardScreen(
                 Card(
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Cream100),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Cream300)
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
@@ -461,21 +459,21 @@ fun CraftsmanDashboardScreen(
                             minLines = 2,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            color = Charcoal600
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "${pendingRequests.size}",
                             fontSize = 19.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = CharcoalText,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             softWrap = false
                         )
                         Text(
                             text = strings.pendingResponseLabel,
                             fontSize = 10.sp,
-                            color = Charcoal600,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -485,8 +483,8 @@ fun CraftsmanDashboardScreen(
                 Card(
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Cream100),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Cream300)
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
@@ -496,21 +494,21 @@ fun CraftsmanDashboardScreen(
                             minLines = 2,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            color = Charcoal600
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "${activeJobs.size}",
                             fontSize = 19.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = CharcoalText,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             softWrap = false
                         )
                         Text(
                             text = strings.inCalendarLabel,
                             fontSize = 10.sp,
-                            color = Charcoal600,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -584,8 +582,8 @@ fun CraftsmanDashboardScreen(
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Cream100),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -601,7 +599,7 @@ fun CraftsmanDashboardScreen(
                             text = strings.agendaTitle,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            color = CharcoalText
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
@@ -609,7 +607,7 @@ fun CraftsmanDashboardScreen(
                         Text(
                             text = strings.noActiveJobs,
                             fontSize = 12.sp,
-                            color = Charcoal600
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
                         agendaJobs.forEach { job ->
@@ -630,13 +628,13 @@ fun CraftsmanDashboardScreen(
                                     Text(
                                         text = "${job.clientName} — ${job.title}",
                                         fontSize = 12.sp,
-                                        color = CharcoalText
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                                 Text(
                                     text = job.city,
                                     fontSize = 11.sp,
-                                    color = Charcoal600
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -656,7 +654,7 @@ fun CraftsmanDashboardScreen(
                     text = strings.incomingRequests,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
-                    color = CharcoalText,
+                    color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -665,7 +663,7 @@ fun CraftsmanDashboardScreen(
                 Text(
                     text = "${pendingRequests.size} ${strings.pendingResponseLabel}",
                     fontSize = 12.sp,
-                    color = Charcoal600,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     softWrap = false
                 )
@@ -676,14 +674,15 @@ fun CraftsmanDashboardScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = Cream100),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Box(modifier = Modifier.padding(20.dp), contentAlignment = Alignment.Center) {
                         Text(
                             text = strings.noPendingRequests,
                             fontSize = 13.sp,
-                            color = Charcoal600
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -711,7 +710,7 @@ fun CraftsmanDashboardScreen(
                     text = strings.activeJobs,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
-                    color = CharcoalText,
+                    color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -720,7 +719,7 @@ fun CraftsmanDashboardScreen(
                 Text(
                     text = "${activeJobs.size} ${strings.statusInProgress}",
                     fontSize = 12.sp,
-                    color = Charcoal600,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     softWrap = false
                 )
@@ -731,14 +730,15 @@ fun CraftsmanDashboardScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = Cream100),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Box(modifier = Modifier.padding(20.dp), contentAlignment = Alignment.Center) {
                         Text(
                             text = strings.noActiveJobs,
                             fontSize = 13.sp,
-                            color = Charcoal600
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -1002,8 +1002,8 @@ fun CraftsmanRequestItemCard(
 
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Cream100),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -1016,7 +1016,7 @@ fun CraftsmanRequestItemCard(
                     text = request.clientName,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    color = CharcoalText,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -1044,12 +1044,12 @@ fun CraftsmanRequestItemCard(
                 text = request.title,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = CharcoalText
+                color = MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = request.description,
                 fontSize = 12.sp,
-                color = Charcoal600,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 lineHeight = 16.sp
             )
@@ -1067,7 +1067,7 @@ fun CraftsmanRequestItemCard(
                 Text(
                     text = "${request.address}, ${request.city} (${request.postalCode})",
                     fontSize = 11.sp,
-                    color = Charcoal800
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -1085,12 +1085,12 @@ fun CraftsmanRequestItemCard(
                         .weight(1f)
                         .height(48.dp),
                     shape = RoundedCornerShape(10.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Charcoal700)
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Text(
                         text = strings.declineRequest,
                         fontSize = 12.sp,
-                        color = CharcoalText,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
@@ -1122,7 +1122,7 @@ fun CraftsmanRequestItemCard(
                     onClick = onChat,
                     modifier = Modifier
                         .size(48.dp)
-                        .background(Cream200, RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Chat,
@@ -1147,7 +1147,7 @@ fun ActiveJobItemCard(
 
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Cream100),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = androidx.compose.foundation.BorderStroke(1.dp, AmberPrimary.copy(alpha = 0.5f)),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -1161,7 +1161,7 @@ fun ActiveJobItemCard(
                     text = request.clientName,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    color = CharcoalText,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -1189,12 +1189,12 @@ fun ActiveJobItemCard(
                 text = request.title,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = CharcoalText
+                color = MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = "${request.address}, ${request.city}",
                 fontSize = 11.sp,
-                color = Charcoal600
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -1229,7 +1229,7 @@ fun ActiveJobItemCard(
                     contentPadding = PaddingValues(horizontal = 12.dp),
                     modifier = Modifier.height(48.dp),
                     shape = RoundedCornerShape(10.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Charcoal800)
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Chat,
@@ -1241,7 +1241,7 @@ fun ActiveJobItemCard(
                     Text(
                         text = strings.chatShort,
                         fontSize = 12.sp,
-                        color = CharcoalText,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         softWrap = false
                     )

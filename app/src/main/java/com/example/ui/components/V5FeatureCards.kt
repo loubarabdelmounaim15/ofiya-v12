@@ -34,6 +34,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -56,15 +57,12 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.example.data.EuCountries
 import com.example.localization.AppLanguage
+import com.example.localization.LocalStrings
 import com.example.model.ServiceRequest
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberPrimary
-import com.example.ui.theme.Charcoal600
-import com.example.ui.theme.Charcoal800
 import com.example.ui.theme.Charcoal900
-import com.example.ui.theme.CharcoalText
-import com.example.ui.theme.Cream100
 import com.example.ui.theme.Cream200
 import com.example.ui.theme.Cream300
 import com.example.ui.theme.StatusError
@@ -82,18 +80,14 @@ fun OfferExpiryBadge(
     modifier: Modifier = Modifier
 ) {
     if (createdAtMillis <= 0L) return
+    val strings = LocalStrings.current
     val expiry = remember(createdAtMillis) {
         OfiYaV5Features.computeOfferExpiry(createdAtMillis, System.currentTimeMillis())
     }
-    val label = when {
-        expiry.isExpired && language == AppLanguage.FR -> "Offre expirée"
-        expiry.isExpired && language == AppLanguage.EN -> "Offer expired"
-        expiry.isExpired && language == AppLanguage.CA -> "Oferta caducada"
-        expiry.isExpired -> "Oferta caducada"
-        language == AppLanguage.FR -> "Expire dans ${expiry.formatted}"
-        language == AppLanguage.EN -> "Expires in ${expiry.formatted}"
-        language == AppLanguage.CA -> "Caduca en ${expiry.formatted}"
-        else -> "Caduca en ${expiry.formatted}"
+    val label = if (expiry.isExpired) {
+        strings.offerExpiredLabel
+    } else {
+        "${strings.offerExpiresInPrefix} ${expiry.formatted}"
     }
     val bgColor = if (expiry.isExpired) StatusError.copy(alpha = 0.14f) else AmberContainer
     val fgColor = if (expiry.isExpired) StatusError else AmberDark
@@ -132,6 +126,7 @@ fun InteractiveWorkTimerCard(
     language: AppLanguage,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalStrings.current
     var timerState by remember { mutableStateOf(OfiYaV5Features.WorkTimerState()) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
@@ -144,36 +139,6 @@ fun InteractiveWorkTimerCard(
 
     val elapsed = timerState.elapsedMillis(nowMillis)
     val estimate = timerState.billableEstimateEur(hourlyRate, nowMillis)
-    val title = when (language) {
-        AppLanguage.FR -> "Minuteur d'intervention"
-        AppLanguage.EN -> "Interactive work timer"
-        AppLanguage.CA -> "Cronòmetre de treball"
-        else -> "Cronómetro de trabajo"
-    }
-    val estimateLabel = when (language) {
-        AppLanguage.FR -> "Estimation en cours"
-        AppLanguage.EN -> "Live estimate"
-        AppLanguage.CA -> "Estimació en curs"
-        else -> "Estimación en curso"
-    }
-    val startLabel = when (language) {
-        AppLanguage.FR -> "Démarrer"
-        AppLanguage.EN -> "Start"
-        AppLanguage.CA -> "Iniciar"
-        else -> "Iniciar"
-    }
-    val pauseLabel = when (language) {
-        AppLanguage.FR -> "Pause"
-        AppLanguage.EN -> "Pause"
-        AppLanguage.CA -> "Pausar"
-        else -> "Pausar"
-    }
-    val resetLabel = when (language) {
-        AppLanguage.FR -> "Réinitialiser"
-        AppLanguage.EN -> "Reset"
-        AppLanguage.CA -> "Reiniciar"
-        else -> "Reiniciar"
-    }
 
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -184,7 +149,7 @@ fun InteractiveWorkTimerCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Timer, contentDescription = null, tint = AmberPrimary, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(strings.workTimerTitle, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
             Spacer(modifier = Modifier.height(10.dp))
             Row(
@@ -199,7 +164,7 @@ fun InteractiveWorkTimerCard(
                     color = AmberPrimary
                 )
                 Column(horizontalAlignment = Alignment.End) {
-                    Text(estimateLabel, fontSize = 11.sp, color = Cream200)
+                    Text(strings.liveEstimateLabel, fontSize = 11.sp, color = Cream200)
                     Text(
                         text = String.format(Locale.ROOT, "€%.2f", estimate),
                         fontSize = 16.sp,
@@ -227,7 +192,7 @@ fun InteractiveWorkTimerCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (timerState.isRunning) pauseLabel else startLabel,
+                        text = if (timerState.isRunning) strings.timerPauseLabel else strings.timerStartLabel,
                         maxLines = 1,
                         softWrap = false,
                         fontWeight = FontWeight.Bold
@@ -242,7 +207,7 @@ fun InteractiveWorkTimerCard(
                     border = BorderStroke(1.dp, Cream300),
                     modifier = Modifier.height(48.dp).testTag("v5_work_timer_reset")
                 ) {
-                    Icon(Icons.Default.Refresh, contentDescription = resetLabel, tint = Cream200, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Refresh, contentDescription = strings.timerResetLabel, tint = Cream200, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -255,6 +220,7 @@ fun TaxIdVerificationAndEuGuidanceCard(
     language: AppLanguage,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalStrings.current
     var selectedCountryCode by remember { mutableStateOf("ES") }
     var taxIdInput by remember { mutableStateOf("") }
     val selectedCountry = remember(selectedCountryCode) { EuCountries.byCode(selectedCountryCode) }
@@ -262,36 +228,17 @@ fun TaxIdVerificationAndEuGuidanceCard(
         if (taxIdInput.isBlank()) null else OfiYaV5Features.validateEuTaxId(taxIdInput, selectedCountryCode)
     }
 
-    val title = when (language) {
-        AppLanguage.FR -> "Vérification fiscale & guide UE"
-        AppLanguage.EN -> "Tax ID check & EU guidance"
-        AppLanguage.CA -> "Verificació DNI/CIF i guia UE"
-        else -> "Verificación DNI/CIF y guía UE"
-    }
-    val validText = when (language) {
-        AppLanguage.FR -> "Format valide"
-        AppLanguage.EN -> "Valid format"
-        AppLanguage.CA -> "Format vàlid"
-        else -> "Formato válido"
-    }
-    val invalidText = when (language) {
-        AppLanguage.FR -> "Identifiant invalide"
-        AppLanguage.EN -> "Invalid tax ID"
-        AppLanguage.CA -> "Identificador invàlid"
-        else -> "Identificador inválido"
-    }
-
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Cream100),
-        border = BorderStroke(1.dp, Cream300),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier.fillMaxWidth().testTag("v5_tax_eu_card")
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Badge, contentDescription = null, tint = AmberPrimary, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = CharcoalText)
+                Text(strings.taxIdCheckTitle, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             }
             Spacer(modifier = Modifier.height(10.dp))
             FlowRow(
@@ -329,7 +276,7 @@ fun TaxIdVerificationAndEuGuidanceCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (validation.isValid) "$validText (${validation.type.name})" else invalidText,
+                        text = if (validation.isValid) "${strings.taxIdValidFormat} (${validation.type.name})" else strings.taxIdInvalidFormat,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (validation.isValid) StatusSuccess else StatusError
@@ -340,16 +287,16 @@ fun TaxIdVerificationAndEuGuidanceCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(AmberContainer.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
                     .padding(10.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                Icon(Icons.Default.Public, contentDescription = null, tint = AmberDark, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.Public, contentDescription = null, tint = AmberPrimary, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "${selectedCountry.localizedName(language.code)} (${selectedCountry.defaultVatRatePercent}% IVA): ${selectedCountry.localizedGuidance(language.code)}",
+                    text = "${selectedCountry.localizedName(language.code)} (${selectedCountry.defaultVatRatePercent}% ${strings.vatIncludedLabel}): ${selectedCountry.localizedGuidance(language.code)}",
                     fontSize = 11.sp,
-                    color = Charcoal800,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 15.sp
                 )
             }
@@ -365,35 +312,12 @@ fun CsvExportActionCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val title = when (language) {
-        AppLanguage.FR -> "Exporter le rapport CSV"
-        AppLanguage.EN -> "Export CSV report"
-        AppLanguage.CA -> "Exportar informe CSV"
-        else -> "Exportar informe CSV"
-    }
-    val subtitle = when (language) {
-        AppLanguage.FR -> "${requests.size} demandes prêtes au format CSV (RFC-4180)"
-        AppLanguage.EN -> "${requests.size} requests ready in CSV format (RFC-4180)"
-        AppLanguage.CA -> "${requests.size} sol·licituds llestes en format CSV (RFC-4180)"
-        else -> "${requests.size} solicitudes listas en formato CSV (RFC-4180)"
-    }
-    val buttonLabel = when (language) {
-        AppLanguage.FR -> "Partager CSV"
-        AppLanguage.EN -> "Share CSV"
-        AppLanguage.CA -> "Compartir CSV"
-        else -> "Compartir CSV"
-    }
-    val emptyToast = when (language) {
-        AppLanguage.FR -> "Aucune donnée à exporter"
-        AppLanguage.EN -> "No requests to export"
-        AppLanguage.CA -> "No hi ha dades per exportar"
-        else -> "No hay datos para exportar"
-    }
+    val strings = LocalStrings.current
 
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Cream100),
-        border = BorderStroke(1.dp, Cream300),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier.fillMaxWidth().testTag("v5_csv_export_card")
     ) {
         Row(
@@ -402,15 +326,19 @@ fun CsvExportActionCard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = CharcoalText)
+                Text(strings.csvExportTitle, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(subtitle, fontSize = 11.sp, color = Charcoal600)
+                Text(
+                    text = "${requests.size} ${strings.csvExportSubtitleSuffix}",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             Spacer(modifier = Modifier.width(10.dp))
             Button(
                 onClick = {
                     if (requests.isEmpty()) {
-                        Toast.makeText(context, emptyToast, Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, strings.csvExportEmptyMsg, Toast.LENGTH_SHORT).show()
                         return@Button
                     }
                     try {
@@ -424,9 +352,9 @@ fun CsvExportActionCard(
                             putExtra(Intent.EXTRA_STREAM, uri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
-                        context.startActivity(Intent.createChooser(shareIntent, title))
+                        context.startActivity(Intent.createChooser(shareIntent, strings.csvExportTitle))
                     } catch (e: Exception) {
-                        Toast.makeText(context, e.localizedMessage ?: emptyToast, Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, e.localizedMessage ?: strings.csvExportEmptyMsg, Toast.LENGTH_SHORT).show()
                     }
                 },
                 shape = RoundedCornerShape(10.dp),
@@ -435,7 +363,7 @@ fun CsvExportActionCard(
             ) {
                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(buttonLabel, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                Text(strings.csvExportButtonLabel, fontSize = 12.sp, maxLines = 1, softWrap = false)
             }
         }
     }

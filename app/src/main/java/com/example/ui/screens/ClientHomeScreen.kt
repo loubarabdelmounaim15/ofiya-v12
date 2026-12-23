@@ -53,6 +53,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -92,15 +93,9 @@ import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberLight
 import com.example.ui.theme.AmberPrimary
-import com.example.ui.theme.Charcoal600
-import com.example.ui.theme.Charcoal700
 import com.example.ui.theme.Charcoal800
 import com.example.ui.theme.Charcoal900
-import com.example.ui.theme.CharcoalText
-import com.example.ui.theme.Cream100
 import com.example.ui.theme.Cream200
-import com.example.ui.theme.Cream300
-import com.example.ui.theme.Cream50
 import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.StatusSuccess
 import kotlin.math.roundToInt
@@ -242,7 +237,7 @@ fun ClientHomeScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Cream50)
+            .background(MaterialTheme.colorScheme.background)
     ) {
         // App Header Bar with Harfi Charcoal/Amber Style
         Surface(
@@ -459,10 +454,10 @@ fun ClientHomeScreen(
             exit = if (reducedMotion) fadeOut(tween(0)) else shrinkVertically(tween(200)) + fadeOut(tween(180))
         ) {
             Surface(
-                color = Cream100,
+                color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, Cream300)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -477,7 +472,7 @@ fun ClientHomeScreen(
                             text = strings.filtersBtn,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = CharcoalText
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         if (hasActiveExtraFilters) {
                             Text(
@@ -497,7 +492,7 @@ fun ClientHomeScreen(
                     }
 
                     // Min Rating Filter
-                    Text(text = strings.minRatingFilter, fontSize = 12.sp, color = Charcoal600)
+                    Text(text = strings.minRatingFilter, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -520,7 +515,7 @@ fun ClientHomeScreen(
                     Text(
                         text = "${strings.maxDistanceFilter} (${referenceCity.name})",
                         fontSize = 12.sp,
-                        color = Charcoal600
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
@@ -550,7 +545,7 @@ fun ClientHomeScreen(
                             text = strings.availableTodayOnly,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
-                            color = CharcoalText
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Switch(
                             checked = availableOnly,
@@ -591,7 +586,7 @@ fun ClientHomeScreen(
                                 text = strings.popularCategories,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = CharcoalText,
+                                color = MaterialTheme.colorScheme.onBackground,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
@@ -620,7 +615,7 @@ fun ClientHomeScreen(
                             items(CraftType.entries.toTypedArray()) { craft ->
                                 val isSelected = selectedCraft == craft
                                 val labelColor by animateColorAsState(
-                                    targetValue = if (isSelected) AmberPrimary else CharcoalText,
+                                    targetValue = if (isSelected) AmberPrimary else MaterialTheme.colorScheme.onBackground,
                                     animationSpec = tween(200),
                                     label = "craft_label_color"
                                 )
@@ -684,7 +679,7 @@ fun ClientHomeScreen(
                                 text = strings.viewAllTradesBtn,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = CharcoalText,
+                                color = MaterialTheme.colorScheme.onBackground,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -692,7 +687,7 @@ fun ClientHomeScreen(
                         OutlinedButton(
                             onClick = onOpenCustomerHub,
                             shape = RoundedCornerShape(12.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
@@ -702,7 +697,7 @@ fun ClientHomeScreen(
                                 text = strings.customerToolsTitle,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = CharcoalText,
+                                color = MaterialTheme.colorScheme.onBackground,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -717,7 +712,7 @@ fun ClientHomeScreen(
                             text = strings.filterByCity,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = CharcoalText,
+                            color = MaterialTheme.colorScheme.onBackground,
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
                         Spacer(modifier = Modifier.height(8.dp))
@@ -773,7 +768,7 @@ fun ClientHomeScreen(
                             text = strings.nearbyCraftsmen,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            color = CharcoalText,
+                            color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -782,7 +777,7 @@ fun ClientHomeScreen(
                             Text(
                                 text = "${filteredCraftsmen.size} ${strings.availableCountSuffix}",
                                 fontSize = 12.sp,
-                                color = Charcoal600,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -811,7 +806,7 @@ fun ClientHomeScreen(
                                 text = strings.sortByLabel,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Charcoal600,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -846,8 +841,8 @@ fun ClientHomeScreen(
                     item {
                         Card(
                             shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = Cream100),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp)
@@ -859,7 +854,7 @@ fun ClientHomeScreen(
                                 Text(
                                     text = strings.errorGenericLoad,
                                     fontSize = 13.sp,
-                                    color = Charcoal600
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Button(
@@ -882,11 +877,11 @@ fun ClientHomeScreen(
                             Text(
                                 text = strings.emptyCraftsmenCatalog,
                                 fontSize = 14.sp,
-                                color = Charcoal600
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                             OutlinedButton(onClick = onRefresh) {
-                                Text(strings.refreshLabel, color = CharcoalText)
+                                Text(strings.refreshLabel, color = MaterialTheme.colorScheme.onBackground)
                             }
                         }
                     }
@@ -922,7 +917,7 @@ fun ClientHomeScreen(
                                 Text(
                                     text = strings.emptySearchResults,
                                     fontSize = 14.sp,
-                                    color = Charcoal600
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Button(
@@ -961,12 +956,12 @@ fun CraftsmanItemCard(
 
     Card(
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Cream100),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(2.dp),
         modifier = modifier
             .fillMaxWidth()
             .clickable { onClick() }
-            .border(1.dp, Cream300, RoundedCornerShape(18.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
             .testTag("craftsman_card_${craftsman.id}")
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -988,7 +983,7 @@ fun CraftsmanItemCard(
                             text = craftsman.name,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            color = CharcoalText,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -1007,7 +1002,7 @@ fun CraftsmanItemCard(
                     Text(
                         text = "${getCraftLocalizedName(CraftType.fromId(craftsman.craft), strings)} • ${craftsman.city} (${craftsman.postalCode})",
                         fontSize = 12.sp,
-                        color = Charcoal600,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1027,7 +1022,7 @@ fun CraftsmanItemCard(
                             text = "${craftsman.rating}",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = CharcoalText,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -1035,7 +1030,7 @@ fun CraftsmanItemCard(
                         Text(
                             text = "(${craftsman.reviewCount} ${strings.ratingReviews}) • $distanceKm ${strings.kmAway}",
                             fontSize = 11.sp,
-                            color = Charcoal600,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1062,7 +1057,7 @@ fun CraftsmanItemCard(
                         Icon(
                             imageVector = if (isFavourite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                             contentDescription = strings.favouritesTitle,
-                            tint = if (isFavourite) Color(0xFFEF4444) else Charcoal600,
+                            tint = if (isFavourite) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -1077,7 +1072,7 @@ fun CraftsmanItemCard(
                     Text(
                         text = strings.perHour,
                         fontSize = 10.sp,
-                        color = Charcoal600,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -1089,7 +1084,7 @@ fun CraftsmanItemCard(
             Text(
                 text = craftsman.bio,
                 fontSize = 12.sp,
-                color = Charcoal800,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 lineHeight = 16.sp
@@ -1108,12 +1103,12 @@ fun CraftsmanItemCard(
                         .weight(1f)
                         .height(48.dp),
                     shape = RoundedCornerShape(10.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Charcoal700)
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Text(
                         text = strings.viewProfile,
                         fontSize = 12.sp,
-                        color = CharcoalText,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis

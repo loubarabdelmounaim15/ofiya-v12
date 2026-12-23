@@ -34,6 +34,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -353,12 +355,51 @@ fun CustomerV23HubScreen(
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                                 ) {
-                                    Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Checkbox(
+                                            checked = rem.completed,
+                                            onCheckedChange = { checked ->
+                                                scope.launch {
+                                                    when (val r = v23Client.toggleMaintenanceReminder(rem.id, checked)) {
+                                                        is V23Result.Ok -> {
+                                                            feedbackMsg = strings.savedSuccessLabel
+                                                            loadTab("reminders")
+                                                        }
+                                                        is V23Result.Err -> errorMsg = r.message
+                                                    }
+                                                }
+                                            },
+                                            colors = CheckboxDefaults.colors(
+                                                checkedColor = AmberPrimary,
+                                                checkmarkColor = Color.White
+                                            )
+                                        )
                                         Icon(Icons.Default.EventRepeat, contentDescription = null, tint = AmberPrimary)
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Column {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
                                             Text(rem.title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                            Text("${rem.dueDate} · ${rem.notes}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(
+                                                text = listOfNotNull(
+                                                    rem.dueDate.takeIf { it.isNotBlank() },
+                                                    rem.notes.takeIf { it.isNotBlank() },
+                                                    if (rem.completed) strings.markCompletedLabel else null
+                                                ).joinToString(" · "),
+                                                fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        IconButton(onClick = {
+                                            scope.launch {
+                                                when (val r = v23Client.deleteMaintenanceReminder(rem.id)) {
+                                                    is V23Result.Ok -> loadTab("reminders")
+                                                    is V23Result.Err -> errorMsg = r.message
+                                                }
+                                            }
+                                        }) {
+                                            Icon(Icons.Default.Delete, contentDescription = strings.deleteActionLabel, tint = StatusError)
                                         }
                                     }
                                 }

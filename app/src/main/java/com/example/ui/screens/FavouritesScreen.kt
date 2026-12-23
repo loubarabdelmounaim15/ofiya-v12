@@ -30,6 +30,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -50,17 +51,8 @@ import com.example.model.CraftType
 import com.example.model.Craftsman
 import com.example.ui.components.AnimatedCraftIcon
 import com.example.ui.components.OfiYaBrandLogo
-import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberPrimary
-import com.example.ui.theme.Charcoal600
-import com.example.ui.theme.Charcoal700
-import com.example.ui.theme.Charcoal800
 import com.example.ui.theme.Charcoal900
-import com.example.ui.theme.CharcoalText
-import com.example.ui.theme.Cream100
-import com.example.ui.theme.Cream200
-import com.example.ui.theme.Cream300
-import com.example.ui.theme.Cream50
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,7 +93,7 @@ fun FavouritesScreen(
         LazyColumn(
             modifier = modifier
                 .fillMaxSize()
-                .background(Cream50)
+                .background(MaterialTheme.colorScheme.background)
                 .padding(innerPadding),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -123,7 +115,7 @@ fun FavouritesScreen(
                             Text(
                                 text = strings.emptyFavourites,
                                 fontSize = 14.sp,
-                                color = Charcoal600,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
                             )
                         }
@@ -133,8 +125,8 @@ fun FavouritesScreen(
                 items(favouriteCraftsmen, key = { it.id }) { craftsman ->
                     Card(
                         shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = Cream100),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onCraftsmanClick(craftsman) }
@@ -156,7 +148,7 @@ fun FavouritesScreen(
                                             text = craftsman.name,
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = CharcoalText,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f, fill = false)
@@ -174,7 +166,7 @@ fun FavouritesScreen(
                                         Text(
                                             text = "${craftsman.city} (${craftsman.postalCode}) • ${craftsman.pricePerHour.toInt()} €/h",
                                             fontSize = 12.sp,
-                                            color = Charcoal600,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -190,7 +182,7 @@ fun FavouritesScreen(
                                                 text = "${craftsman.rating} (${craftsman.reviewCount} ${strings.ratingReviews})",
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = CharcoalText,
+                                                color = MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -219,12 +211,12 @@ fun FavouritesScreen(
                                             .weight(1f)
                                             .height(48.dp),
                                         shape = RoundedCornerShape(10.dp),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, Charcoal700)
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                                     ) {
                                         Text(
                                             text = strings.viewProfile,
                                             fontSize = 12.sp,
-                                            color = CharcoalText,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             softWrap = false,
                                             overflow = TextOverflow.Ellipsis

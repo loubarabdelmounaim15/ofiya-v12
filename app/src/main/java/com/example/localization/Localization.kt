@@ -429,6 +429,36 @@ interface TranslationStrings {
     val coreCategoriesLabel: String
     val releaseNotesV160: String
 
+    // V1.7.0 Centralized V5 Cards, Booking, Rating, V2.3 Actions & Release Notes
+    val ratingStarSingular: String
+    val ratingStarPlural: String
+    val dateOptionToday: String
+    val dateOptionTomorrow: String
+    val dateOptionSoon: String
+    val dateOptionWeekend: String
+    val offerExpiredLabel: String
+    val offerExpiresInPrefix: String
+    val workTimerTitle: String
+    val liveEstimateLabel: String
+    val timerStartLabel: String
+    val timerPauseLabel: String
+    val timerResetLabel: String
+    val taxIdCheckTitle: String
+    val taxIdValidFormat: String
+    val taxIdInvalidFormat: String
+    val csvExportTitle: String
+    val csvExportSubtitleSuffix: String
+    val csvExportButtonLabel: String
+    val csvExportEmptyMsg: String
+    val inviteEmailLabel: String
+    val referralCodeInputLabel: String
+    val createReferralBtn: String
+    val markCompletedLabel: String
+    val deleteActionLabel: String
+    val partnerActiveLabel: String
+    val partnerInactiveLabel: String
+    val releaseNotesV170: String
+
     // Common
     val cancel: String
     val save: String

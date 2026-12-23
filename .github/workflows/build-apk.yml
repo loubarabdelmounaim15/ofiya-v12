@@ -8,6 +8,12 @@ on:
 permissions:
   contents: write
 
+env:
+  # Permanent Android debug signing certificate SHA-1 & SHA-256 established in v1.7.0.
+  # CI fails immediately if the APK is signed by any other key so in-app updates never break.
+  EXPECTED_SHA1: "50:8F:4A:D1:81:36:C3:20:9B:64:00:1C:84:F2:A8:60:D3:F2:7E:42"
+  EXPECTED_SHA256: "BE:71:F2:63:86:38:79:4D:F9:53:D9:A8:45:95:3E:5C:88:BF:08:30:89:07:69:9A:83:F5:7F:FA:FF:72:77:FC"
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -29,40 +35,46 @@ jobs:
       - name: Generate Gradle wrapper
         run: gradle wrapper --gradle-version 9.3.1
 
-      - name: Restore stable debug keystore cache
-        uses: actions/cache@v4
-        with:
-          path: debug.keystore
-          key: ofiya-debug-keystore-v1
-
-      - name: Prepare debug keystore
+      - name: Install permanent debug keystore and verify SHA-1
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
+          mkdir -p "$HOME/.android"
           if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-            echo "Using DEBUG_KEYSTORE_BASE64 secret for debug.keystore"
-            printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
-          elif [ -f debug.keystore ]; then
-            echo "Using cached debug.keystore"
+            echo "Using DEBUG_KEYSTORE_BASE64 secret for permanent debug.keystore"
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$HOME/.android/debug.keystore"
           else
-            echo "Generating new standard Android debug keystore (will be cached)"
-            keytool -genkeypair \
-              -v \
-              -keystore debug.keystore \
-              -alias androiddebugkey \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -storepass android \
-              -keypass android \
-              -dname "CN=Android Debug,O=Android,C=US"
+            echo "Using permanent base64-embedded debug.keystore"
+            # NEVER change this string; future versions must keep it byte-identical so signing SHA-1 never changes.
+            PERMANENT_KEYSTORE_BASE64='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'
+            printf '%s' "$PERMANENT_KEYSTORE_BASE64" | base64 -d > "$HOME/.android/debug.keystore"
           fi
-          SHA1=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep 'SHA1:' | head -1 | sed 's/.*SHA1: //' | tr -d ' \r')
-          SHA256=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep 'SHA256:' | head -1 | sed 's/.*SHA256: //' | tr -d ' \r')
-          echo "Keystore SHA1: $SHA1"
+          if [ ! -s "$HOME/.android/debug.keystore" ]; then
+            echo "::error::Permanent debug.keystore is missing or empty."
+            exit 1
+          fi
+          # Also place at repo root so Gradle debugConfig and AGP default debug both use the exact same key
+          cp "$HOME/.android/debug.keystore" debug.keystore
+          KEYSTORE_INFO=$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android) || {
+            echo "::error::Permanent debug.keystore is invalid or missing alias androiddebugkey."
+            exit 1
+          }
+          SHA1=$(printf '%s\n' "$KEYSTORE_INFO" | grep 'SHA1:' | head -1 | sed 's/.*SHA1: //' | tr -d ' \r')
+          SHA256=$(printf '%s\n' "$KEYSTORE_INFO" | grep 'SHA256:' | head -1 | sed 's/.*SHA256: //' | tr -d ' \r')
+          echo "Keystore SHA1:   $SHA1"
           echo "Keystore SHA256: $SHA256"
+          if [ -z "$SHA1" ]; then
+            echo "::error::Could not extract SHA1 from debug.keystore."
+            exit 1
+          fi
+          NORM_ACTUAL=$(printf '%s' "$SHA1" | tr -d ': ' | tr '[:upper:]' '[:lower:]')
+          NORM_EXPECTED=$(printf '%s' "$EXPECTED_SHA1" | tr -d ': ' | tr '[:upper:]' '[:lower:]')
+          if [ "$NORM_ACTUAL" != "$NORM_EXPECTED" ]; then
+            echo "::error::Keystore SHA-1 mismatch! Expected $EXPECTED_SHA1 but got $SHA1"
+            exit 1
+          fi
           {
-            echo "### Signing Keystore"
+            echo "### Permanent Signing Keystore"
             echo "- SHA-1: \`$SHA1\`"
             echo "- SHA-256: \`$SHA256\`"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -122,16 +134,28 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: ./gradlew assembleDebug --stacktrace
 
-      - name: Verify and rename APK
+      - name: Verify APK signing SHA-1 and rename APK
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk OfiYa.apk
           AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort | tail -1)
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
           "$AAPT" dump badging OfiYa.apk | grep -E "^package:|^sdkVersion:|^targetSdkVersion:|^native-code:"
-          "$APKSIGNER" verify --verbose --print-certs OfiYa.apk
+          VERIFY_OUT=$("$APKSIGNER" verify --verbose --print-certs OfiYa.apk)
+          printf '%s\n' "$VERIFY_OUT"
+          APK_SHA1=$(printf '%s\n' "$VERIFY_OUT" | grep 'certificate SHA-1 digest:' | head -1 | awk '{print $NF}' | tr -d ': \r' | tr '[:upper:]' '[:lower:]')
+          APK_SHA256=$(printf '%s\n' "$VERIFY_OUT" | grep 'certificate SHA-256 digest:' | head -1 | awk '{print $NF}' | tr -d ': \r' | tr '[:upper:]' '[:lower:]')
+          echo "APK signing SHA-1 (hex):   $APK_SHA1"
+          echo "APK signing SHA-256 (hex): $APK_SHA256"
+          NORM_EXPECTED=$(printf '%s' "$EXPECTED_SHA1" | tr -d ': ' | tr '[:upper:]' '[:lower:]')
+          if [ -z "$APK_SHA1" ] || [ "$APK_SHA1" != "$NORM_EXPECTED" ]; then
+            echo "::error::APK signing SHA-1 ($APK_SHA1) does not match EXPECTED_SHA1 ($EXPECTED_SHA1)!"
+            exit 1
+          fi
           sha256sum OfiYa.apk | tee OfiYa.apk.sha256
           {
-            echo "### OfiYa v1.6.0 APK"
+            echo "### OfiYa v1.7.0 APK"
+            echo "- Verified APK SHA-1: \`$EXPECTED_SHA1\`"
+            echo "- Verified APK SHA-256: \`$EXPECTED_SHA256\`"
             echo '```'
             cat OfiYa.apk.sha256
             echo '```'
@@ -140,17 +164,17 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OfiYa-v1.6.0-APK
+          name: OfiYa-v1.7.0-APK
           path: |
             OfiYa.apk
             OfiYa.apk.sha256
 
-      - name: Publish or update GitHub Release v1.6.0
+      - name: Publish or update GitHub Release v1.7.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v1.6.0 >/dev/null 2>&1 || \
-            gh release create v1.6.0 \
-              --title "OfiYa v1.6.0" \
-              --notes "OfiYa 1.6.0 (versionCode 8). Reliability, validation, dark-mode, and UX hardening release: ISO 13616 Mod-97 IBAN validation, Spanish postal code validation, PDF resource-leak & NaN/Infinity guards, forced JWT refresh on HTTP 401, literal JSON null filtering across Supabase & Realtime, proper navigation backstack & admin route guard, FCM token sync retry on failure, stale update-permission observer fix, interactive MapLibre city chip toggle, V2.3 job cancellation/FlowRow/retry banners, dark-mode MaterialTheme token alignment, and updated ES/EN/FR/CA strings (placeholder French IBAN sample removed). Direct APK download: install OfiYa.apk directly (do not install the Actions artifact ZIP). If Android reports a signature mismatch, uninstall the previous OfiYa build first, then install OfiYa.apk."
-          gh release upload v1.6.0 OfiYa.apk OfiYa.apk.sha256 --clobber
+          gh release view v1.7.0 >/dev/null 2>&1 || \
+            gh release create v1.7.0 \
+              --title "OfiYa v1.7.0" \
+              --notes "OfiYa 1.7.0 (versionCode 9). Permanent stable CI signing keystore (SHA-1 50:8F:4A:D1:81:36:C3:20:9B:64:00:1C:84:F2:A8:60:D3:F2:7E:42) so future v1.8.0+ updates install seamlessly over v1.7.0 without uninstalling; centralized localization across all screens/V5 cards/300-trade categories (ES/EN/FR/CA), 300-trade icon & dark-mode visual parity, and V2.3 customer/pro/admin CRUD & audit logging upgrades. Note: if upgrading from an older v1.6.0 CI build with a different key, uninstall once before installing v1.7.0."
+          gh release upload v1.7.0 OfiYa.apk OfiYa.apk.sha256 --clobber

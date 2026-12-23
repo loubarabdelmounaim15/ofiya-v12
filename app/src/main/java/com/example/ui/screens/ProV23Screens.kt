@@ -8,6 +8,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
@@ -56,6 +59,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.example.auth.AuthManager
 import com.example.data.SupabaseV23Client
 import com.example.data.V23Result
 import com.example.localization.LocalStrings
@@ -84,6 +88,7 @@ import com.example.v5.OfiYaV5Features
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProV23HubScreen(
     currentUser: UserAccount?,
@@ -115,6 +120,12 @@ fun ProV23HubScreen(
     var tplTitle by remember { mutableStateOf("") }
     var tplDesc by remember { mutableStateOf("") }
     var tplPrice by remember { mutableStateOf("50") }
+    var refInviteEmail by remember { mutableStateOf("") }
+    var refInviteCode by remember {
+        mutableStateOf(
+            "OFIYA-" + (currentUser?.id?.take(4)?.uppercase()?.ifBlank { "PRO" } ?: "PRO")
+        )
+    }
     var verifyDocType by remember { mutableStateOf("DNI") }
     var verifyDocNumber by remember { mutableStateOf("") }
 
@@ -290,10 +301,25 @@ fun ProV23HubScreen(
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
-                                    Text(e.title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                    Text(e.notes, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
-                                    Text("${e.hoursLogged} h · ${e.materialCostEur} €", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(e.title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                        Text(e.notes, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                                        Text("${e.hoursLogged} h · ${e.materialCostEur} €", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    IconButton(onClick = {
+                                        scope.launch {
+                                            when (val r = v23Client.deleteJobDiaryEntry(e.id)) {
+                                                is V23Result.Ok -> loadTab("diary")
+                                                is V23Result.Err -> errorMsg = r.message
+                                            }
+                                        }
+                                    }) {
+                                        Icon(Icons.Default.Delete, contentDescription = strings.deleteActionLabel, tint = StatusError)
+                                    }
                                 }
                             }
                         }
@@ -340,15 +366,79 @@ fun ProV23HubScreen(
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
-                                    Text(t.title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                    Text(t.description, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
-                                    Text("${t.basePriceEur} € (+${t.vatPercent}% ${strings.vatIncludedLabel})", fontSize = 11.sp, color = AmberPrimary, fontWeight = FontWeight.Bold)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(t.title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                        Text(t.description, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                                        Text("${t.basePriceEur} € (+${t.vatPercent}% ${strings.vatIncludedLabel})", fontSize = 11.sp, color = AmberPrimary, fontWeight = FontWeight.Bold)
+                                    }
+                                    IconButton(onClick = {
+                                        scope.launch {
+                                            when (val r = v23Client.deleteQuoteTemplate(t.id)) {
+                                                is V23Result.Ok -> loadTab("templates")
+                                                is V23Result.Err -> errorMsg = r.message
+                                            }
+                                        }
+                                    }) {
+                                        Icon(Icons.Default.Delete, contentDescription = strings.deleteActionLabel, tint = StatusError)
+                                    }
                                 }
                             }
                         }
                     }
                     "referrals" -> {
+                        if (currentUser != null) {
+                            item {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(
+                                            value = refInviteCode,
+                                            onValueChange = { refInviteCode = it.uppercase() },
+                                            label = { Text(strings.referralCodeInputLabel) },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        OutlinedTextField(
+                                            value = refInviteEmail,
+                                            onValueChange = { refInviteEmail = it; errorMsg = null },
+                                            label = { Text(strings.inviteEmailLabel) },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Button(
+                                            onClick = {
+                                                if (!AuthManager.isValidEmail(refInviteEmail)) {
+                                                    errorMsg = strings.errorInvalidEmail
+                                                    return@Button
+                                                }
+                                                if (refInviteCode.isBlank()) return@Button
+                                                scope.launch {
+                                                    when (val r = v23Client.createReferral(currentUser.id, refInviteCode, refInviteEmail)) {
+                                                        is V23Result.Ok -> {
+                                                            refInviteEmail = ""
+                                                            feedbackMsg = strings.savedSuccessLabel
+                                                            loadTab("referrals")
+                                                        }
+                                                        is V23Result.Err -> errorMsg = r.message
+                                                    }
+                                                }
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                                            modifier = Modifier.height(48.dp)
+                                        ) {
+                                            Text(strings.createReferralBtn, color = Color.White, maxLines = 1, softWrap = false)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if (referrals.isEmpty() && promos.isEmpty()) item { EmptyStateText(strings.emptyReferrals) }
                         items(referrals, key = { "ref_${it.id}" }) { ref ->
                             val localizedStatus = when (ref.status.lowercase()) {
@@ -401,9 +491,12 @@ fun ProV23HubScreen(
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
                                         listOf("DNI", "NIE", "CIF").forEach { dt ->
-                                            FilterChip(selected = verifyDocType == dt, onClick = { verifyDocType = dt }, label = { Text(dt) })
+                                            FilterChip(selected = verifyDocType == dt, onClick = { verifyDocType = dt }, label = { Text(dt, maxLines = 1, softWrap = false) })
                                         }
                                     }
                                     OutlinedTextField(

@@ -39,6 +39,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -65,14 +66,7 @@ import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberPrimary
-import com.example.ui.theme.Charcoal600
-import com.example.ui.theme.Charcoal800
 import com.example.ui.theme.Charcoal900
-import com.example.ui.theme.CharcoalText
-import com.example.ui.theme.Cream100
-import com.example.ui.theme.Cream200
-import com.example.ui.theme.Cream300
-import com.example.ui.theme.Cream50
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -133,7 +127,7 @@ fun NotificationsScreen(
         LazyColumn(
             modifier = modifier
                 .fillMaxSize()
-                .background(Cream50)
+                .background(MaterialTheme.colorScheme.background)
                 .padding(innerPadding),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -142,8 +136,8 @@ fun NotificationsScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = Cream100,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
@@ -168,7 +162,7 @@ fun NotificationsScreen(
                                     text = strings.pushActiveTitle,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = CharcoalText
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = if (fcmToken.isNotBlank() && hasNotificationPermission) {
@@ -177,7 +171,7 @@ fun NotificationsScreen(
                                         strings.pushPermissionNotice
                                     },
                                     fontSize = 11.sp,
-                                    color = Charcoal600
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -218,7 +212,7 @@ fun NotificationsScreen(
                                     }
                                 },
                                 shape = RoundedCornerShape(10.dp),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
@@ -228,7 +222,7 @@ fun NotificationsScreen(
                                     text = strings.openSystemNotificationSettingsBtn,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = CharcoalText
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
@@ -249,7 +243,7 @@ fun NotificationsScreen(
                         Text(
                             text = strings.emptyNotifications,
                             fontSize = 13.sp,
-                            color = Charcoal600,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -275,17 +269,17 @@ fun NotificationCard(
         "message" -> Icons.AutoMirrored.Filled.Chat to AmberPrimary
         "subscription" -> Icons.Default.Star to AmberDark
         "request" -> Icons.AutoMirrored.Filled.Assignment to AmberPrimary
-        else -> Icons.Default.Info to Charcoal600
+        else -> Icons.Default.Info to MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (notification.read) Cream100 else Cream50
+            containerColor = if (notification.read) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant
         ),
         border = androidx.compose.foundation.BorderStroke(
             width = if (notification.read) 1.dp else 1.5.dp,
-            color = if (notification.read) Cream300 else AmberPrimary.copy(alpha = 0.5f)
+            color = if (notification.read) MaterialTheme.colorScheme.outlineVariant else AmberPrimary.copy(alpha = 0.5f)
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -298,7 +292,7 @@ fun NotificationCard(
         ) {
             Surface(
                 shape = CircleShape,
-                color = if (notification.read) Cream200 else AmberContainer,
+                color = if (notification.read) MaterialTheme.colorScheme.surfaceVariant else AmberContainer,
                 modifier = Modifier.size(38.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -318,13 +312,13 @@ fun NotificationCard(
                     text = notification.title,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
-                    color = CharcoalText
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = notification.body,
                     fontSize = 12.sp,
-                    color = Charcoal800,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 16.sp
                 )
             }
