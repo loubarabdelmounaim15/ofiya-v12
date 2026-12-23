@@ -1,0 +1,1243 @@
+package com.example.data
+
+import android.content.Context
+import android.util.Log
+import com.example.auth.IsoDateUtil
+import com.example.model.AppVersionInfo
+import com.example.model.ChatConversation
+import com.example.model.ChatMessage
+import com.example.model.Craftsman
+import com.example.model.MessageSendStatus
+import com.example.model.ModerationReport
+import com.example.model.Review
+import com.example.model.ServiceRequest
+import com.example.model.SupportTicket
+import com.example.model.UserAccount
+import com.example.notifications.NotificationCenter
+import com.example.notifications.OfiYaNotification
+import com.example.supabase.SupabaseClient
+import com.example.supabase.SupabaseConfig
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+import kotlin.math.ceil
+
+interface OfiYaRepository {
+    val isLoading: StateFlow<Boolean>
+    val hasLoadError: StateFlow<Boolean>
+
+    fun observeCraftsmen(): Flow<List<Craftsman>>
+    suspend fun getCraftsmanById(id: String): Craftsman?
+    suspend fun updateCraftsmanProfile(
+        craftsmanId: String,
+        bio: String,
+        pricePerHour: Double,
+        city: String,
+        postalCode: String,
+        serviceRadiusKm: Double,
+        availability: String,
+        newPortfolioUrl: String? = null
+    ): Result<Unit>
+
+    fun observeRequestsForClient(clientId: String): Flow<List<ServiceRequest>>
+    fun observeRequestsForCraftsman(craftsmanId: String): Flow<List<ServiceRequest>>
+    fun observeAllRequests(): Flow<List<ServiceRequest>>
+    suspend fun createRequest(request: ServiceRequest): Result<String>
+    suspend fun updateRequestStatus(requestId: String, newStatus: String): Result<Unit>
+    suspend fun completeRequestWithCode(requestId: String, enteredCode: String): Result<Unit>
+
+    fun observeReviewsForCraftsman(craftsmanId: String): Flow<List<Review>>
+    suspend fun loadReviewsForCraftsman(craftsmanId: String)
+    suspend fun addReview(review: Review): Result<Unit>
+
+    fun observeChatMessages(requestId: String): Flow<List<ChatMessage>>
+    fun observeHasMoreMessages(requestId: String): Flow<Boolean>
+    fun observeChatLoading(requestId: String): Flow<Boolean>
+    fun observeConversations(currentUserId: String): Flow<List<ChatConversation>>
+    fun observeTotalUnreadMessages(currentUserId: String): Flow<Int>
+    suspend fun refreshConversations(currentUserId: String)
+    suspend fun loadChatMessages(requestId: String, limit: Int = 30)
+    suspend fun loadOlderMessages(requestId: String, limit: Int = 30): Boolean
+    suspend fun markConversationMessagesRead(requestId: String, currentUserId: String)
+    suspend fun sendMessage(message: ChatMessage): Result<Unit>
+    suspend fun retryFailedMessage(requestId: String, messageId: String): Result<Unit>
+
+    suspend fun createSupportTicket(ticket: SupportTicket): Result<Unit>
+    fun observeSupportTickets(): Flow<List<SupportTicket>>
+    suspend fun resolveSupportTicket(ticketId: String): Result<Unit>
+
+    fun observeModerationReports(): Flow<List<ModerationReport>>
+    suspend fun resolveModerationReport(reportId: String): Result<Unit>
+
+    fun observeUsers(): Flow<List<UserAccount>>
+    suspend fun updateCraftsmanVerification(craftsmanId: String, verified: Boolean): Result<Unit>
+    suspend fun updateCraftsmanIban(craftsmanId: String, iban: String): Result<Unit>
+    suspend fun cancelSubscription(craftsmanId: String): Result<Unit>
+    suspend fun activatePaidSubscription(craftsmanId: String): Result<Unit>
+
+    fun observeFavourites(): Flow<Set<String>>
+    suspend fun toggleFavourite(craftsmanId: String, userId: String): Result<Unit>
+    suspend fun markNotificationRead(userId: String, notificationId: String): Result<Unit>
+    suspend fun markAllNotificationsRead(userId: String): Result<Unit>
+    suspend fun saveFcmTokenToProfile(userId: String, token: String): Result<Unit>
+
+    suspend fun refreshPublicCatalog()
+    suspend fun refreshUserWorkspace(userId: String, role: String)
+    suspend fun refreshAdminData()
+    suspend fun checkAppUpdate(currentVersionCode: Int): AppVersionInfo?
+    fun clearUserWorkspaceData()
+}
+
+class SupabaseOfiYaRepository(
+    @Suppress("unused") private val context: Context,
+    private val supabaseClient: SupabaseClient
+) : OfiYaRepository {
+
+    private val _isLoading = MutableStateFlow(false)
+    override val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
+    private val _hasLoadError = MutableStateFlow(false)
+    override val hasLoadError: StateFlow<Boolean> = _hasLoadError.asStateFlow()
+
+    private val craftsmenState = MutableStateFlow<List<Craftsman>>(emptyList())
+    private val requestsState = MutableStateFlow<List<ServiceRequest>>(emptyList())
+    private val reviewsState = MutableStateFlow<List<Review>>(emptyList())
+    private val usersState = MutableStateFlow<List<UserAccount>>(emptyList())
+    private val ticketsState = MutableStateFlow<List<SupportTicket>>(emptyList())
+    private val reportsState = MutableStateFlow<List<ModerationReport>>(emptyList())
+    private val favouritesState = MutableStateFlow<Set<String>>(emptySet())
+    private val chatMessagesState = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
+    private val allUserMessagesState = MutableStateFlow<List<ChatMessage>>(emptyList())
+    private val chatHasMoreState = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    private val chatLoadingState = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+
+    override suspend fun refreshPublicCatalog() {
+        if (!SupabaseConfig.isConfigured) {
+            _hasLoadError.value = true
+            return
+        }
+        _isLoading.value = true
+        _hasLoadError.value = false
+        try {
+            val res = supabaseClient.getResult(
+                table = SupabaseConfig.Tables.CRAFTSMEN,
+                queryParams = "select=*&order=rating.desc",
+                requireAuth = false
+            )
+            if (res.isSuccess && !res.body.isNullOrBlank()) {
+                craftsmenState.value = parseCraftsmenJson(res.body)
+            } else {
+                _hasLoadError.value = true
+            }
+        } catch (e: Exception) {
+            Log.e("OfiYaRepo", "refreshPublicCatalog error: ${e.message}", e)
+            _hasLoadError.value = true
+        } finally {
+            _isLoading.value = false
+        }
+    }
+
+    override suspend fun refreshUserWorkspace(userId: String, role: String) {
+        if (!SupabaseConfig.isConfigured || userId.isBlank()) return
+        try {
+            val reqQuery = if (role == "admin") {
+                "select=*&order=created_at.desc"
+            } else {
+                "select=*&or=(client_id.eq.$userId,craftsman_id.eq.$userId)&order=created_at.desc"
+            }
+            val reqRes = supabaseClient.getResult(SupabaseConfig.Tables.SERVICE_REQUESTS, reqQuery, requireAuth = true)
+            if (reqRes.isSuccess && !reqRes.body.isNullOrBlank()) {
+                requestsState.value = parseRequestsJson(reqRes.body)
+            }
+
+            val notifRes = supabaseClient.getResult(
+                SupabaseConfig.Tables.NOTIFICATIONS,
+                "user_id=eq.$userId&select=*&order=created_at.desc&limit=50",
+                requireAuth = true
+            )
+            if (notifRes.isSuccess && !notifRes.body.isNullOrBlank()) {
+                NotificationCenter.setNotifications(parseNotificationsJson(notifRes.body))
+            }
+
+            val favRes = supabaseClient.getResult(
+                SupabaseConfig.Tables.FAVOURITES,
+                "user_id=eq.$userId&select=craftsman_id",
+                requireAuth = true
+            )
+            if (favRes.isSuccess && !favRes.body.isNullOrBlank()) {
+                val arr = JSONArray(favRes.body)
+                val ids = mutableSetOf<String>()
+                for (i in 0 until arr.length()) {
+                    val cid = arr.optJSONObject(i)?.optString("craftsman_id").orEmpty()
+                    if (cid.isNotBlank()) ids.add(cid)
+                }
+                favouritesState.value = ids
+            }
+
+            // Refresh craftsman's own row even if paused/expired so dashboard & subscription screen stay accurate
+            if (role == "craftsman") {
+                val selfRes = supabaseClient.getResult(
+                    SupabaseConfig.Tables.CRAFTSMEN,
+                    "id=eq.$userId&select=*",
+                    requireAuth = true
+                )
+                if (selfRes.isSuccess && !selfRes.body.isNullOrBlank()) {
+                    val parsedSelf = parseCraftsmenJson(selfRes.body).firstOrNull()
+                    if (parsedSelf != null) {
+                        val existing = craftsmenState.value.any { it.id == parsedSelf.id }
+                        craftsmenState.value = if (existing) {
+                            craftsmenState.value.map { if (it.id == parsedSelf.id) parsedSelf else it }
+                        } else {
+                            listOf(parsedSelf) + craftsmenState.value
+                        }
+                    }
+                }
+            }
+
+            if (role == "admin") {
+                refreshAdminData()
+            }
+
+            refreshConversations(userId)
+        } catch (e: Exception) {
+            Log.e("OfiYaRepo", "refreshUserWorkspace error: ${e.message}", e)
+        }
+    }
+
+    override suspend fun refreshAdminData() {
+        if (!SupabaseConfig.isConfigured) return
+        try {
+            val profilesRes = supabaseClient.getResult(SupabaseConfig.Tables.PROFILES, "select=*&order=created_at.desc", requireAuth = true)
+            if (profilesRes.isSuccess && !profilesRes.body.isNullOrBlank()) {
+                usersState.value = parseProfilesJson(profilesRes.body)
+            }
+
+            val ticketsRes = supabaseClient.getResult(SupabaseConfig.Tables.SUPPORT_TICKETS, "select=*&order=created_at.desc", requireAuth = true)
+            if (ticketsRes.isSuccess && !ticketsRes.body.isNullOrBlank()) {
+                ticketsState.value = parseTicketsJson(ticketsRes.body)
+            }
+        } catch (e: Exception) {
+            Log.e("OfiYaRepo", "refreshAdminData error: ${e.message}", e)
+        }
+    }
+
+    override fun clearUserWorkspaceData() {
+        requestsState.value = emptyList()
+        usersState.value = emptyList()
+        ticketsState.value = emptyList()
+        reportsState.value = emptyList()
+        favouritesState.value = emptySet()
+        chatMessagesState.value = emptyMap()
+        allUserMessagesState.value = emptyList()
+        chatHasMoreState.value = emptyMap()
+        chatLoadingState.value = emptyMap()
+        NotificationCenter.clearAll()
+    }
+
+    override fun observeCraftsmen(): Flow<List<Craftsman>> = craftsmenState.asStateFlow()
+
+    override suspend fun getCraftsmanById(id: String): Craftsman? {
+        return craftsmenState.value.firstOrNull { it.id == id }
+    }
+
+    override suspend fun updateCraftsmanProfile(
+        craftsmanId: String,
+        bio: String,
+        pricePerHour: Double,
+        city: String,
+        postalCode: String,
+        serviceRadiusKm: Double,
+        availability: String,
+        newPortfolioUrl: String?
+    ): Result<Unit> {
+        val current = craftsmenState.value.firstOrNull { it.id == craftsmanId }
+        val updatedPortfolio = if (!newPortfolioUrl.isNullOrBlank()) {
+            (current?.portfolioImages ?: emptyList()) + newPortfolioUrl
+        } else {
+            current?.portfolioImages ?: emptyList()
+        }
+        val cityInfo = SpainData.findCityOrMadrid(city)
+
+        val payload = JSONObject().apply {
+            put("bio", bio)
+            put("price_per_hour", pricePerHour)
+            put("city", cityInfo.name)
+            put("province", cityInfo.province)
+            put("postal_code", postalCode)
+            put("latitude", cityInfo.latitude)
+            put("longitude", cityInfo.longitude)
+            put("service_radius_km", serviceRadiusKm)
+            put("availability", availability)
+            put("portfolio_images", JSONArray(updatedPortfolio))
+        }.toString()
+
+        val res = supabaseClient.patchResult(SupabaseConfig.Tables.CRAFTSMEN, "id=eq.$craftsmanId", payload, requireAuth = true)
+        return if (res.isSuccess) {
+            craftsmenState.value = craftsmenState.value.map { c ->
+                if (c.id == craftsmanId) {
+                    c.copy(
+                        bio = bio,
+                        pricePerHour = pricePerHour,
+                        city = cityInfo.name,
+                        province = cityInfo.province,
+                        postalCode = postalCode,
+                        latitude = cityInfo.latitude,
+                        longitude = cityInfo.longitude,
+                        serviceRadiusKm = serviceRadiusKm,
+                        availability = availability,
+                        portfolioImages = updatedPortfolio
+                    )
+                } else c
+            }
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalStateException(res.errorMessage ?: "Update failed"))
+        }
+    }
+
+    override fun observeRequestsForClient(clientId: String): Flow<List<ServiceRequest>> {
+        return requestsState.map { list ->
+            if (clientId.isBlank()) emptyList() else list.filter { it.clientId == clientId }
+        }
+    }
+
+    override fun observeRequestsForCraftsman(craftsmanId: String): Flow<List<ServiceRequest>> {
+        return requestsState.map { list ->
+            if (craftsmanId.isBlank()) emptyList() else list.filter { it.craftsmanId == craftsmanId }
+        }
+    }
+
+    override fun observeAllRequests(): Flow<List<ServiceRequest>> = requestsState.asStateFlow()
+
+    override suspend fun createRequest(request: ServiceRequest): Result<String> {
+        val reqId = if (request.id.isNotBlank()) request.id else UUID.randomUUID().toString()
+        val code = if (request.completionCode.length == 4) request.completionCode else (1000..9999).random().toString()
+        val toSave = request.copy(id = reqId, completionCode = code)
+
+        val payload = JSONObject().apply {
+            put("id", reqId)
+            put("client_id", toSave.clientId)
+            put("client_name", toSave.clientName)
+            put("client_phone", toSave.clientPhone)
+            put("craftsman_id", toSave.craftsmanId)
+            put("craftsman_name", toSave.craftsmanName)
+            put("craft", toSave.craft)
+            put("title", toSave.title)
+            put("description", toSave.description)
+            put("city", toSave.city)
+            put("postal_code", toSave.postalCode)
+            put("address", toSave.address)
+            put("preferred_date", toSave.preferredDate)
+            put("preferred_time", toSave.preferredTime)
+            put("status", toSave.status)
+            put("urgency", toSave.urgency)
+            put("completion_code", toSave.completionCode)
+            put("estimated_price", toSave.estimatedPrice)
+        }.toString()
+
+        val res = supabaseClient.postResult(SupabaseConfig.Tables.SERVICE_REQUESTS, payload, upsert = false, requireAuth = true)
+        if (!res.isSuccess) {
+            return Result.failure(IllegalStateException(res.errorMessage ?: "Create request failed"))
+        }
+
+        requestsState.value = listOf(toSave) + requestsState.value
+
+        val notifPayload = JSONObject().apply {
+            put("id", UUID.randomUUID().toString())
+            put("user_id", toSave.craftsmanId)
+            put("title", "Nueva solicitud de servicio")
+            put("body", "${toSave.clientName}: ${toSave.title} (${toSave.city})")
+            put("type", "request")
+            put("request_id", reqId)
+            put("read", false)
+        }.toString()
+        supabaseClient.postResult(SupabaseConfig.Tables.NOTIFICATIONS, notifPayload, requireAuth = true)
+
+        return Result.success(reqId)
+    }
+
+    override suspend fun updateRequestStatus(requestId: String, newStatus: String): Result<Unit> {
+        val req = requestsState.value.firstOrNull { it.id == requestId }
+        if (newStatus == "accepted" && req != null) {
+            val pro = craftsmenState.value.firstOrNull { it.id == req.craftsmanId }
+            if (pro != null && !pro.isProAccessAllowed()) {
+                return Result.failure(IllegalStateException("subscription_required"))
+            }
+        }
+
+        val payload = JSONObject().apply { put("status", newStatus) }.toString()
+        val res = supabaseClient.patchResult(SupabaseConfig.Tables.SERVICE_REQUESTS, "id=eq.$requestId", payload, requireAuth = true)
+        if (!res.isSuccess) {
+            return Result.failure(IllegalStateException(res.errorMessage ?: "Status update failed"))
+        }
+
+        requestsState.value = requestsState.value.map {
+            if (it.id == requestId) it.copy(status = newStatus) else it
+        }
+
+        if (req != null) {
+            val notifPayload = JSONObject().apply {
+                put("id", UUID.randomUUID().toString())
+                put("user_id", req.clientId)
+                put("title", "Actualización de solicitud")
+                put("body", "${req.craftsmanName} actualizó tu solicitud: $newStatus")
+                put("type", "request")
+                put("request_id", req.id)
+                put("read", false)
+            }.toString()
+            supabaseClient.postResult(SupabaseConfig.Tables.NOTIFICATIONS, notifPayload, requireAuth = true)
+        }
+
+        return Result.success(Unit)
+    }
+
+    override suspend fun completeRequestWithCode(requestId: String, enteredCode: String): Result<Unit> {
+        val req = requestsState.value.firstOrNull { it.id == requestId }
+            ?: return Result.failure(IllegalStateException("request_not_found"))
+        val pro = craftsmenState.value.firstOrNull { it.id == req.craftsmanId }
+        if (pro != null && !pro.isProAccessAllowed()) {
+            return Result.failure(IllegalStateException("subscription_required"))
+        }
+        val expected = req.completionCode.trim()
+        if (expected.isNotBlank() && enteredCode.trim() != expected) {
+            return Result.failure(IllegalArgumentException("invalid_completion_code"))
+        }
+        return updateRequestStatus(requestId, "completed")
+    }
+
+    override fun observeReviewsForCraftsman(craftsmanId: String): Flow<List<Review>> {
+        return reviewsState.map { list ->
+            list.filter { it.craftsmanId == craftsmanId }
+        }
+    }
+
+    override suspend fun loadReviewsForCraftsman(craftsmanId: String) {
+        if (!SupabaseConfig.isConfigured || craftsmanId.isBlank()) return
+        val res = supabaseClient.getResult(
+            table = SupabaseConfig.Tables.REVIEWS,
+            queryParams = "craftsman_id=eq.$craftsmanId&select=*&order=created_at.desc",
+            requireAuth = false
+        )
+        if (res.isSuccess && !res.body.isNullOrBlank()) {
+            val parsed = parseReviewsJson(res.body)
+            val others = reviewsState.value.filter { it.craftsmanId != craftsmanId }
+            reviewsState.value = parsed + others
+        }
+    }
+
+    override suspend fun addReview(review: Review): Result<Unit> {
+        val revId = if (review.id.isNotBlank()) review.id else UUID.randomUUID().toString()
+        val toSave = review.copy(id = revId)
+
+        val payload = JSONObject().apply {
+            put("id", revId)
+            put("request_id", toSave.requestId)
+            put("craftsman_id", toSave.craftsmanId)
+            put("client_id", toSave.clientId)
+            put("client_name", toSave.clientName)
+            put("rating", toSave.rating)
+            put("comment", toSave.comment)
+            put("craft", toSave.craft)
+        }.toString()
+
+        val res = supabaseClient.postResult(SupabaseConfig.Tables.REVIEWS, payload, requireAuth = true)
+        if (!res.isSuccess) {
+            return Result.failure(IllegalStateException(res.errorMessage ?: "Review failed"))
+        }
+
+        reviewsState.value = listOf(toSave) + reviewsState.value
+        val craftsmanReviews = reviewsState.value.filter { it.craftsmanId == review.craftsmanId }
+        val avg = if (craftsmanReviews.isNotEmpty()) craftsmanReviews.map { it.rating }.average() else 5.0
+        val roundedAvg = (avg * 100).toInt() / 100.0
+
+        craftsmenState.value = craftsmenState.value.map {
+            if (it.id == review.craftsmanId) it.copy(rating = roundedAvg, reviewCount = craftsmanReviews.size) else it
+        }
+        return Result.success(Unit)
+    }
+
+    override fun observeChatMessages(requestId: String): Flow<List<ChatMessage>> {
+        return chatMessagesState.map { map ->
+            map[requestId] ?: emptyList()
+        }
+    }
+
+    override fun observeHasMoreMessages(requestId: String): Flow<Boolean> {
+        return chatHasMoreState.map { map -> map[requestId] ?: false }
+    }
+
+    override fun observeChatLoading(requestId: String): Flow<Boolean> {
+        return chatLoadingState.map { map -> map[requestId] ?: false }
+    }
+
+    override fun observeConversations(currentUserId: String): Flow<List<ChatConversation>> {
+        return combine(allUserMessagesState, requestsState, craftsmenState) { messages, requests, craftsmen ->
+            if (currentUserId.isBlank()) return@combine emptyList()
+            buildConversationsList(
+                currentUserId = currentUserId,
+                messages = messages,
+                requests = requests,
+                craftsmen = craftsmen
+            )
+        }
+    }
+
+    override fun observeTotalUnreadMessages(currentUserId: String): Flow<Int> {
+        return allUserMessagesState.map { messages ->
+            if (currentUserId.isBlank()) 0
+            else messages.count {
+                it.receiverId == currentUserId &&
+                    !it.isRead &&
+                    it.sendStatus == MessageSendStatus.SENT
+            }
+        }
+    }
+
+    override suspend fun refreshConversations(currentUserId: String) {
+        if (!SupabaseConfig.isConfigured || currentUserId.isBlank()) return
+        val res = supabaseClient.getResult(
+            table = SupabaseConfig.Tables.MESSAGES,
+            queryParams = "select=*&or=(sender_id.eq.$currentUserId,receiver_id.eq.$currentUserId)&order=created_at.desc&limit=200",
+            requireAuth = true
+        )
+        if (res.isSuccess && !res.body.isNullOrBlank()) {
+            val parsed = parseMessagesJson(res.body, "")
+            val parsedIds = parsed.map { it.id }.toSet()
+            val pendingLocal = allUserMessagesState.value.filter {
+                it.sendStatus != MessageSendStatus.SENT && !parsedIds.contains(it.id)
+            }
+            allUserMessagesState.value = pendingLocal + parsed
+        }
+    }
+
+    override suspend fun loadChatMessages(requestId: String, limit: Int) {
+        if (!SupabaseConfig.isConfigured || requestId.isBlank()) return
+        chatLoadingState.value = chatLoadingState.value.toMutableMap().apply { put(requestId, true) }
+        try {
+            val res = supabaseClient.getResult(
+                table = SupabaseConfig.Tables.MESSAGES,
+                queryParams = "request_id=eq.$requestId&select=*&order=created_at.desc&limit=$limit",
+                requireAuth = true
+            )
+            if (res.isSuccess && !res.body.isNullOrBlank()) {
+                val arr = JSONArray(res.body)
+                val latestChrono = parseMessagesJson(res.body, requestId).reversed()
+                val existing = chatMessagesState.value[requestId] ?: emptyList()
+                val existingOlder = existing.filter { old ->
+                    old.sendStatus == MessageSendStatus.SENT &&
+                        latestChrono.none { it.id == old.id } &&
+                        (latestChrono.firstOrNull()?.timestampMillis?.let { old.timestampMillis < it } == true)
+                }
+                val pendingOrFailed = existing.filter { pending ->
+                    pending.sendStatus != MessageSendStatus.SENT && latestChrono.none { it.id == pending.id }
+                }
+                val merged = (existingOlder + latestChrono + pendingOrFailed)
+                    .distinctBy { it.id }
+                    .sortedBy { it.timestampMillis }
+
+                val updated = chatMessagesState.value.toMutableMap()
+                updated[requestId] = merged
+                chatMessagesState.value = updated
+
+                // Only initialize hasMore if not already fetched older or if first page returned full page
+                val hasMoreMap = chatHasMoreState.value.toMutableMap()
+                if (!hasMoreMap.containsKey(requestId) || arr.length() >= limit) {
+                    hasMoreMap[requestId] = arr.length() >= limit
+                    chatHasMoreState.value = hasMoreMap
+                }
+            }
+        } finally {
+            chatLoadingState.value = chatLoadingState.value.toMutableMap().apply { put(requestId, false) }
+        }
+    }
+
+    override suspend fun loadOlderMessages(requestId: String, limit: Int): Boolean {
+        if (!SupabaseConfig.isConfigured || requestId.isBlank()) return false
+        val existing = chatMessagesState.value[requestId] ?: emptyList()
+        val oldestMillis = existing.firstOrNull { it.sendStatus == MessageSendStatus.SENT && it.timestampMillis > 0L }
+            ?.timestampMillis ?: return false
+        val beforeIso = IsoDateUtil.millisToIso(oldestMillis)
+
+        chatLoadingState.value = chatLoadingState.value.toMutableMap().apply { put(requestId, true) }
+        return try {
+            val res = supabaseClient.getResult(
+                table = SupabaseConfig.Tables.MESSAGES,
+                queryParams = "request_id=eq.$requestId&created_at=lt.$beforeIso&select=*&order=created_at.desc&limit=$limit",
+                requireAuth = true
+            )
+            if (res.isSuccess && !res.body.isNullOrBlank()) {
+                val arr = JSONArray(res.body)
+                val olderChrono = parseMessagesJson(res.body, requestId).reversed()
+                val existingIds = existing.map { it.id }.toSet()
+                val uniqueOlder = olderChrono.filter { !existingIds.contains(it.id) }
+                val updated = chatMessagesState.value.toMutableMap()
+                updated[requestId] = (uniqueOlder + existing).sortedBy { it.timestampMillis }
+                chatMessagesState.value = updated
+                chatHasMoreState.value = chatHasMoreState.value.toMutableMap().apply {
+                    put(requestId, arr.length() >= limit)
+                }
+                uniqueOlder.isNotEmpty()
+            } else {
+                false
+            }
+        } finally {
+            chatLoadingState.value = chatLoadingState.value.toMutableMap().apply { put(requestId, false) }
+        }
+    }
+
+    override suspend fun markConversationMessagesRead(requestId: String, currentUserId: String) {
+        if (requestId.isBlank() || currentUserId.isBlank()) return
+        val threadMsgs = chatMessagesState.value[requestId] ?: emptyList()
+        val hasUnreadInThread = threadMsgs.any { it.receiverId == currentUserId && !it.isRead && it.sendStatus == MessageSendStatus.SENT }
+        val hasUnreadInInbox = allUserMessagesState.value.any {
+            it.requestId == requestId && it.receiverId == currentUserId && !it.isRead && it.sendStatus == MessageSendStatus.SENT
+        }
+        if (!hasUnreadInThread && !hasUnreadInInbox) return
+
+        // Optimistically mark read locally for instant badge update
+        if (hasUnreadInThread) {
+            val updatedMap = chatMessagesState.value.toMutableMap()
+            updatedMap[requestId] = threadMsgs.map { msg ->
+                if (msg.receiverId == currentUserId && !msg.isRead) msg.copy(isRead = true) else msg
+            }
+            chatMessagesState.value = updatedMap
+        }
+        if (hasUnreadInInbox) {
+            allUserMessagesState.value = allUserMessagesState.value.map { msg ->
+                if (msg.requestId == requestId && msg.receiverId == currentUserId && !msg.isRead) {
+                    msg.copy(isRead = true)
+                } else msg
+            }
+        }
+
+        if (!SupabaseConfig.isConfigured) return
+        val payload = JSONObject().apply {
+            put("is_read", true)
+            put("read_at", IsoDateUtil.millisToIso(System.currentTimeMillis()))
+        }.toString()
+        supabaseClient.patchResult(
+            table = SupabaseConfig.Tables.MESSAGES,
+            filterQuery = "request_id=eq.$requestId&receiver_id=eq.$currentUserId&is_read=eq.false",
+            jsonPayload = payload,
+            requireAuth = true
+        )
+    }
+
+    override suspend fun sendMessage(message: ChatMessage): Result<Unit> {
+        val msgId = if (message.id.isNotBlank()) message.id else UUID.randomUUID().toString()
+        val nowMillis = if (message.timestampMillis > 0L) message.timestampMillis else System.currentTimeMillis()
+        val pendingMessage = message.copy(
+            id = msgId,
+            timestampMillis = nowMillis,
+            sendStatus = MessageSendStatus.SENDING
+        )
+
+        upsertLocalMessage(pendingMessage)
+
+        val payload = JSONObject().apply {
+            put("id", msgId)
+            put("request_id", pendingMessage.requestId)
+            put("sender_id", pendingMessage.senderId)
+            put("receiver_id", pendingMessage.receiverId)
+            put("sender_name", pendingMessage.senderName)
+            put("text", pendingMessage.text)
+            put("is_read", false)
+        }.toString()
+
+        val res = supabaseClient.postResult(
+            table = SupabaseConfig.Tables.MESSAGES,
+            jsonPayload = payload,
+            upsert = true,
+            onConflict = "id",
+            requireAuth = true
+        )
+        if (!res.isSuccess) {
+            val failedMessage = pendingMessage.copy(sendStatus = MessageSendStatus.FAILED)
+            upsertLocalMessage(failedMessage)
+            return Result.failure(IllegalStateException(res.errorMessage ?: "Send message failed"))
+        }
+
+        val sentMessage = pendingMessage.copy(sendStatus = MessageSendStatus.SENT)
+        upsertLocalMessage(sentMessage)
+
+        if (sentMessage.receiverId.isNotBlank()) {
+            val notifPayload = JSONObject().apply {
+                put("id", UUID.randomUUID().toString())
+                put("user_id", sentMessage.receiverId)
+                put("title", sentMessage.senderName)
+                put("body", sentMessage.text.take(120))
+                put("type", "message")
+                put("request_id", sentMessage.requestId)
+                put("read", false)
+            }.toString()
+            supabaseClient.postResult(SupabaseConfig.Tables.NOTIFICATIONS, notifPayload, requireAuth = true)
+        }
+
+        return Result.success(Unit)
+    }
+
+    override suspend fun retryFailedMessage(requestId: String, messageId: String): Result<Unit> {
+        val target = chatMessagesState.value[requestId]?.firstOrNull { it.id == messageId }
+            ?: allUserMessagesState.value.firstOrNull { it.id == messageId }
+            ?: return Result.failure(IllegalStateException("message_not_found"))
+        return sendMessage(target)
+    }
+
+    private fun upsertLocalMessage(msg: ChatMessage) {
+        val currentList = chatMessagesState.value[msg.requestId] ?: emptyList()
+        val updatedThread = if (currentList.any { it.id == msg.id }) {
+            currentList.map { if (it.id == msg.id) msg else it }
+        } else {
+            (currentList + msg).sortedBy { it.timestampMillis }
+        }
+        chatMessagesState.value = chatMessagesState.value.toMutableMap().apply {
+            put(msg.requestId, updatedThread)
+        }
+
+        val currentAll = allUserMessagesState.value
+        allUserMessagesState.value = if (currentAll.any { it.id == msg.id }) {
+            currentAll.map { if (it.id == msg.id) msg else it }
+        } else {
+            listOf(msg) + currentAll
+        }
+    }
+
+    override suspend fun createSupportTicket(ticket: SupportTicket): Result<Unit> {
+        val ticketId = if (ticket.id.isNotBlank()) ticket.id else UUID.randomUUID().toString()
+        val toSave = ticket.copy(id = ticketId)
+
+        val payload = JSONObject().apply {
+            put("id", ticketId)
+            put("user_id", toSave.userId)
+            put("user_name", toSave.userName)
+            put("user_email", toSave.userEmail)
+            put("subject", toSave.subject)
+            put("category", toSave.category)
+            put("message", toSave.message)
+            put("status", toSave.status)
+        }.toString()
+
+        val res = supabaseClient.postResult(SupabaseConfig.Tables.SUPPORT_TICKETS, payload, requireAuth = true)
+        return if (res.isSuccess) {
+            ticketsState.value = listOf(toSave) + ticketsState.value
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalStateException(res.errorMessage ?: "Ticket creation failed"))
+        }
+    }
+
+    override fun observeSupportTickets(): Flow<List<SupportTicket>> = ticketsState.asStateFlow()
+
+    override suspend fun resolveSupportTicket(ticketId: String): Result<Unit> {
+        val payload = JSONObject().apply { put("status", "resolved") }.toString()
+        val res = supabaseClient.patchResult(SupabaseConfig.Tables.SUPPORT_TICKETS, "id=eq.$ticketId", payload, requireAuth = true)
+        return if (res.isSuccess) {
+            ticketsState.value = ticketsState.value.map {
+                if (it.id == ticketId) it.copy(status = "resolved") else it
+            }
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalStateException(res.errorMessage ?: "Ticket resolve failed"))
+        }
+    }
+
+    override fun observeModerationReports(): Flow<List<ModerationReport>> = reportsState.asStateFlow()
+
+    override suspend fun resolveModerationReport(reportId: String): Result<Unit> {
+        reportsState.value = reportsState.value.map {
+            if (it.id == reportId) it.copy(status = "resolved") else it
+        }
+        return Result.success(Unit)
+    }
+
+    override fun observeUsers(): Flow<List<UserAccount>> = usersState.asStateFlow()
+
+    override suspend fun updateCraftsmanVerification(craftsmanId: String, verified: Boolean): Result<Unit> {
+        val payload = JSONObject().apply { put("verified", verified) }.toString()
+        val res = supabaseClient.patchResult(SupabaseConfig.Tables.CRAFTSMEN, "id=eq.$craftsmanId", payload, requireAuth = true)
+        return if (res.isSuccess) {
+            craftsmenState.value = craftsmenState.value.map {
+                if (it.id == craftsmanId) it.copy(verified = verified) else it
+            }
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalStateException(res.errorMessage ?: "Verification update failed"))
+        }
+    }
+
+    override suspend fun updateCraftsmanIban(craftsmanId: String, iban: String): Result<Unit> {
+        val payload = JSONObject().apply { put("iban", iban) }.toString()
+        val res = supabaseClient.patchResult(SupabaseConfig.Tables.CRAFTSMEN, "id=eq.$craftsmanId", payload, requireAuth = true)
+        return if (res.isSuccess) {
+            craftsmenState.value = craftsmenState.value.map {
+                if (it.id == craftsmanId) it.copy(iban = iban) else it
+            }
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalStateException(res.errorMessage ?: "IBAN save failed"))
+        }
+    }
+
+    override suspend fun cancelSubscription(craftsmanId: String): Result<Unit> {
+        val craftsmanPayload = JSONObject().apply {
+            put("subscription_status", "cancelled")
+            put("has_active_subscription", false)
+            put("trial_used", true)
+        }.toString()
+        val res = supabaseClient.patchResult(SupabaseConfig.Tables.CRAFTSMEN, "id=eq.$craftsmanId", craftsmanPayload, requireAuth = true)
+        if (!res.isSuccess) {
+            return Result.failure(IllegalStateException(res.errorMessage ?: "Cancel subscription failed"))
+        }
+
+        val subPayload = JSONObject().apply {
+            put("status", "cancelled")
+            put("has_active_subscription", false)
+            put("trial_used", true)
+        }.toString()
+        supabaseClient.patchResult(SupabaseConfig.Tables.SUBSCRIPTIONS, "craftsman_id=eq.$craftsmanId", subPayload, requireAuth = true)
+
+        craftsmenState.value = craftsmenState.value.map {
+            if (it.id == craftsmanId) {
+                it.copy(
+                    subscriptionStatus = "cancelled",
+                    hasActiveSubscription = false,
+                    trialUsed = true
+                )
+            } else it
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun activatePaidSubscription(craftsmanId: String): Result<Unit> {
+        // Reactivation NEVER resets the 14-day free trial — activates the €3/month plan directly.
+        val craftsmanPayload = JSONObject().apply {
+            put("subscription_status", "active")
+            put("has_active_subscription", true)
+            put("trial_used", true)
+        }.toString()
+        val res = supabaseClient.patchResult(SupabaseConfig.Tables.CRAFTSMEN, "id=eq.$craftsmanId", craftsmanPayload, requireAuth = true)
+        if (!res.isSuccess) {
+            return Result.failure(IllegalStateException(res.errorMessage ?: "Activate subscription failed"))
+        }
+
+        val subPayload = JSONObject().apply {
+            put("craftsman_id", craftsmanId)
+            put("status", "active")
+            put("plan_price_eur", 3.0)
+            put("has_active_subscription", true)
+            put("trial_used", true)
+        }.toString()
+        supabaseClient.postResult(
+            table = SupabaseConfig.Tables.SUBSCRIPTIONS,
+            jsonPayload = subPayload,
+            upsert = true,
+            onConflict = "craftsman_id",
+            requireAuth = true
+        )
+
+        craftsmenState.value = craftsmenState.value.map {
+            if (it.id == craftsmanId) {
+                it.copy(
+                    subscriptionStatus = "active",
+                    hasActiveSubscription = true,
+                    trialUsed = true
+                )
+            } else it
+        }
+        return Result.success(Unit)
+    }
+
+    override fun observeFavourites(): Flow<Set<String>> = favouritesState.asStateFlow()
+
+    override suspend fun toggleFavourite(craftsmanId: String, userId: String): Result<Unit> {
+        if (userId.isBlank()) return Result.failure(IllegalStateException("auth_required"))
+        val current = favouritesState.value.toMutableSet()
+        val adding = !current.contains(craftsmanId)
+
+        return if (adding) {
+            val payload = JSONObject().apply {
+                put("user_id", userId)
+                put("craftsman_id", craftsmanId)
+            }.toString()
+            val res = supabaseClient.postResult(
+                table = SupabaseConfig.Tables.FAVOURITES,
+                jsonPayload = payload,
+                upsert = true,
+                onConflict = "user_id,craftsman_id",
+                requireAuth = true
+            )
+            if (res.isSuccess) {
+                current.add(craftsmanId)
+                favouritesState.value = current
+                Result.success(Unit)
+            } else {
+                Result.failure(IllegalStateException(res.errorMessage ?: "Favourite add failed"))
+            }
+        } else {
+            val res = supabaseClient.deleteResult(
+                table = SupabaseConfig.Tables.FAVOURITES,
+                filterQuery = "user_id=eq.$userId&craftsman_id=eq.$craftsmanId",
+                requireAuth = true
+            )
+            if (res.isSuccess) {
+                current.remove(craftsmanId)
+                favouritesState.value = current
+                Result.success(Unit)
+            } else {
+                Result.failure(IllegalStateException(res.errorMessage ?: "Favourite remove failed"))
+            }
+        }
+    }
+
+    override suspend fun markNotificationRead(userId: String, notificationId: String): Result<Unit> {
+        NotificationCenter.markAsRead(notificationId)
+        if (userId.isBlank() || notificationId.isBlank()) return Result.success(Unit)
+        val payload = JSONObject().apply { put("read", true) }.toString()
+        val res = supabaseClient.patchResult(
+            table = SupabaseConfig.Tables.NOTIFICATIONS,
+            filterQuery = "id=eq.$notificationId&user_id=eq.$userId",
+            jsonPayload = payload,
+            requireAuth = true
+        )
+        return if (res.isSuccess) Result.success(Unit)
+        else Result.failure(IllegalStateException(res.errorMessage ?: "Notification update failed"))
+    }
+
+    override suspend fun markAllNotificationsRead(userId: String): Result<Unit> {
+        NotificationCenter.markAllAsRead()
+        if (userId.isBlank()) return Result.success(Unit)
+        val payload = JSONObject().apply { put("read", true) }.toString()
+        val res = supabaseClient.patchResult(
+            table = SupabaseConfig.Tables.NOTIFICATIONS,
+            filterQuery = "user_id=eq.$userId&read=eq.false",
+            jsonPayload = payload,
+            requireAuth = true
+        )
+        return if (res.isSuccess) Result.success(Unit)
+        else Result.failure(IllegalStateException(res.errorMessage ?: "Notification update failed"))
+    }
+
+    override suspend fun saveFcmTokenToProfile(userId: String, token: String): Result<Unit> {
+        if (userId.isBlank() || token.isBlank()) return Result.success(Unit)
+        val payload = JSONObject().apply { put("fcm_token", token) }.toString()
+        val res = supabaseClient.patchResult(SupabaseConfig.Tables.PROFILES, "id=eq.$userId", payload, requireAuth = true)
+        return if (res.isSuccess) Result.success(Unit)
+        else Result.failure(IllegalStateException(res.errorMessage ?: "FCM token update failed"))
+    }
+
+    override suspend fun checkAppUpdate(currentVersionCode: Int): AppVersionInfo? {
+        if (!SupabaseConfig.isConfigured) return null
+        val res = supabaseClient.getResult(
+            table = SupabaseConfig.Tables.APP_VERSIONS,
+            queryParams = "platform=eq.android&order=version_code.desc&limit=1&select=*",
+            requireAuth = false
+        )
+        if (!res.isSuccess || res.body.isNullOrBlank()) return null
+        return try {
+            val arr = JSONArray(res.body)
+            val obj = arr.optJSONObject(0) ?: return null
+            val remoteCode = obj.optInt("version_code", 0)
+            if (remoteCode <= currentVersionCode) return null
+            val downloadUrl = obj.optString("download_url")
+            if (downloadUrl.isBlank()) return null
+            AppVersionInfo(
+                versionCode = remoteCode,
+                versionName = obj.optString("version_name", "$remoteCode.0"),
+                downloadUrl = downloadUrl,
+                releaseNotesEs = obj.optString("release_notes_es"),
+                releaseNotesCa = obj.optString("release_notes_ca"),
+                releaseNotesEn = obj.optString("release_notes_en"),
+                isMandatory = obj.optBoolean("is_mandatory", false)
+            )
+        } catch (e: Exception) {
+            Log.w("OfiYaRepo", "checkAppUpdate parse error: ${e.message}")
+            null
+        }
+    }
+
+    private fun parseCraftsmenJson(json: String): List<Craftsman> {
+        val arr = JSONArray(json)
+        val result = mutableListOf<Craftsman>()
+        val now = System.currentTimeMillis()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val portfolioArr = obj.optJSONArray("portfolio_images")
+            val portfolio = mutableListOf<String>()
+            if (portfolioArr != null) {
+                for (j in 0 until portfolioArr.length()) {
+                    val url = portfolioArr.optString(j)
+                    if (url.isNotBlank()) portfolio.add(url)
+                }
+            }
+
+            val trialStart = IsoDateUtil.parseIsoToMillis(obj.optString("trial_started_at"))
+            val trialEnd = IsoDateUtil.parseIsoToMillis(obj.optString("trial_ends_at"))
+            val rawStatus = obj.optString("subscription_status", "trial")
+            val effectiveDaysLeft = if (trialEnd > now) {
+                ceil((trialEnd - now).toDouble() / (24.0 * 60.0 * 60.0 * 1000.0)).toInt()
+            } else 0
+            val resolvedStatus = if (rawStatus == "trial" && trialEnd > 0L && now > trialEnd) {
+                "expired"
+            } else {
+                rawStatus
+            }
+            val resolvedActive = obj.optBoolean("has_active_subscription", true) &&
+                (resolvedStatus == "active" || resolvedStatus == "trial")
+
+            result.add(
+                Craftsman(
+                    id = obj.optString("id"),
+                    userId = obj.optString("user_id"),
+                    name = obj.optString("name"),
+                    craft = obj.optString("craft", "plumber"),
+                    bio = obj.optString("bio"),
+                    city = obj.optString("city", "Madrid"),
+                    province = obj.optString("province", "Madrid"),
+                    postalCode = obj.optString("postal_code", "28001"),
+                    address = obj.optString("address"),
+                    latitude = obj.optDouble("latitude", 40.4168),
+                    longitude = obj.optDouble("longitude", -3.7038),
+                    rating = obj.optDouble("rating", 5.0),
+                    reviewCount = obj.optInt("review_count", 0),
+                    pricePerHour = obj.optDouble("price_per_hour", 35.0),
+                    verified = obj.optBoolean("verified", false),
+                    availability = obj.optString("availability", "available"),
+                    yearsExperience = obj.optInt("years_experience", 1),
+                    phone = obj.optString("phone"),
+                    portfolioImages = portfolio,
+                    serviceRadiusKm = obj.optDouble("service_radius_km", 35.0),
+                    hasActiveSubscription = resolvedActive,
+                    subscriptionStatus = resolvedStatus,
+                    trialStartedAtMillis = trialStart,
+                    trialEndsAtMillis = trialEnd,
+                    trialUsed = obj.optBoolean("trial_used", true),
+                    trialDaysRemaining = effectiveDaysLeft,
+                    iban = obj.optString("iban", "")
+                )
+            )
+        }
+        return result
+    }
+
+    private fun parseRequestsJson(json: String): List<ServiceRequest> {
+        val arr = JSONArray(json)
+        val result = mutableListOf<ServiceRequest>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            result.add(
+                ServiceRequest(
+                    id = obj.optString("id"),
+                    clientId = obj.optString("client_id"),
+                    clientName = obj.optString("client_name"),
+                    clientPhone = obj.optString("client_phone"),
+                    craftsmanId = obj.optString("craftsman_id"),
+                    craftsmanName = obj.optString("craftsman_name"),
+                    craft = obj.optString("craft", "plumber"),
+                    title = obj.optString("title"),
+                    description = obj.optString("description"),
+                    city = obj.optString("city", "Madrid"),
+                    postalCode = obj.optString("postal_code", "28001"),
+                    address = obj.optString("address"),
+                    preferredDate = obj.optString("preferred_date"),
+                    preferredTime = obj.optString("preferred_time"),
+                    urgency = obj.optString("urgency", "normal"),
+                    status = obj.optString("status", "pending"),
+                    completionCode = obj.optString("completion_code"),
+                    estimatedPrice = obj.optDouble("estimated_price", 60.0),
+                    createdAtMillis = IsoDateUtil.parseIsoToMillis(obj.optString("created_at"))
+                )
+            )
+        }
+        return result
+    }
+
+    private fun parseReviewsJson(json: String): List<Review> {
+        val arr = JSONArray(json)
+        val result = mutableListOf<Review>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            result.add(
+                Review(
+                    id = obj.optString("id"),
+                    requestId = obj.optString("request_id"),
+                    craftsmanId = obj.optString("craftsman_id"),
+                    clientId = obj.optString("client_id"),
+                    clientName = obj.optString("client_name"),
+                    rating = obj.optInt("rating", 5),
+                    comment = obj.optString("comment"),
+                    craft = obj.optString("craft"),
+                    createdAtMillis = IsoDateUtil.parseIsoToMillis(obj.optString("created_at"))
+                )
+            )
+        }
+        return result
+    }
+
+    private fun parseMessagesJson(json: String, fallbackReqId: String): List<ChatMessage> {
+        val arr = JSONArray(json)
+        val result = mutableListOf<ChatMessage>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            result.add(
+                ChatMessage(
+                    id = obj.optString("id"),
+                    requestId = obj.optString("request_id").ifBlank { fallbackReqId },
+                    senderId = obj.optString("sender_id"),
+                    receiverId = obj.optString("receiver_id"),
+                    senderName = obj.optString("sender_name"),
+                    text = obj.optString("text"),
+                    timestampMillis = IsoDateUtil.parseIsoToMillis(obj.optString("created_at")),
+                    isRead = obj.optBoolean("is_read", false),
+                    sendStatus = MessageSendStatus.SENT
+                )
+            )
+        }
+        return result
+    }
+
+    companion object {
+        fun buildConversationsList(
+            currentUserId: String,
+            messages: List<ChatMessage>,
+            requests: List<ServiceRequest>,
+            craftsmen: List<Craftsman>
+        ): List<ChatConversation> {
+            val groupedByReq = messages.groupBy { it.requestId }
+            val reqMap = requests.associateBy { it.id }
+            val craftsmanMap = craftsmen.associateBy { it.id }
+            val craftsmanByUserMap = craftsmen.associateBy { it.userId }
+
+            val allReqIds = (groupedByReq.keys + reqMap.keys).filter { it.isNotBlank() }.distinct()
+            return allReqIds.mapNotNull { reqId ->
+                val threadMsgs = groupedByReq[reqId].orEmpty().sortedByDescending { it.timestampMillis }
+                val latest = threadMsgs.firstOrNull()
+                val req = reqMap[reqId]
+
+                if (latest == null && req == null) return@mapNotNull null
+
+                val peerId = when {
+                    req != null -> if (req.clientId == currentUserId) req.craftsmanId else req.clientId
+                    latest != null -> if (latest.senderId == currentUserId) latest.receiverId else latest.senderId
+                    else -> ""
+                }
+                val directCraftsmanId = if (reqId.startsWith("direct_")) {
+                    reqId.removePrefix("direct_").substringBefore("_")
+                } else {
+                    ""
+                }
+                val craftsman = craftsmanMap[peerId]
+                    ?: craftsmanByUserMap[peerId]
+                    ?: craftsmanMap[directCraftsmanId]
+
+                val peerNameFromMsgs = threadMsgs.firstOrNull {
+                    it.senderId != currentUserId && it.senderName.isNotBlank()
+                }?.senderName
+
+                val peerName = when {
+                    req != null -> if (req.clientId == currentUserId) req.craftsmanName else req.clientName
+                    !peerNameFromMsgs.isNullOrBlank() -> peerNameFromMsgs
+                    craftsman != null -> craftsman.name
+                    else -> "OfiYa"
+                }
+
+                val peerPhone = when {
+                    req != null -> if (req.clientId == currentUserId) (craftsman?.phone ?: "") else req.clientPhone
+                    craftsman != null -> craftsman.phone
+                    else -> ""
+                }
+
+                val unreadCount = threadMsgs.count {
+                    it.receiverId == currentUserId &&
+                        !it.isRead &&
+                        it.sendStatus == MessageSendStatus.SENT
+                }
+
+                ChatConversation(
+                    requestId = reqId,
+                    peerId = peerId.ifBlank { craftsman?.userId?.ifBlank { craftsman.id }.orEmpty() },
+                    peerName = peerName.ifBlank { "OfiYa" },
+                    peerPhone = peerPhone,
+                    craft = req?.craft ?: craftsman?.craft ?: "plumber",
+                    lastMessage = latest?.text ?: req?.title.orEmpty(),
+                    lastTimestampMillis = latest?.timestampMillis ?: req?.createdAtMillis ?: 0L,
+                    unreadCount = unreadCount,
+                    requestTitle = req?.title.orEmpty(),
+                    requestStatus = req?.status.orEmpty()
+                )
+            }.sortedByDescending { it.lastTimestampMillis }
+        }
+    }
+
+    private fun parseNotificationsJson(json: String): List<OfiYaNotification> {
+        val arr = JSONArray(json)
+        val result = mutableListOf<OfiYaNotification>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            result.add(
+                OfiYaNotification(
+                    id = obj.optString("id"),
+                    userId = obj.optString("user_id"),
+                    title = obj.optString("title"),
+                    body = obj.optString("body"),
+                    type = obj.optString("type", "system"),
+                    requestId = obj.optString("request_id"),
+                    read = obj.optBoolean("read", false),
+                    timestampMillis = IsoDateUtil.parseIsoToMillis(obj.optString("created_at"))
+                )
+            )
+        }
+        return result
+    }
+
+    private fun parseProfilesJson(json: String): List<UserAccount> {
+        val arr = JSONArray(json)
+        val result = mutableListOf<UserAccount>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            result.add(
+                UserAccount(
+                    id = obj.optString("id"),
+                    email = obj.optString("email"),
+                    displayName = obj.optString("display_name"),
+                    role = obj.optString("role", "client"),
+                    photoUrl = obj.optString("photo_url"),
+                    phoneNumber = obj.optString("phone_number"),
+                    city = obj.optString("city", "Madrid"),
+                    postalCode = obj.optString("postal_code", "28001"),
+                    fcmToken = obj.optString("fcm_token"),
+                    notificationsEnabled = obj.optBoolean("notifications_enabled", true),
+                    createdAtMillis = IsoDateUtil.parseIsoToMillis(obj.optString("created_at"))
+                )
+            )
+        }
+        return result
+    }
+
+    private fun parseTicketsJson(json: String): List<SupportTicket> {
+        val arr = JSONArray(json)
+        val result = mutableListOf<SupportTicket>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            result.add(
+                SupportTicket(
+                    id = obj.optString("id"),
+                    userId = obj.optString("user_id"),
+                    userName = obj.optString("user_name"),
+                    userEmail = obj.optString("user_email"),
+                    subject = obj.optString("subject"),
+                    category = obj.optString("category", "technical"),
+                    message = obj.optString("message"),
+                    status = obj.optString("status", "open"),
+                    createdAtMillis = IsoDateUtil.parseIsoToMillis(obj.optString("created_at"))
+                )
+            )
+        }
+        return result
+    }
+}

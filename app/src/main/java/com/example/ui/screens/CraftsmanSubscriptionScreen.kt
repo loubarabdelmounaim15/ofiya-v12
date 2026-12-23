@@ -1,0 +1,449 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.localization.LocalStrings
+import com.example.model.Craftsman
+import com.example.ui.theme.AmberContainer
+import com.example.ui.theme.AmberDark
+import com.example.ui.theme.AmberLight
+import com.example.ui.theme.AmberPrimary
+import com.example.ui.theme.Charcoal600
+import com.example.ui.theme.Charcoal800
+import com.example.ui.theme.Charcoal900
+import com.example.ui.theme.CharcoalText
+import com.example.ui.theme.Cream100
+import com.example.ui.theme.Cream200
+import com.example.ui.theme.Cream300
+import com.example.ui.theme.Cream50
+import com.example.ui.theme.StatusSuccess
+import com.example.ui.theme.StatusWarning
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun CraftsmanSubscriptionScreen(
+    craftsman: Craftsman,
+    onBackClick: () -> Unit,
+    onSaveIban: (String) -> Unit,
+    onCancelSubscription: () -> Unit,
+    onActivatePaidPlan: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalStrings.current
+
+    // IBAN field intentionally starts empty unless user explicitly saves draft
+    var ibanInput by remember(craftsman.iban) { mutableStateOf(craftsman.iban) }
+    var isIbanSavedNotice by remember { mutableStateOf(false) }
+
+    val isProActive = craftsman.isProAccessAllowed()
+    val statusText = when {
+        craftsman.subscriptionStatus == "active" && isProActive -> strings.paidPlanActiveStatus
+        craftsman.subscriptionStatus == "trial" && isProActive ->
+            "${strings.trialDaysLeftPrefix}${craftsman.trialDaysRemaining}${strings.trialDaysLeftSuffix}"
+        craftsman.subscriptionStatus == "expired" -> strings.trialExpiredStatus
+        else -> strings.subscriptionPausedStatus
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = strings.subscriptionTitle,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBackClick) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = strings.back,
+                            tint = Color.White
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Charcoal900)
+            )
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = modifier
+                .fillMaxSize()
+                .background(Cream50)
+                .padding(innerPadding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Plan Banner Card (Harfi Charcoal & Amber)
+            item {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = Charcoal900),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(20.dp)) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = AmberPrimary
+                            ) {
+                                Text(
+                                    text = strings.subscriptionPlan.uppercase(),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                            Text(
+                                text = strings.subscriptionPrice,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AmberLight,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Text(
+                            text = strings.trialFreeHeadline,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = strings.trialFreeSubheadline,
+                            fontSize = 13.sp,
+                            color = Cream200,
+                            lineHeight = 18.sp
+                        )
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isProActive) AmberContainer else Cream200,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (isProActive) Icons.Default.CheckCircle else Icons.Default.Info,
+                                    contentDescription = null,
+                                    tint = if (isProActive) AmberDark else Charcoal600,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = statusText,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isProActive) AmberDark else CharcoalText,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Benefits Checklist
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Cream100),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = strings.benefitsTitle,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CharcoalText
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        val benefits = listOf(
+                            strings.benefit1,
+                            strings.benefit2,
+                            strings.benefit3,
+                            strings.benefit4,
+                            strings.benefit5
+                        )
+
+                        benefits.forEach { b ->
+                            Row(
+                                modifier = Modifier.padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = AmberPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = b,
+                                    fontSize = 13.sp,
+                                    color = Charcoal800
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Payment & Payouts IBAN Section (Left EMPTY placeholder only)
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Cream100),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.AccountBalance,
+                                contentDescription = null,
+                                tint = AmberPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = strings.paymentDetails,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CharcoalText
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xFFFEF3C7),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Info,
+                                    contentDescription = null,
+                                    tint = StatusWarning,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = strings.ibanNote,
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF92400E),
+                                    lineHeight = 16.sp
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Text(
+                            text = strings.ibanLabel,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = CharcoalText
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        OutlinedTextField(
+                            value = ibanInput,
+                            onValueChange = { ibanInput = it },
+                            placeholder = {
+                                Text(
+                                    text = strings.ibanPlaceholder,
+                                    fontSize = 13.sp,
+                                    color = Color(0xFFA8A29E)
+                                )
+                            },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("subscription_iban_input"),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Cream50,
+                                unfocusedContainerColor = Cream50,
+                                focusedIndicatorColor = AmberPrimary
+                            )
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            Button(
+                                onClick = {
+                                    onSaveIban(ibanInput)
+                                    isIbanSavedNotice = true
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("subscription_save_iban_button")
+                            ) {
+                                Text(
+                                    text = strings.saveIban,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+
+                        if (isIbanSavedNotice) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = strings.ibanSavedNotice,
+                                fontSize = 11.sp,
+                                color = StatusSuccess
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Subscription Cancellation or Renewal Action
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Cream100),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = strings.subscriptionManageTitle,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CharcoalText
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = strings.subscriptionManageDesc,
+                            fontSize = 12.sp,
+                            color = Charcoal600
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        if (isProActive) {
+                            OutlinedButton(
+                                onClick = onCancelSubscription,
+                                shape = RoundedCornerShape(10.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("subscription_cancel_button")
+                            ) {
+                                Text(
+                                    text = strings.cancelSubscription,
+                                    color = Color(0xFFDC2626),
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        } else {
+                            if (craftsman.trialUsed) {
+                                Text(
+                                    text = strings.trialAlreadyUsedNote,
+                                    fontSize = 11.sp,
+                                    color = Charcoal600
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+                            Button(
+                                onClick = onActivatePaidPlan,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("subscription_activate_paid_button")
+                            ) {
+                                Text(
+                                    text = strings.activatePaidPlanBtn,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

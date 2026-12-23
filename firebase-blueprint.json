@@ -1,0 +1,113 @@
+{
+  "entities": {
+    "users": {
+      "path": "users/{userId}",
+      "schema": {
+        "id": "string",
+        "email": "string",
+        "displayName": "string",
+        "role": "string",
+        "photoUrl": "string",
+        "phoneNumber": "string",
+        "city": "string",
+        "postalCode": "string",
+        "createdAt": "timestamp"
+      }
+    },
+    "craftsmen": {
+      "path": "craftsmen/{craftsmanId}",
+      "schema": {
+        "id": "string",
+        "userId": "string",
+        "name": "string",
+        "craft": "string",
+        "bio": "string",
+        "city": "string",
+        "province": "string",
+        "postalCode": "string",
+        "address": "string",
+        "latitude": "number",
+        "longitude": "number",
+        "rating": "number",
+        "reviewCount": "number",
+        "pricePerHour": "number",
+        "verified": "boolean",
+        "availability": "string",
+        "yearsExperience": "number",
+        "phone": "string",
+        "portfolioImages": "list",
+        "serviceRadiusKm": "number",
+        "hasActiveSubscription": "boolean",
+        "subscriptionStatus": "string",
+        "iban": "string",
+        "createdAt": "timestamp"
+      }
+    },
+    "requests": {
+      "path": "requests/{requestId}",
+      "schema": {
+        "id": "string",
+        "clientId": "string",
+        "clientName": "string",
+        "clientPhone": "string",
+        "craftsmanId": "string",
+        "craftsmanName": "string",
+        "craft": "string",
+        "title": "string",
+        "description": "string",
+        "city": "string",
+        "postalCode": "string",
+        "address": "string",
+        "preferredDate": "string",
+        "preferredTime": "string",
+        "urgency": "string",
+        "status": "string",
+        "estimatedPrice": "number",
+        "createdAt": "timestamp"
+      }
+    },
+    "reviews": {
+      "path": "reviews/{reviewId}",
+      "schema": {
+        "id": "string",
+        "requestId": "string",
+        "craftsmanId": "string",
+        "clientId": "string",
+        "clientName": "string",
+        "rating": "number",
+        "comment": "string",
+        "craft": "string",
+        "createdAt": "timestamp"
+      }
+    },
+    "chats": {
+      "path": "chats/{chatId}",
+      "schema": {
+        "id": "string",
+        "requestId": "string",
+        "clientId": "string",
+        "craftsmanId": "string",
+        "clientName": "string",
+        "craftsmanName": "string",
+        "craft": "string",
+        "lastMessage": "string",
+        "lastMessageSenderId": "string",
+        "lastMessageTimestamp": "timestamp"
+      }
+    },
+    "support_tickets": {
+      "path": "support_tickets/{ticketId}",
+      "schema": {
+        "id": "string",
+        "userId": "string",
+        "userName": "string",
+        "userEmail": "string",
+        "subject": "string",
+        "category": "string",
+        "message": "string",
+        "status": "string",
+        "createdAt": "timestamp"
+      }
+    }
+  }
+}

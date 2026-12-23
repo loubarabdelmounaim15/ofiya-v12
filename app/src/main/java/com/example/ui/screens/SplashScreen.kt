@@ -1,0 +1,168 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.localization.LocalStrings
+import com.example.ui.components.OfiYaBrandLogo
+import com.example.ui.theme.AmberLight
+import com.example.ui.theme.AmberPrimary
+import com.example.ui.theme.Charcoal800
+import com.example.ui.theme.Charcoal900
+import com.example.ui.theme.Charcoal950
+import com.example.ui.theme.Cream200
+import com.example.ui.theme.LocalReducedMotion
+import kotlinx.coroutines.delay
+
+@Composable
+fun SplashScreen(
+    onContinue: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalStrings.current
+    val reducedMotion = LocalReducedMotion.current
+    var visible by remember { mutableStateOf(false) }
+
+    val logoEntranceScale by animateFloatAsState(
+        targetValue = if (visible || reducedMotion) 1f else 0.72f,
+        animationSpec = if (reducedMotion) tween(0) else spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "splash_logo_entrance"
+    )
+    val logoAlpha by animateFloatAsState(
+        targetValue = if (visible || reducedMotion) 1f else 0f,
+        animationSpec = tween(if (reducedMotion) 0 else 550, easing = FastOutSlowInEasing),
+        label = "splash_logo_alpha"
+    )
+
+    LaunchedEffect(Unit) {
+        visible = true
+        delay(if (reducedMotion) 1200 else 2400)
+        onContinue()
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(Charcoal800, Charcoal900, Charcoal950)
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(24.dp)
+        ) {
+            // Exact decorated gold "O" + house roof + "OfiYa" gold lettering on dark charcoal
+            OfiYaBrandLogo(
+                size = 196.dp,
+                animatedHalo = true,
+                borderWidth = 2.5.dp,
+                modifier = Modifier
+                    .scale(logoEntranceScale)
+                    .alpha(logoAlpha)
+                    .testTag("splash_ofiya_logo")
+            )
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            AnimatedVisibility(
+                visible = visible,
+                enter = fadeIn(tween(600, delayMillis = 180)) +
+                    slideInVertically(tween(600, delayMillis = 180)) { it / 2 }
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = Charcoal800
+                    ) {
+                        Text(
+                            text = "ESPAÑA",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AmberLight,
+                            letterSpacing = 2.5.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Text(
+                        text = strings.slogan,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Cream200,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Spacer(modifier = Modifier.height(34.dp))
+
+                    Button(
+                        onClick = onContinue,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AmberPrimary,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth(0.76f)
+                            .height(50.dp)
+                            .testTag("splash_continue_button")
+                    ) {
+                        Text(
+                            text = strings.exploreOfiYa,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,625 @@
+package com.example
+
+import android.app.Activity
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
+import com.example.auth.AuthErrorKey
+import com.example.auth.AuthManager
+import com.example.auth.SessionTokenStore
+import com.example.data.OfiYaRepository
+import com.example.data.SupabaseOfiYaRepository
+import com.example.localization.AppLanguage
+import com.example.model.AppVersionInfo
+import com.example.model.ChatMessage
+import com.example.model.Review
+import com.example.model.ServiceRequest
+import com.example.model.SupportTicket
+import com.example.model.UserAccount
+import com.example.notifications.NotificationCenter
+import com.example.notifications.PushDeepLink
+import com.example.supabase.SupabaseClient
+import com.example.supabase.SupabaseRealtimeClient
+import com.example.update.ApkUpdateState
+import com.example.update.ManualUpdateCheckStatus
+import com.example.update.UpdateManager
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+sealed class NavRoute {
+    object Splash : NavRoute()
+    object Onboarding : NavRoute()
+    object Auth : NavRoute()
+    object Main : NavRoute()
+    data class CraftsmanDetail(val craftsmanId: String) : NavRoute()
+    data class NewBooking(val craftsmanId: String) : NavRoute()
+    data class Chat(
+        val reqId: String,
+        val title: String,
+        val phone: String,
+        val peerId: String
+    ) : NavRoute()
+    object CraftsmanSubscription : NavRoute()
+    object Notifications : NavRoute()
+    object Favourites : NavRoute()
+    object Conversations : NavRoute()
+}
+
+class OfiYaViewModel(
+    application: Application,
+    private val savedStateHandle: SavedStateHandle
+) : AndroidViewModel(application) {
+
+    private val tokenStore = SessionTokenStore(application)
+    private var refreshCallback: (suspend () -> Boolean)? = null
+    private val supabaseClient = SupabaseClient(
+        accessTokenProvider = { tokenStore.accessToken },
+        onUnauthorizedRefresh = { refreshCallback?.invoke() ?: false }
+    )
+    val authManager: AuthManager = AuthManager(application, tokenStore, supabaseClient).also { mgr ->
+        refreshCallback = { mgr.refreshSessionIfNeeded() }
+    }
+    val repository: OfiYaRepository = SupabaseOfiYaRepository(application, supabaseClient)
+
+    val updateManager: UpdateManager = UpdateManager(application)
+
+    private val realtimeClient = SupabaseRealtimeClient(
+        accessTokenProvider = { tokenStore.accessToken },
+        onMessagesChanged = { changedReqId ->
+            val route = _currentRoute.value
+            if (route is NavRoute.Chat && (changedReqId == null || changedReqId == route.reqId)) {
+                repository.loadChatMessages(route.reqId)
+            }
+            currentUser.value?.id?.let { uid ->
+                repository.refreshConversations(uid)
+            }
+        }
+    )
+
+    val isRealtimeConnected: StateFlow<Boolean> = realtimeClient.isConnected
+    val downloadState: StateFlow<ApkUpdateState> = updateManager.downloadState
+
+    val currentUser: StateFlow<UserAccount?> = authManager.currentUser
+    val currentLanguage: StateFlow<AppLanguage> = authManager.currentLanguage
+    val hasSeenOnboarding: StateFlow<Boolean> = authManager.hasSeenOnboarding
+    val authLoading: StateFlow<Boolean> = authManager.isLoading
+    val authError: StateFlow<AuthErrorKey> = authManager.authError
+    val authInfoNeedsEmailCheck: StateFlow<Boolean> = authManager.authInfoNeedsEmailCheck
+
+    val isCatalogLoading: StateFlow<Boolean> = repository.isLoading
+    val hasCatalogError: StateFlow<Boolean> = repository.hasLoadError
+
+    private val _selectedTab = MutableStateFlow(savedStateHandle.get<Int>(KEY_SELECTED_TAB) ?: 0)
+    val selectedTab: StateFlow<Int> = _selectedTab.asStateFlow()
+
+    private val _currentRoute = MutableStateFlow(restoreSavedRoute())
+    val currentRoute: StateFlow<NavRoute> = _currentRoute.asStateFlow()
+
+    private val _appUpdateInfo = MutableStateFlow<AppVersionInfo?>(null)
+    val appUpdateInfo: StateFlow<AppVersionInfo?> = _appUpdateInfo.asStateFlow()
+
+    private val _updateDismissed = MutableStateFlow(false)
+    val updateDismissed: StateFlow<Boolean> = _updateDismissed.asStateFlow()
+
+    private val _manualUpdateCheckStatus = MutableStateFlow(ManualUpdateCheckStatus.IDLE)
+    val manualUpdateCheckStatus: StateFlow<ManualUpdateCheckStatus> = _manualUpdateCheckStatus.asStateFlow()
+
+    private val _actionErrorKey = MutableStateFlow<String?>(null)
+    val actionErrorKey: StateFlow<String?> = _actionErrorKey.asStateFlow()
+
+    private var chatPollingJob: Job? = null
+    private var lastSyncedUserId: String? = null
+
+    init {
+        NotificationCenter.initFcm(application)
+        viewModelScope.launch {
+            launch { repository.refreshPublicCatalog() }
+            launch { checkForUpdates(manual = false) }
+            launch {
+                val restored = authManager.restoreSession()
+                if (restored != null && _currentRoute.value is NavRoute.Auth) {
+                    navigateTo(NavRoute.Main)
+                }
+            }
+        }
+
+        // Watch authenticated user changes & automatically load/clear workspace data + Realtime socket
+        viewModelScope.launch {
+            currentUser.collect { user ->
+                if (user != null) {
+                    realtimeClient.connect()
+                    if (lastSyncedUserId != user.id) {
+                        lastSyncedUserId = user.id
+                        repository.refreshPublicCatalog()
+                        repository.refreshUserWorkspace(user.id, user.role)
+                    }
+                } else {
+                    lastSyncedUserId = null
+                    realtimeClient.disconnect()
+                    repository.clearUserWorkspaceData()
+                }
+            }
+        }
+    }
+
+    fun checkUpdatesManually() {
+        viewModelScope.launch {
+            checkForUpdates(manual = true)
+        }
+    }
+
+    private suspend fun checkForUpdates(manual: Boolean) {
+        if (manual) {
+            _manualUpdateCheckStatus.value = ManualUpdateCheckStatus.CHECKING
+        }
+        try {
+            val rcDeferred = viewModelScope.async {
+                runCatching {
+                    updateManager.fetchRemoteConfigCandidate(
+                        currentVersionCode = BuildConfig.VERSION_CODE,
+                        forceRefresh = manual
+                    )
+                }.getOrNull()
+            }
+            val sbDeferred = viewModelScope.async {
+                runCatching {
+                    repository.checkAppUpdate(BuildConfig.VERSION_CODE)
+                }.getOrNull()
+            }
+            val best = UpdateManager.pickBestUpdateCandidate(
+                currentVersionCode = BuildConfig.VERSION_CODE,
+                remoteConfigCandidate = rcDeferred.await(),
+                supabaseCandidate = sbDeferred.await()
+            )
+            if (best != null) {
+                _appUpdateInfo.value = best
+                _updateDismissed.value = false
+                if (manual) {
+                    _manualUpdateCheckStatus.value = ManualUpdateCheckStatus.UPDATE_FOUND
+                }
+            } else if (manual) {
+                _manualUpdateCheckStatus.value = ManualUpdateCheckStatus.UP_TO_DATE
+            }
+        } catch (_: Exception) {
+            if (manual) {
+                _manualUpdateCheckStatus.value = ManualUpdateCheckStatus.ERROR
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val info = _appUpdateInfo.value ?: return
+        viewModelScope.launch {
+            updateManager.downloadAndInstallApk(info.downloadUrl)
+        }
+    }
+
+    fun retryInstallIfPermitted() {
+        val fallbackUrl = _appUpdateInfo.value?.downloadUrl.orEmpty()
+        when (val state = updateManager.downloadState.value) {
+            is ApkUpdateState.NeedsInstallPermission -> {
+                updateManager.launchInstallerForFile(state.apkFile, fallbackUrl)
+            }
+            is ApkUpdateState.ReadyToInstall -> {
+                updateManager.launchInstallerForFile(state.apkFile, fallbackUrl)
+            }
+            else -> Unit
+        }
+    }
+
+    fun openInstallUnknownAppsSettings() {
+        updateManager.openInstallUnknownAppsSettings()
+    }
+
+    fun dismissOptionalUpdate() {
+        if (_appUpdateInfo.value?.isMandatory != true) {
+            _updateDismissed.value = true
+            updateManager.resetDownloadState()
+        }
+    }
+
+    fun clearActionError() {
+        _actionErrorKey.value = null
+    }
+
+    fun navigateTo(route: NavRoute) {
+        _currentRoute.value = route
+        persistRoute(route)
+        if (route is NavRoute.Chat) {
+            startChatPolling(route.reqId)
+        } else {
+            stopChatPolling()
+        }
+    }
+
+    fun selectTab(index: Int) {
+        _selectedTab.value = index
+        savedStateHandle[KEY_SELECTED_TAB] = index
+    }
+
+    fun onSplashFinished() {
+        // Avoid overriding restored route after rotation if user already left Splash
+        if (_currentRoute.value !is NavRoute.Splash) return
+        val next = when {
+            currentUser.value != null -> NavRoute.Main
+            !hasSeenOnboarding.value -> NavRoute.Onboarding
+            else -> NavRoute.Auth
+        }
+        navigateTo(next)
+    }
+
+    fun onOnboardingFinished() {
+        authManager.completeOnboarding()
+        navigateTo(if (currentUser.value != null) NavRoute.Main else NavRoute.Auth)
+    }
+
+    fun signInWithEmail(email: String, password: String) {
+        viewModelScope.launch {
+            val res = authManager.signInWithEmail(email, password)
+            if (res.isSuccess) {
+                val user = res.getOrNull()
+                val tab = if (user?.role == "craftsman" || user?.role == "admin") 3 else 0
+                selectTab(tab)
+                navigateTo(NavRoute.Main)
+            }
+        }
+    }
+
+    fun signUpWithEmail(
+        role: String,
+        fullName: String,
+        email: String,
+        password: String,
+        phone: String,
+        city: String,
+        postalCode: String,
+        craft: String,
+        hourlyRate: Double
+    ) {
+        viewModelScope.launch {
+            val res = authManager.signUpWithEmail(
+                role = role,
+                fullName = fullName,
+                email = email,
+                password = password,
+                phone = phone,
+                city = city,
+                postalCode = postalCode,
+                craft = craft,
+                hourlyRate = hourlyRate
+            )
+            if (res.isSuccess) {
+                val user = res.getOrNull()
+                val tab = if (user?.role == "craftsman") 3 else 0
+                selectTab(tab)
+                navigateTo(NavRoute.Main)
+            }
+        }
+    }
+
+    fun signInWithGoogle(activity: Activity, role: String) {
+        viewModelScope.launch {
+            val res = authManager.signInWithGoogle(activity, role)
+            if (res.isSuccess) {
+                val user = res.getOrNull()
+                val tab = if (user?.role == "craftsman" || user?.role == "admin") 3 else 0
+                selectTab(tab)
+                navigateTo(NavRoute.Main)
+            }
+        }
+    }
+
+    fun signOut() {
+        stopChatPolling()
+        realtimeClient.disconnect()
+        authManager.signOut()
+        selectTab(0)
+        navigateTo(NavRoute.Auth)
+    }
+
+    fun refreshAll() {
+        viewModelScope.launch {
+            repository.refreshPublicCatalog()
+            currentUser.value?.let { user ->
+                repository.refreshUserWorkspace(user.id, user.role)
+            }
+        }
+    }
+
+    fun syncFcmTokenIfNeeded(token: String) {
+        val user = currentUser.value ?: return
+        if (token.isNotBlank() && user.fcmToken != token) {
+            authManager.updateFcmToken(token)
+            viewModelScope.launch {
+                repository.saveFcmTokenToProfile(user.id, token)
+            }
+        }
+    }
+
+    fun handleDeepLink(deepLink: PushDeepLink?) {
+        if (deepLink == null || currentUser.value == null) return
+        viewModelScope.launch {
+            currentUser.value?.let { repository.refreshUserWorkspace(it.id, it.role) }
+            when (deepLink.type) {
+                "message" -> {
+                    if (deepLink.requestId.isNotBlank()) {
+                        navigateTo(
+                            NavRoute.Chat(
+                                reqId = deepLink.requestId,
+                                title = deepLink.senderName.ifBlank { "OfiYa" },
+                                phone = deepLink.senderPhone,
+                                peerId = deepLink.craftsmanId
+                            )
+                        )
+                    } else {
+                        navigateTo(NavRoute.Conversations)
+                    }
+                }
+                "request" -> {
+                    val isPro = currentUser.value?.role == "craftsman"
+                    selectTab(if (isPro) 3 else 2)
+                    navigateTo(NavRoute.Main)
+                }
+                "subscription" -> {
+                    navigateTo(NavRoute.CraftsmanSubscription)
+                }
+                else -> {
+                    navigateTo(NavRoute.Notifications)
+                }
+            }
+        }
+    }
+
+    fun loadCraftsmanReviews(craftsmanId: String) {
+        viewModelScope.launch {
+            repository.loadReviewsForCraftsman(craftsmanId)
+        }
+    }
+
+    fun createRequest(request: ServiceRequest) {
+        viewModelScope.launch {
+            val res = repository.createRequest(request)
+            if (res.isFailure) {
+                _actionErrorKey.value = "network"
+            }
+        }
+    }
+
+    fun updateRequestStatus(requestId: String, newStatus: String) {
+        viewModelScope.launch {
+            val res = repository.updateRequestStatus(requestId, newStatus)
+            if (res.isFailure) {
+                val msg = res.exceptionOrNull()?.message
+                _actionErrorKey.value = if (msg == "subscription_required") "subscription_required" else "network"
+            }
+        }
+    }
+
+    suspend fun completeRequestWithCode(requestId: String, enteredCode: String): Result<Unit> {
+        val res = repository.completeRequestWithCode(requestId, enteredCode)
+        if (res.isFailure) {
+            val msg = res.exceptionOrNull()?.message
+            if (msg == "subscription_required") {
+                _actionErrorKey.value = "subscription_required"
+            }
+        }
+        return res
+    }
+
+    fun addReview(review: Review) {
+        viewModelScope.launch {
+            repository.addReview(review)
+        }
+    }
+
+    fun sendMessage(requestId: String, receiverId: String, text: String) {
+        val user = currentUser.value ?: return
+        viewModelScope.launch {
+            repository.sendMessage(
+                ChatMessage(
+                    requestId = requestId,
+                    senderId = user.id,
+                    receiverId = receiverId,
+                    senderName = user.displayName,
+                    text = text
+                )
+            )
+        }
+    }
+
+    fun loadOlderChatMessages(requestId: String) {
+        viewModelScope.launch {
+            repository.loadOlderMessages(requestId)
+        }
+    }
+
+    fun retryFailedMessage(requestId: String, messageId: String) {
+        viewModelScope.launch {
+            repository.retryFailedMessage(requestId, messageId)
+        }
+    }
+
+    fun markConversationRead(requestId: String) {
+        val uid = currentUser.value?.id ?: return
+        viewModelScope.launch {
+            repository.markConversationMessagesRead(requestId, uid)
+        }
+    }
+
+    fun toggleFavourite(craftsmanId: String) {
+        val uid = currentUser.value?.id ?: return
+        viewModelScope.launch {
+            repository.toggleFavourite(craftsmanId, uid)
+        }
+    }
+
+    fun markSingleNotificationRead(notificationId: String) {
+        val uid = currentUser.value?.id ?: ""
+        viewModelScope.launch {
+            repository.markNotificationRead(uid, notificationId)
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        val uid = currentUser.value?.id ?: ""
+        viewModelScope.launch {
+            repository.markAllNotificationsRead(uid)
+        }
+    }
+
+    fun updateCraftsmanProfile(
+        craftsmanId: String,
+        bio: String,
+        pricePerHour: Double,
+        city: String,
+        postalCode: String,
+        serviceRadiusKm: Double,
+        availability: String,
+        newPortfolioUrl: String?
+    ) {
+        viewModelScope.launch {
+            repository.updateCraftsmanProfile(
+                craftsmanId, bio, pricePerHour, city, postalCode, serviceRadiusKm, availability, newPortfolioUrl
+            )
+        }
+    }
+
+    fun updateCraftsmanIban(craftsmanId: String, iban: String) {
+        viewModelScope.launch {
+            repository.updateCraftsmanIban(craftsmanId, iban)
+        }
+    }
+
+    fun cancelSubscription(craftsmanId: String) {
+        viewModelScope.launch {
+            repository.cancelSubscription(craftsmanId)
+        }
+    }
+
+    fun activatePaidSubscription(craftsmanId: String) {
+        viewModelScope.launch {
+            repository.activatePaidSubscription(craftsmanId)
+        }
+    }
+
+    fun verifyCraftsman(craftsmanId: String, verified: Boolean) {
+        viewModelScope.launch {
+            repository.updateCraftsmanVerification(craftsmanId, verified)
+        }
+    }
+
+    fun createSupportTicket(ticket: SupportTicket) {
+        viewModelScope.launch {
+            repository.createSupportTicket(ticket)
+        }
+    }
+
+    fun resolveSupportTicket(ticketId: String) {
+        viewModelScope.launch {
+            repository.resolveSupportTicket(ticketId)
+        }
+    }
+
+    fun resolveModerationReport(reportId: String) {
+        viewModelScope.launch {
+            repository.resolveModerationReport(reportId)
+        }
+    }
+
+    private fun startChatPolling(requestId: String) {
+        chatPollingJob?.cancel()
+        chatPollingJob = viewModelScope.launch {
+            while (isActive) {
+                repository.loadChatMessages(requestId)
+                delay(4000L)
+            }
+        }
+    }
+
+    private fun stopChatPolling() {
+        chatPollingJob?.cancel()
+        chatPollingJob = null
+    }
+
+    private fun persistRoute(route: NavRoute) {
+        when (route) {
+            is NavRoute.Splash -> savedStateHandle[KEY_ROUTE_TYPE] = "splash"
+            is NavRoute.Onboarding -> savedStateHandle[KEY_ROUTE_TYPE] = "onboarding"
+            is NavRoute.Auth -> savedStateHandle[KEY_ROUTE_TYPE] = "auth"
+            is NavRoute.Main -> savedStateHandle[KEY_ROUTE_TYPE] = "main"
+            is NavRoute.CraftsmanDetail -> {
+                savedStateHandle[KEY_ROUTE_TYPE] = "detail"
+                savedStateHandle[KEY_ARG_ID] = route.craftsmanId
+            }
+            is NavRoute.NewBooking -> {
+                savedStateHandle[KEY_ROUTE_TYPE] = "booking"
+                savedStateHandle[KEY_ARG_ID] = route.craftsmanId
+            }
+            is NavRoute.Chat -> {
+                savedStateHandle[KEY_ROUTE_TYPE] = "chat"
+                savedStateHandle[KEY_ARG_ID] = route.reqId
+                savedStateHandle[KEY_CHAT_TITLE] = route.title
+                savedStateHandle[KEY_CHAT_PHONE] = route.phone
+                savedStateHandle[KEY_CHAT_PEER] = route.peerId
+            }
+            is NavRoute.CraftsmanSubscription -> savedStateHandle[KEY_ROUTE_TYPE] = "subscription"
+            is NavRoute.Notifications -> savedStateHandle[KEY_ROUTE_TYPE] = "notifications"
+            is NavRoute.Favourites -> savedStateHandle[KEY_ROUTE_TYPE] = "favourites"
+            is NavRoute.Conversations -> savedStateHandle[KEY_ROUTE_TYPE] = "conversations"
+        }
+    }
+
+    private fun restoreSavedRoute(): NavRoute {
+        return when (savedStateHandle.get<String>(KEY_ROUTE_TYPE)) {
+            "onboarding" -> NavRoute.Onboarding
+            "auth" -> NavRoute.Auth
+            "main" -> NavRoute.Main
+            "detail" -> {
+                val cid = savedStateHandle.get<String>(KEY_ARG_ID).orEmpty()
+                if (cid.isNotBlank()) NavRoute.CraftsmanDetail(cid) else NavRoute.Main
+            }
+            "booking" -> {
+                val cid = savedStateHandle.get<String>(KEY_ARG_ID).orEmpty()
+                if (cid.isNotBlank()) NavRoute.NewBooking(cid) else NavRoute.Main
+            }
+            "chat" -> {
+                val reqId = savedStateHandle.get<String>(KEY_ARG_ID).orEmpty()
+                if (reqId.isNotBlank()) {
+                    NavRoute.Chat(
+                        reqId = reqId,
+                        title = savedStateHandle.get<String>(KEY_CHAT_TITLE).orEmpty(),
+                        phone = savedStateHandle.get<String>(KEY_CHAT_PHONE).orEmpty(),
+                        peerId = savedStateHandle.get<String>(KEY_CHAT_PEER).orEmpty()
+                    )
+                } else NavRoute.Main
+            }
+            "subscription" -> NavRoute.CraftsmanSubscription
+            "notifications" -> NavRoute.Notifications
+            "favourites" -> NavRoute.Favourites
+            "conversations" -> NavRoute.Conversations
+            else -> if (tokenStore.loadCachedUser() != null) NavRoute.Main else NavRoute.Splash
+        }
+    }
+
+    override fun onCleared() {
+        stopChatPolling()
+        realtimeClient.disconnect()
+        super.onCleared()
+    }
+
+    companion object {
+        private const val KEY_ROUTE_TYPE = "nav_route_type"
+        private const val KEY_SELECTED_TAB = "nav_selected_tab"
+        private const val KEY_ARG_ID = "nav_arg_id"
+        private const val KEY_CHAT_TITLE = "nav_chat_title"
+        private const val KEY_CHAT_PHONE = "nav_chat_phone"
+        private const val KEY_CHAT_PEER = "nav_chat_peer"
+    }
+}

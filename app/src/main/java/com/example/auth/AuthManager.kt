@@ -1,0 +1,874 @@
+package com.example.auth
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
+import android.util.Log
+import androidx.credentials.CredentialManager
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
+import com.example.data.SpainData
+import com.example.localization.AppLanguage
+import com.example.model.UserAccount
+import com.example.notifications.NotificationCenter
+import com.example.supabase.SupabaseClient
+import com.example.supabase.SupabaseConfig
+import com.example.supabase.SupabaseHttpResult
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+enum class AuthErrorKey {
+    NONE,
+    INVALID_CREDENTIALS,
+    EMAIL_TAKEN,
+    MISSING_FIELDS,
+    WEAK_PASSWORD,
+    GOOGLE_UNAVAILABLE,
+    GOOGLE_NO_ACCOUNT,
+    GOOGLE_CLIENT_ID_MISSING,
+    GOOGLE_PROVIDER_DISABLED,
+    SUPABASE_NOT_CONFIGURED,
+    CHECK_EMAIL_CONFIRMATION,
+    NETWORK,
+    UNKNOWN
+}
+
+class SessionTokenStore(context: Context) {
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences("ofiya_prefs", Context.MODE_PRIVATE)
+
+    @Volatile
+    var accessToken: String? = prefs.getString(KEY_ACCESS_TOKEN, null)
+        private set
+
+    @Volatile
+    var refreshToken: String? = prefs.getString(KEY_REFRESH_TOKEN, null)
+        private set
+
+    @Volatile
+    var expiresAtEpochSec: Long = prefs.getLong(KEY_EXPIRES_AT, 0L)
+        private set
+
+    @Volatile
+    var userId: String? = prefs.getString(KEY_USER_ID, null)
+        private set
+
+    var hasSeenOnboarding: Boolean
+        get() = prefs.getBoolean(KEY_ONBOARDING, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_ONBOARDING, value).apply()
+        }
+
+    var languageCode: String
+        get() = prefs.getString(KEY_LANGUAGE, AppLanguage.ES.code) ?: AppLanguage.ES.code
+        set(value) {
+            prefs.edit().putString(KEY_LANGUAGE, value).apply()
+        }
+
+    fun saveSession(accessToken: String, refreshToken: String, expiresAtEpochSec: Long, userId: String) {
+        this.accessToken = accessToken
+        this.refreshToken = refreshToken
+        this.expiresAtEpochSec = expiresAtEpochSec
+        this.userId = userId
+        prefs.edit()
+            .putString(KEY_ACCESS_TOKEN, accessToken)
+            .putString(KEY_REFRESH_TOKEN, refreshToken)
+            .putLong(KEY_EXPIRES_AT, expiresAtEpochSec)
+            .putString(KEY_USER_ID, userId)
+            .apply()
+    }
+
+    fun saveCachedUser(user: UserAccount) {
+        val json = JSONObject().apply {
+            put("id", user.id)
+            put("email", user.email)
+            put("display_name", user.displayName)
+            put("role", user.role)
+            put("photo_url", user.photoUrl)
+            put("phone_number", user.phoneNumber)
+            put("city", user.city)
+            put("postal_code", user.postalCode)
+            put("fcm_token", user.fcmToken)
+            put("notifications_enabled", user.notificationsEnabled)
+            put("created_at_millis", user.createdAtMillis)
+        }.toString()
+        prefs.edit().putString(KEY_CACHED_USER, json).apply()
+    }
+
+    fun loadCachedUser(): UserAccount? {
+        val raw = prefs.getString(KEY_CACHED_USER, null) ?: return null
+        return try {
+            val obj = JSONObject(raw)
+            val uid = obj.optString("id")
+            if (uid.isBlank()) return null
+            UserAccount(
+                id = uid,
+                email = obj.optString("email"),
+                displayName = obj.optString("display_name"),
+                role = obj.optString("role", "client"),
+                photoUrl = obj.optString("photo_url"),
+                phoneNumber = obj.optString("phone_number"),
+                city = obj.optString("city", "Madrid"),
+                postalCode = obj.optString("postal_code", "28001"),
+                fcmToken = obj.optString("fcm_token"),
+                notificationsEnabled = obj.optBoolean("notifications_enabled", true),
+                createdAtMillis = obj.optLong("created_at_millis", System.currentTimeMillis())
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun clearSession() {
+        accessToken = null
+        refreshToken = null
+        expiresAtEpochSec = 0L
+        userId = null
+        prefs.edit()
+            .remove(KEY_ACCESS_TOKEN)
+            .remove(KEY_REFRESH_TOKEN)
+            .remove(KEY_EXPIRES_AT)
+            .remove(KEY_USER_ID)
+            .remove(KEY_CACHED_USER)
+            .apply()
+    }
+
+    companion object {
+        private const val KEY_ACCESS_TOKEN = "access_token"
+        private const val KEY_REFRESH_TOKEN = "refresh_token"
+        private const val KEY_EXPIRES_AT = "expires_at_epoch_sec"
+        private const val KEY_USER_ID = "user_id"
+        private const val KEY_ONBOARDING = "has_seen_onboarding"
+        private const val KEY_LANGUAGE = "language_code"
+        private const val KEY_CACHED_USER = "cached_user_json"
+    }
+}
+
+class AuthManager(
+    private val context: Context,
+    private val tokenStore: SessionTokenStore,
+    private val supabaseClient: SupabaseClient
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val refreshMutex = Mutex()
+    private val credentialManager: CredentialManager by lazy { CredentialManager.create(context) }
+
+    private val _currentUser = MutableStateFlow<UserAccount?>(tokenStore.loadCachedUser())
+    val currentUser: StateFlow<UserAccount?> = _currentUser.asStateFlow()
+
+    private val _currentLanguage = MutableStateFlow(
+        AppLanguage.entries.firstOrNull { it.code == tokenStore.languageCode } ?: AppLanguage.ES
+    )
+    val currentLanguage: StateFlow<AppLanguage> = _currentLanguage.asStateFlow()
+
+    private val _hasSeenOnboarding = MutableStateFlow(tokenStore.hasSeenOnboarding)
+    val hasSeenOnboarding: StateFlow<Boolean> = _hasSeenOnboarding.asStateFlow()
+
+    private val _isLoading = MutableStateFlow(false)
+    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
+    private val _authError = MutableStateFlow(AuthErrorKey.NONE)
+    val authError: StateFlow<AuthErrorKey> = _authError.asStateFlow()
+
+    private val _authInfoNeedsEmailCheck = MutableStateFlow(false)
+    val authInfoNeedsEmailCheck: StateFlow<Boolean> = _authInfoNeedsEmailCheck.asStateFlow()
+
+    fun clearAuthFeedback() {
+        _authError.value = AuthErrorKey.NONE
+        _authInfoNeedsEmailCheck.value = false
+    }
+
+    fun completeOnboarding() {
+        tokenStore.hasSeenOnboarding = true
+        _hasSeenOnboarding.value = true
+    }
+
+    fun setLanguage(language: AppLanguage) {
+        tokenStore.languageCode = language.code
+        _currentLanguage.value = language
+    }
+
+    suspend fun restoreSession(): UserAccount? {
+        val access = tokenStore.accessToken
+        val refresh = tokenStore.refreshToken
+        if (access.isNullOrBlank() && refresh.isNullOrBlank()) {
+            _currentUser.value = null
+            return null
+        }
+
+        val nowSec = System.currentTimeMillis() / 1000L
+        if (access.isNullOrBlank() || nowSec >= tokenStore.expiresAtEpochSec - 30L) {
+            val refreshed = refreshSessionIfNeeded()
+            if (!refreshed && tokenStore.loadCachedUser() == null) {
+                return null
+            }
+        }
+
+        val uid = tokenStore.userId ?: return tokenStore.loadCachedUser()
+        val fetched = fetchAuthoritativeProfile(uid)
+        if (fetched != null) {
+            tokenStore.saveCachedUser(fetched)
+            _currentUser.value = fetched
+            return fetched
+        }
+        return _currentUser.value
+    }
+
+    suspend fun refreshSessionIfNeeded(): Boolean = refreshMutex.withLock {
+        val access = tokenStore.accessToken
+        val nowSec = System.currentTimeMillis() / 1000L
+        if (!access.isNullOrBlank() && nowSec < tokenStore.expiresAtEpochSec - 20L) {
+            return@withLock true
+        }
+        val refresh = tokenStore.refreshToken ?: return@withLock false
+        val res = supabaseClient.authRefreshSession(refresh)
+        if (res.isSuccess && !res.body.isNullOrBlank()) {
+            val parsed = parseAuthSession(res.body)
+            if (parsed != null) {
+                tokenStore.saveSession(parsed.accessToken, parsed.refreshToken, parsed.expiresAtSec, parsed.userId)
+                return@withLock true
+            }
+        }
+        if (res.statusCode == 400 || res.statusCode == 401 || res.statusCode == 403) {
+            tokenStore.clearSession()
+            _currentUser.value = null
+        }
+        false
+    }
+
+    suspend fun signInWithEmail(email: String, password: String): Result<UserAccount> {
+        clearAuthFeedback()
+        if (email.isBlank() || password.isBlank()) {
+            _authError.value = AuthErrorKey.MISSING_FIELDS
+            return Result.failure(IllegalArgumentException("missing_fields"))
+        }
+        if (!SupabaseConfig.isConfigured) {
+            _authError.value = AuthErrorKey.SUPABASE_NOT_CONFIGURED
+            return Result.failure(IllegalStateException("supabase_not_configured"))
+        }
+
+        _isLoading.value = true
+        return try {
+            val res = supabaseClient.authSignInWithPassword(email, password)
+            handleAuthHttpResponse(
+                res = res,
+                fallbackRole = "client",
+                fallbackName = email.substringBefore("@"),
+                fallbackEmail = email.trim(),
+                fallbackPhone = "",
+                fallbackCity = "Madrid",
+                fallbackPostalCode = "28001",
+                craft = "plumber",
+                hourlyRate = 35.0
+            )
+        } finally {
+            _isLoading.value = false
+        }
+    }
+
+    suspend fun signUpWithEmail(
+        role: String,
+        fullName: String,
+        email: String,
+        password: String,
+        phone: String,
+        city: String,
+        postalCode: String,
+        craft: String = "plumber",
+        hourlyRate: Double = 35.0
+    ): Result<UserAccount> {
+        clearAuthFeedback()
+        if (fullName.isBlank() || email.isBlank() || password.isBlank()) {
+            _authError.value = AuthErrorKey.MISSING_FIELDS
+            return Result.failure(IllegalArgumentException("missing_fields"))
+        }
+        if (password.length < 6) {
+            _authError.value = AuthErrorKey.WEAK_PASSWORD
+            return Result.failure(IllegalArgumentException("weak_password"))
+        }
+        if (!SupabaseConfig.isConfigured) {
+            _authError.value = AuthErrorKey.SUPABASE_NOT_CONFIGURED
+            return Result.failure(IllegalStateException("supabase_not_configured"))
+        }
+
+        // Users can only register as "client" or "craftsman" — never "admin".
+        val safeRole = if (role == "craftsman") "craftsman" else "client"
+        val cleanCity = city.ifBlank { "Madrid" }
+        val cleanCp = postalCode.ifBlank { "28001" }
+
+        _isLoading.value = true
+        return try {
+            val metadata = JSONObject().apply {
+                put("display_name", fullName.trim())
+                put("role", safeRole)
+                put("city", cleanCity)
+                put("postal_code", cleanCp)
+                put("phone_number", phone.trim())
+                if (safeRole == "craftsman") {
+                    put("craft", craft)
+                    put("price_per_hour", hourlyRate)
+                }
+            }
+            val res = supabaseClient.authSignUp(email, password, metadata)
+            if (!res.isSuccess) {
+                val mapped = mapSupabaseError(res)
+                _authError.value = mapped
+                return Result.failure(IllegalStateException(mapped.name))
+            }
+
+            val body = res.body.orEmpty()
+            val session = parseAuthSession(body)
+            if (session == null) {
+                // Email confirmation enabled on Supabase project: inform user cleanly
+                _authInfoNeedsEmailCheck.value = true
+                return Result.failure(IllegalStateException("check_email_confirmation"))
+            }
+
+            handleParsedSession(
+                session = session,
+                fallbackRole = safeRole,
+                fallbackName = fullName.trim(),
+                fallbackEmail = email.trim(),
+                fallbackPhone = phone.trim(),
+                fallbackCity = cleanCity,
+                fallbackPostalCode = cleanCp,
+                craft = craft,
+                hourlyRate = hourlyRate
+            )
+        } finally {
+            _isLoading.value = false
+        }
+    }
+
+    suspend fun signInWithGoogle(activity: Activity, role: String = "client"): Result<UserAccount> {
+        clearAuthFeedback()
+        if (!SupabaseConfig.isConfigured) {
+            _authError.value = AuthErrorKey.SUPABASE_NOT_CONFIGURED
+            return Result.failure(IllegalStateException("supabase_not_configured"))
+        }
+
+        val serverClientId = SupabaseConfig.resolveGoogleWebClientId(context)
+        if (serverClientId.isBlank()) {
+            _authError.value = AuthErrorKey.GOOGLE_CLIENT_ID_MISSING
+            return Result.failure(IllegalStateException("google_client_id_missing"))
+        }
+
+        val safeRole = if (role == "craftsman") "craftsman" else "client"
+        _isLoading.value = true
+        return try {
+            val result = try {
+                val googleIdOption = GetGoogleIdOption.Builder()
+                    .setFilterByAuthorizedAccounts(false)
+                    .setAutoSelectEnabled(false)
+                    .setServerClientId(serverClientId)
+                    .build()
+                val req = GetCredentialRequest.Builder()
+                    .addCredentialOption(googleIdOption)
+                    .build()
+                credentialManager.getCredential(activity, req)
+            } catch (_: NoCredentialException) {
+                val signInButtonOption = GetSignInWithGoogleOption.Builder(serverClientId).build()
+                val fallbackReq = GetCredentialRequest.Builder()
+                    .addCredentialOption(signInButtonOption)
+                    .build()
+                credentialManager.getCredential(activity, fallbackReq)
+            }
+
+            val idToken = try {
+                GoogleIdTokenCredential.createFrom(result.credential.data).idToken
+            } catch (_: Exception) {
+                result.credential.data.getString("com.google.android.libraries.identity.googleid.BUNDLE_KEY_ID_TOKEN")
+                    ?: result.credential.data.getString("id_token")
+                    ?: ""
+            }
+
+            if (idToken.isBlank()) {
+                _authError.value = AuthErrorKey.GOOGLE_UNAVAILABLE
+                return Result.failure(IllegalStateException("empty_google_token"))
+            }
+
+            val res = supabaseClient.authSignInWithGoogleIdToken(idToken)
+            handleAuthHttpResponse(
+                res = res,
+                fallbackRole = safeRole,
+                fallbackName = "Usuario OfiYa",
+                fallbackEmail = "",
+                fallbackPhone = "",
+                fallbackCity = "Madrid",
+                fallbackPostalCode = "28001",
+                craft = "plumber",
+                hourlyRate = 35.0
+            )
+        } catch (e: GetCredentialCancellationException) {
+            Log.i("AuthManager", "Google sign-in cancelled by user: ${e.message}")
+            Result.failure(e)
+        } catch (e: NoCredentialException) {
+            Log.w("AuthManager", "No Google credentials found on device: ${e.message}", e)
+            _authError.value = AuthErrorKey.GOOGLE_NO_ACCOUNT
+            Result.failure(e)
+        } catch (e: Exception) {
+            Log.w("AuthManager", "Google sign-in failed: ${e.message}", e)
+            _authError.value = AuthErrorKey.GOOGLE_UNAVAILABLE
+            Result.failure(e)
+        } finally {
+            _isLoading.value = false
+        }
+    }
+
+    private suspend fun handleAuthHttpResponse(
+        res: SupabaseHttpResult,
+        fallbackRole: String,
+        fallbackName: String,
+        fallbackEmail: String,
+        fallbackPhone: String,
+        fallbackCity: String,
+        fallbackPostalCode: String,
+        craft: String,
+        hourlyRate: Double
+    ): Result<UserAccount> {
+        if (!res.isSuccess || res.body.isNullOrBlank()) {
+            val mapped = mapSupabaseError(res)
+            _authError.value = mapped
+            return Result.failure(IllegalStateException(mapped.name))
+        }
+        val session = parseAuthSession(res.body)
+        if (session == null) {
+            _authError.value = AuthErrorKey.UNKNOWN
+            return Result.failure(IllegalStateException("invalid_auth_payload"))
+        }
+        return handleParsedSession(
+            session = session,
+            fallbackRole = fallbackRole,
+            fallbackName = session.displayName.ifBlank { fallbackName },
+            fallbackEmail = session.email.ifBlank { fallbackEmail },
+            fallbackPhone = session.phone.ifBlank { fallbackPhone },
+            fallbackCity = session.city.ifBlank { fallbackCity },
+            fallbackPostalCode = session.postalCode.ifBlank { fallbackPostalCode },
+            craft = session.craft.ifBlank { craft },
+            hourlyRate = session.hourlyRate ?: hourlyRate
+        )
+    }
+
+    private suspend fun handleParsedSession(
+        session: ParsedAuthSession,
+        fallbackRole: String,
+        fallbackName: String,
+        fallbackEmail: String,
+        fallbackPhone: String,
+        fallbackCity: String,
+        fallbackPostalCode: String,
+        craft: String,
+        hourlyRate: Double
+    ): Result<UserAccount> {
+        tokenStore.saveSession(
+            accessToken = session.accessToken,
+            refreshToken = session.refreshToken,
+            expiresAtEpochSec = session.expiresAtSec,
+            userId = session.userId
+        )
+
+        // 1. Always try reading authoritative profile from Supabase `profiles` table first
+        var profile = fetchAuthoritativeProfile(session.userId)
+
+        // 2. If user has no row in `profiles` yet (fresh signup / first Google login), create non-admin profile
+        if (profile == null) {
+            val allowedNewRole = if (fallbackRole == "craftsman" || session.metadataRole == "craftsman") {
+                "craftsman"
+            } else {
+                "client"
+            }
+            val token = NotificationCenter.fcmToken.value
+            val profilePayload = JSONObject().apply {
+                put("id", session.userId)
+                put("email", fallbackEmail)
+                put("display_name", fallbackName)
+                put("role", allowedNewRole)
+                put("city", fallbackCity)
+                put("postal_code", fallbackPostalCode)
+                put("phone_number", fallbackPhone)
+                if (session.photoUrl.isNotBlank()) put("photo_url", session.photoUrl)
+                put("notifications_enabled", true)
+                if (token.isNotBlank()) put("fcm_token", token)
+            }.toString()
+            supabaseClient.postResult(
+                table = SupabaseConfig.Tables.PROFILES,
+                jsonPayload = profilePayload,
+                upsert = true,
+                onConflict = "id",
+                requireAuth = true
+            )
+
+            if (allowedNewRole == "craftsman") {
+                ensureCraftsmanAndTrialRows(
+                    uid = session.userId,
+                    name = fallbackName,
+                    craft = craft,
+                    hourlyRate = hourlyRate,
+                    city = fallbackCity,
+                    postalCode = fallbackPostalCode,
+                    phone = fallbackPhone
+                )
+            }
+
+            // Re-fetch from server so authoritative server role is used
+            profile = fetchAuthoritativeProfile(session.userId) ?: UserAccount(
+                id = session.userId,
+                email = fallbackEmail,
+                displayName = fallbackName,
+                role = allowedNewRole,
+                photoUrl = session.photoUrl,
+                city = fallbackCity,
+                postalCode = fallbackPostalCode,
+                phoneNumber = fallbackPhone,
+                fcmToken = token
+            )
+        } else {
+            // Sync Google photo/display_name if missing on existing profile
+            if ((profile.photoUrl.isBlank() && session.photoUrl.isNotBlank()) ||
+                (profile.displayName.isBlank() && fallbackName.isNotBlank())
+            ) {
+                val syncPayload = JSONObject().apply {
+                    if (profile.photoUrl.isBlank() && session.photoUrl.isNotBlank()) {
+                        put("photo_url", session.photoUrl)
+                    }
+                    if (profile.displayName.isBlank() && fallbackName.isNotBlank()) {
+                        put("display_name", fallbackName)
+                    }
+                }.toString()
+                supabaseClient.patchResult(
+                    table = SupabaseConfig.Tables.PROFILES,
+                    filterQuery = "id=eq.${session.userId}",
+                    jsonPayload = syncPayload,
+                    requireAuth = true
+                )
+                profile = profile.copy(
+                    photoUrl = profile.photoUrl.ifBlank { session.photoUrl },
+                    displayName = profile.displayName.ifBlank { fallbackName }
+                )
+            }
+
+            if (profile.role == "craftsman") {
+                // Ensure craftsman row exists if profile role is craftsman
+                ensureCraftsmanRowIfMissing(
+                    uid = session.userId,
+                    name = profile.displayName,
+                    craft = craft,
+                    hourlyRate = hourlyRate,
+                    city = profile.city,
+                    postalCode = profile.postalCode,
+                    phone = profile.phoneNumber
+                )
+            }
+        }
+
+        tokenStore.saveCachedUser(profile)
+        _currentUser.value = profile
+        return Result.success(profile)
+    }
+
+    private suspend fun fetchAuthoritativeProfile(uid: String): UserAccount? {
+        val res = supabaseClient.getResult(
+            table = SupabaseConfig.Tables.PROFILES,
+            queryParams = "id=eq.$uid&select=*",
+            requireAuth = true
+        )
+        if (!res.isSuccess || res.body.isNullOrBlank()) return null
+        return try {
+            val arr = JSONArray(res.body)
+            val obj = arr.optJSONObject(0) ?: return null
+            val roleFromDb = obj.optString("role", "client")
+            val safeRole = when (roleFromDb) {
+                "admin", "craftsman", "client" -> roleFromDb
+                else -> "client"
+            }
+            UserAccount(
+                id = obj.optString("id", uid),
+                email = obj.optString("email"),
+                displayName = obj.optString("display_name").ifBlank { obj.optString("email").substringBefore("@") },
+                role = safeRole,
+                photoUrl = obj.optString("photo_url"),
+                phoneNumber = obj.optString("phone_number"),
+                city = obj.optString("city", "Madrid").ifBlank { "Madrid" },
+                postalCode = obj.optString("postal_code", "28001").ifBlank { "28001" },
+                fcmToken = obj.optString("fcm_token"),
+                notificationsEnabled = obj.optBoolean("notifications_enabled", true),
+                createdAtMillis = IsoDateUtil.parseIsoToMillis(obj.optString("created_at"))
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private suspend fun ensureCraftsmanRowIfMissing(
+        uid: String,
+        name: String,
+        craft: String,
+        hourlyRate: Double,
+        city: String,
+        postalCode: String,
+        phone: String
+    ) {
+        val existing = supabaseClient.getResult(
+            table = SupabaseConfig.Tables.CRAFTSMEN,
+            queryParams = "id=eq.$uid&select=id",
+            requireAuth = true
+        )
+        if (existing.isSuccess && !existing.body.isNullOrBlank()) {
+            val arr = JSONArray(existing.body)
+            if (arr.length() > 0) return
+        }
+        ensureCraftsmanAndTrialRows(uid, name, craft, hourlyRate, city, postalCode, phone)
+    }
+
+    private suspend fun ensureCraftsmanAndTrialRows(
+        uid: String,
+        name: String,
+        craft: String,
+        hourlyRate: Double,
+        city: String,
+        postalCode: String,
+        phone: String
+    ) {
+        val cityInfo = SpainData.findCityOrMadrid(city)
+        val nowMillis = System.currentTimeMillis()
+        val trialEndMillis = nowMillis + 14L * 24L * 60L * 60L * 1000L
+        val nowIso = IsoDateUtil.millisToIso(nowMillis)
+        val endIso = IsoDateUtil.millisToIso(trialEndMillis)
+
+        // Create craftsman record using uid (never hardcoded craft_01)
+        val craftsmanPayload = JSONObject().apply {
+            put("id", uid)
+            put("user_id", uid)
+            put("name", name)
+            put("craft", craft)
+            put("bio", "$name — $city")
+            put("city", cityInfo.name)
+            put("province", cityInfo.province)
+            put("postal_code", postalCode.ifBlank { "${cityInfo.postalCodePrefix}001" })
+            put("address", cityInfo.name)
+            put("latitude", cityInfo.latitude)
+            put("longitude", cityInfo.longitude)
+            put("price_per_hour", hourlyRate)
+            put("phone", phone)
+            put("availability", "available")
+            put("has_active_subscription", true)
+            put("subscription_status", "trial")
+            put("trial_started_at", nowIso)
+            put("trial_ends_at", endIso)
+            put("trial_used", true)
+            put("iban", "") // Always empty by default
+        }.toString()
+        supabaseClient.postResult(
+            table = SupabaseConfig.Tables.CRAFTSMEN,
+            jsonPayload = craftsmanPayload,
+            upsert = true,
+            onConflict = "id",
+            requireAuth = true
+        )
+
+        // Create one-time 14-day trial subscription record
+        val existingSub = supabaseClient.getResult(
+            table = SupabaseConfig.Tables.SUBSCRIPTIONS,
+            queryParams = "craftsman_id=eq.$uid&select=craftsman_id",
+            requireAuth = true
+        )
+        val hasSubRow = existingSub.isSuccess && !existingSub.body.isNullOrBlank() && JSONArray(existingSub.body).length() > 0
+        if (!hasSubRow) {
+            val subPayload = JSONObject().apply {
+                put("craftsman_id", uid)
+                put("status", "trial")
+                put("plan_price_eur", 3.0)
+                put("trial_days", 14)
+                put("trial_used", true)
+                put("trial_started_at", nowIso)
+                put("trial_ends_at", endIso)
+                put("has_active_subscription", true)
+            }.toString()
+            supabaseClient.postResult(
+                table = SupabaseConfig.Tables.SUBSCRIPTIONS,
+                jsonPayload = subPayload,
+                upsert = true,
+                onConflict = "craftsman_id",
+                requireAuth = true
+            )
+        }
+    }
+
+    fun updateFcmToken(token: String) {
+        val user = _currentUser.value ?: return
+        val updated = user.copy(fcmToken = token)
+        _currentUser.value = updated
+        tokenStore.saveCachedUser(updated)
+    }
+
+    fun toggleNotifications(enabled: Boolean) {
+        val user = _currentUser.value ?: return
+        val updated = user.copy(notificationsEnabled = enabled)
+        _currentUser.value = updated
+        tokenStore.saveCachedUser(updated)
+        scope.launch {
+            val payload = JSONObject().apply { put("notifications_enabled", enabled) }.toString()
+            supabaseClient.patchResult(SupabaseConfig.Tables.PROFILES, "id=eq.${user.id}", payload, requireAuth = true)
+        }
+    }
+
+    fun updateUserProfile(displayName: String, city: String, postalCode: String, phone: String) {
+        val user = _currentUser.value ?: return
+        val updated = user.copy(
+            displayName = displayName.trim().ifBlank { user.displayName },
+            city = city.trim().ifBlank { user.city },
+            postalCode = postalCode.trim().ifBlank { user.postalCode },
+            phoneNumber = phone.trim()
+        )
+        _currentUser.value = updated
+        tokenStore.saveCachedUser(updated)
+        scope.launch {
+            val payload = JSONObject().apply {
+                put("display_name", updated.displayName)
+                put("city", updated.city)
+                put("postal_code", updated.postalCode)
+                put("phone_number", updated.phoneNumber)
+            }.toString()
+            supabaseClient.patchResult(SupabaseConfig.Tables.PROFILES, "id=eq.${user.id}", payload, requireAuth = true)
+        }
+    }
+
+    fun signOut() {
+        val token = tokenStore.accessToken ?: ""
+        tokenStore.clearSession()
+        _currentUser.value = null
+        clearAuthFeedback()
+        if (token.isNotBlank()) {
+            scope.launch {
+                supabaseClient.authSignOut(token)
+            }
+        }
+    }
+
+    private data class ParsedAuthSession(
+        val accessToken: String,
+        val refreshToken: String,
+        val expiresAtSec: Long,
+        val userId: String,
+        val email: String,
+        val displayName: String,
+        val photoUrl: String,
+        val metadataRole: String,
+        val phone: String,
+        val city: String,
+        val postalCode: String,
+        val craft: String,
+        val hourlyRate: Double?
+    )
+
+    private fun parseAuthSession(rawJson: String): ParsedAuthSession? {
+        return try {
+            val root = JSONObject(rawJson)
+            val sessionObj = root.optJSONObject("session") ?: root
+            val accessToken = sessionObj.optString("access_token")
+            val refreshToken = sessionObj.optString("refresh_token")
+            val userObj = sessionObj.optJSONObject("user") ?: root.optJSONObject("user")
+            val userId = userObj?.optString("id").orEmpty()
+            if (accessToken.isBlank() || userId.isBlank()) return null
+
+            val expiresIn = sessionObj.optLong("expires_in", 3600L)
+            val expiresAt = sessionObj.optLong("expires_at", (System.currentTimeMillis() / 1000L) + expiresIn)
+            val meta = userObj?.optJSONObject("user_metadata")
+            ParsedAuthSession(
+                accessToken = accessToken,
+                refreshToken = refreshToken,
+                expiresAtSec = expiresAt,
+                userId = userId,
+                email = userObj?.optString("email").orEmpty(),
+                displayName = meta?.optString("display_name")
+                    ?.ifBlank { meta.optString("full_name") }
+                    ?.ifBlank { meta.optString("name") }
+                    .orEmpty(),
+                photoUrl = meta?.optString("avatar_url")
+                    ?.ifBlank { meta.optString("picture") }
+                    .orEmpty(),
+                metadataRole = meta?.optString("role").orEmpty(),
+                phone = meta?.optString("phone_number").orEmpty(),
+                city = meta?.optString("city").orEmpty(),
+                postalCode = meta?.optString("postal_code").orEmpty(),
+                craft = meta?.optString("craft").orEmpty(),
+                hourlyRate = if (meta?.has("price_per_hour") == true) meta.optDouble("price_per_hour", 35.0) else null
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun mapSupabaseError(res: SupabaseHttpResult): AuthErrorKey {
+        if (res.errorCode == "not_configured") return AuthErrorKey.SUPABASE_NOT_CONFIGURED
+        if (res.errorCode == "network" || res.statusCode <= 0) return AuthErrorKey.NETWORK
+        val msg = (res.errorMessage ?: "").lowercase(Locale.ROOT)
+        val code = (res.errorCode ?: "").lowercase(Locale.ROOT)
+        return when {
+            msg.contains("provider is not enabled") || msg.contains("unsupported provider") ->
+                AuthErrorKey.GOOGLE_PROVIDER_DISABLED
+            code.contains("invalid_credentials") || msg.contains("invalid login") ->
+                AuthErrorKey.INVALID_CREDENTIALS
+            code.contains("email_not_confirmed") || msg.contains("email not confirmed") ->
+                AuthErrorKey.CHECK_EMAIL_CONFIRMATION
+            code.contains("user_already_exists") || msg.contains("already registered") ->
+                AuthErrorKey.EMAIL_TAKEN
+            code.contains("weak_password") || (msg.contains("password") && msg.contains("6")) ->
+                AuthErrorKey.WEAK_PASSWORD
+            else -> AuthErrorKey.UNKNOWN
+        }
+    }
+}
+
+object IsoDateUtil {
+    private val utcTz = TimeZone.getTimeZone("UTC")
+
+    fun millisToIso(millis: Long): String {
+        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+        sdf.timeZone = utcTz
+        return sdf.format(Date(millis))
+    }
+
+    fun parseIsoToMillis(iso: String?): Long {
+        if (iso.isNullOrBlank()) return 0L
+        val normalized = iso.trim().substringBefore(".").substringBefore("+").substringBefore("Z")
+        val patterns = listOf("yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd HH:mm:ss")
+        for (pattern in patterns) {
+            try {
+                val sdf = SimpleDateFormat(pattern, Locale.US)
+                sdf.timeZone = utcTz
+                val parsed = sdf.parse(normalized)
+                if (parsed != null) return parsed.time
+            } catch (_: Exception) {
+            }
+        }
+        return 0L
+    }
+}
+
+fun Context?.findActivity(): Activity? {
+    var ctx = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
+}

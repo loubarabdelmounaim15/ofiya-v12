@@ -1,0 +1,373 @@
+package com.example.localization
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+
+enum class AppLanguage(val code: String, val displayName: String, val flag: String) {
+    ES("es", "Español", "🇪🇸"),
+    CA("ca", "Català", "🏴"),
+    EN("en", "English", "🇬🇧")
+}
+
+interface TranslationStrings {
+    // App & Branding
+    val appName: String
+    val slogan: String
+    val ofiYaDesc: String
+    val exploreOfiYa: String
+
+    // Onboarding
+    val onboardingSkip: String
+    val onboardingNext: String
+    val onboardingStart: String
+    val onboardingTitle1: String
+    val onboardingDesc1: String
+    val onboardingTitle2: String
+    val onboardingDesc2: String
+    val onboardingTitle3: String
+    val onboardingDesc3: String
+
+    // Auth & Onboarding
+    val welcomeTitle: String
+    val selectRole: String
+    val loginTab: String
+    val signupTab: String
+    val fullNameLabel: String
+    val emailLabel: String
+    val passwordLabel: String
+    val phoneLabel: String
+    val craftCategoryLabel: String
+    val hourlyRateSignupLabel: String
+    val signInBtn: String
+    val createAccountBtn: String
+    val roleClientTitle: String
+    val roleClientDesc: String
+    val roleCraftsmanTitle: String
+    val roleCraftsmanDesc: String
+    val signInGoogle: String
+    val checkEmailNotice: String
+    val errorInvalidCredentials: String
+    val errorEmailTaken: String
+    val errorMissingFields: String
+    val errorWeakPassword: String
+    val errorGoogleUnavailable: String
+    val errorGoogleNoAccount: String
+    val errorGoogleClientIdMissing: String
+    val errorGoogleProviderDisabled: String
+    val errorSupabaseConfig: String
+    val errorNetwork: String
+    val signOut: String
+    val signedInAs: String
+
+    // Navigation & Tabs
+    val navHome: String
+    val navMap: String
+    val navRequests: String
+    val navChat: String
+    val navProPanel: String
+    val navProfile: String
+    val navAdmin: String
+
+    // Crafts
+    val craftPlumber: String
+    val craftElectrician: String
+    val craftCarpenter: String
+    val craftPainter: String
+    val craftMason: String
+    val craftTiler: String
+    val craftLocksmith: String
+    val craftHvac: String
+    val craftGardener: String
+    val craftCleaner: String
+    val craftAppliances: String
+    val craftMoving: String
+
+    // Home & Search & Filters & States
+    val searchPlaceholder: String
+    val popularCategories: String
+    val resetFilter: String
+    val nearbyCraftsmen: String
+    val availableCountSuffix: String
+    val emptySearchResults: String
+    val emptyCraftsmenCatalog: String
+    val loadingLabel: String
+    val retryBtn: String
+    val refreshLabel: String
+    val errorGenericLoad: String
+    val seeAllCraftsmenBtn: String
+    val verifiedBadge: String
+    val ratingReviews: String
+    val priceFrom: String
+    val perHour: String
+    val filterByCity: String
+    val allCities: String
+    val filtersBtn: String
+    val minRatingFilter: String
+    val maxDistanceFilter: String
+    val availableTodayOnly: String
+    val anyOption: String
+    val listLabel: String
+    val mapLabel: String
+    val kmAway: String
+
+    // Map View
+    val mapTitle: String
+    val mapSubtitle: String
+    val mapCoverageBadge: String
+    val mapActiveProsCount: String
+    val openInGoogleMaps: String
+    val viewProfile: String
+    val enableGpsBtn: String
+    val gpsPermissionRationale: String
+    val recenterMap: String
+    val distanceAwayLabel: String
+
+    // Craftsman Profile & Portfolio
+    val aboutProTitle: String
+    val standardRateLabel: String
+    val experienceLabel: String
+    val requestQuote: String
+    val chatShort: String
+    val serviceArea: String
+    val coverageRadiusLabel: String
+    val portfolio: String
+    val noPortfolioYet: String
+    val customerReviews: String
+    val noReviewsYet: String
+
+    // Booking Flow
+    val newBookingTitle: String
+    val jobDescription: String
+    val jobDescriptionPlaceholder: String
+    val attachPhotosLabel: String
+    val addPhotosBtn: String
+    val photosAttachedCount: String
+    val dateTimeSectionTitle: String
+    val selectDate: String
+    val selectTime: String
+    val locationSectionTitle: String
+    val addressLabel: String
+    val addressPlaceholder: String
+    val postalCodeLabel: String
+    val invalidPostalCodeError: String
+    val cityLabel: String
+    val urgencyLabel: String
+    val urgencyNormal: String
+    val urgencyUrgent: String
+    val urgencyEmergency: String
+    val submitRequest: String
+    val requestSentSuccess: String
+    val requestSentSubtitle: String
+    val understoodBtn: String
+
+    // Request Statuses & Lists & Completion Confirmation Code
+    val requestsSubtitle: String
+    val filterAll: String
+    val filterPending: String
+    val filterActive: String
+    val filterCompleted: String
+    val emptyRequests: String
+    val preferenceLabel: String
+    val leaveReviewBtn: String
+    val statusPending: String
+    val statusAccepted: String
+    val statusInProgress: String
+    val statusCompleted: String
+    val statusCancelled: String
+    val acceptRequest: String
+    val declineRequest: String
+    val markCompleted: String
+    val clientConfirmationCodeLabel: String
+    val shareCodeHint: String
+    val enterConfirmationCodeTitle: String
+    val enterConfirmationCodePrompt: String
+    val confirmationCodeLabel: String
+    val invalidConfirmationCodeError: String
+    val confirmCompleteBtn: String
+
+    // Chat & Messenger
+    val chatSubtitle: String
+    val typeMessage: String
+    val send: String
+    val callCraftsman: String
+    val emptyChat: String
+    val conversationsTitle: String
+    val conversationsSubtitle: String
+    val searchConversationsPlaceholder: String
+    val emptyConversations: String
+    val loadOlderMessagesBtn: String
+    val sendingLabel: String
+    val sendFailedLabel: String
+    val retrySendBtn: String
+    val offlineQueueBanner: String
+    val realtimeConnectedLabel: String
+    val unreadLabel: String
+
+    // Reviews & Rating
+    val ratingTitle: String
+    val ratingPrompt: String
+    val commentPlaceholder: String
+    val submitReviewBtn: String
+
+    // Notifications & Favourites
+    val notificationsTitle: String
+    val markAllReadDesc: String
+    val pushActiveTitle: String
+    val pushReadyStatus: String
+    val pushPermissionNotice: String
+    val enablePushBtn: String
+    val openSystemNotificationSettingsBtn: String
+    val emptyNotifications: String
+    val favouritesTitle: String
+    val emptyFavourites: String
+    val removeFavouriteDesc: String
+
+    // Craftsman Dashboard
+    val statusLabel: String
+    val statusAvailable: String
+    val statusBusy: String
+    val statusVacation: String
+    val monthlyEarnings: String
+    val earningsDelta: String
+    val newRequestsMetric: String
+    val pendingResponseLabel: String
+    val activeJobs: String
+    val inCalendarLabel: String
+    val subscriptionBannerTitle: String
+    val subscriptionBannerDesc: String
+    val subscriptionRequiredBanner: String
+    val subscriptionBlockedAcceptError: String
+    val manageBtn: String
+    val incomingRequests: String
+    val agendaTitle: String
+    val editProfileBtn: String
+    val editProfileDialogTitle: String
+    val bioLabel: String
+    val hourlyRateLabel: String
+    val serviceRadiusLabel: String
+    val addPortfolioUrlLabel: String
+    val noPendingRequests: String
+    val noActiveJobs: String
+    val approxEstimatePrefix: String
+
+    // Subscription & Payment
+    val subscriptionTitle: String
+    val subscriptionPlan: String
+    val trialFreeHeadline: String
+    val trialFreeSubheadline: String
+    val subscriptionPrice: String
+    val trialDaysLeftPrefix: String
+    val trialDaysLeftSuffix: String
+    val trialActiveStatus: String
+    val paidPlanActiveStatus: String
+    val trialExpiredStatus: String
+    val subscriptionPausedStatus: String
+    val trialAlreadyUsedNote: String
+    val benefitsTitle: String
+    val benefit1: String
+    val benefit2: String
+    val benefit3: String
+    val benefit4: String
+    val benefit5: String
+    val cancelSubscription: String
+    val activatePaidPlanBtn: String
+    val subscriptionManageTitle: String
+    val subscriptionManageDesc: String
+    val paymentDetails: String
+    val ibanLabel: String
+    val ibanPlaceholder: String
+    val ibanNote: String
+    val saveIban: String
+    val ibanSavedNotice: String
+
+    // Admin Panel
+    val adminTitle: String
+    val adminSubtitle: String
+    val adminTabVerification: String
+    val adminTabUsers: String
+    val adminTabSubscriptions: String
+    val adminTabTickets: String
+    val adminTabReports: String
+    val adminTabCategories: String
+    val adminApprove: String
+    val adminRevoke: String
+    val adminResolveBtn: String
+    val adminResolvedBadge: String
+    val adminUsersSpain: String
+    val adminCraftsmenCount: String
+    val adminActiveSubs: String
+
+    // Support & Settings & Legal
+    val supportTitle: String
+    val faqTitle: String
+    val faqQ1: String
+    val faqA1: String
+    val faqQ2: String
+    val faqA2: String
+    val faqQ3: String
+    val faqA3: String
+    val faqQ4: String
+    val faqA4: String
+    val contactSupportTitle: String
+    val subjectLabel: String
+    val messageLabel: String
+    val sendMessage: String
+    val messageSent: String
+    val editMyProfileBtn: String
+    val languageSetting: String
+    val notificationsToggle: String
+    val privacyPolicy: String
+    val privacyContent: String
+    val termsOfService: String
+    val privacyUrl: String
+    val termsUrl: String
+    val openPrivacyOnline: String
+    val openTermsOnline: String
+    val appVersion: String
+
+    // In-App Update
+    val updateAvailableTitle: String
+    val updateMandatoryDesc: String
+    val updateOptionalDesc: String
+    val updateNowBtn: String
+    val updateLaterBtn: String
+    val releaseNotesTitle: String
+    val checkUpdatesTitle: String
+    val checkingUpdatesLabel: String
+    val appUpToDateMsg: String
+    val updateCheckErrorMsg: String
+    val downloadingUpdateProgress: String
+    val installUpdateBtn: String
+    val installPermissionNeededDesc: String
+    val openInstallSettingsBtn: String
+    val downloadErrorFallback: String
+    val openInBrowserBtn: String
+
+    // Common
+    val cancel: String
+    val save: String
+    val back: String
+    val close: String
+}
+
+val LocalStrings = compositionLocalOf<TranslationStrings> { SpanishStrings }
+val LocalLanguage = compositionLocalOf { AppLanguage.ES }
+
+@Composable
+fun ProvideLocalization(
+    currentLanguage: AppLanguage,
+    content: @Composable () -> Unit
+) {
+    val strings: TranslationStrings = when (currentLanguage) {
+        AppLanguage.ES -> SpanishStrings
+        AppLanguage.CA -> CatalanStrings
+        AppLanguage.EN -> EnglishStrings
+    }
+
+    CompositionLocalProvider(
+        LocalStrings provides strings,
+        LocalLanguage provides currentLanguage,
+        content = content
+    )
+}

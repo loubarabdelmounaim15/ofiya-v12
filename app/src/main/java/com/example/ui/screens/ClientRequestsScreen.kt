@@ -1,0 +1,549 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.localization.LocalStrings
+import com.example.model.CraftType
+import com.example.model.Review
+import com.example.model.ServiceRequest
+import com.example.ui.components.AnimatedCraftIcon
+import com.example.ui.components.OfiYaBrandLogo
+import com.example.ui.theme.AmberLight
+import com.example.ui.theme.AmberContainer
+import com.example.ui.theme.AmberDark
+import com.example.ui.theme.AmberPrimary
+import com.example.ui.theme.Charcoal600
+import com.example.ui.theme.Charcoal700
+import com.example.ui.theme.Charcoal800
+import com.example.ui.theme.Charcoal850
+import com.example.ui.theme.Charcoal900
+import com.example.ui.theme.CharcoalText
+import com.example.ui.theme.Cream100
+import com.example.ui.theme.Cream200
+import com.example.ui.theme.Cream300
+import com.example.ui.theme.Cream50
+import com.example.ui.theme.StatusError
+import com.example.ui.theme.StatusSuccess
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ClientRequestsScreen(
+    requests: List<ServiceRequest>,
+    unreadMessageCount: Int = 0,
+    onOpenMessages: () -> Unit = {},
+    onOpenChat: (ServiceRequest) -> Unit,
+    onSubmitReview: (Review) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalStrings.current
+    var selectedStatusFilter by remember { mutableStateOf("all") }
+    var reviewDialogRequest by remember { mutableStateOf<ServiceRequest?>(null) }
+
+    val filteredRequests = when (selectedStatusFilter) {
+        "pending" -> requests.filter { it.status == "pending" }
+        "active" -> requests.filter { it.status == "accepted" || it.status == "in_progress" }
+        "completed" -> requests.filter { it.status == "completed" }
+        else -> requests
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Cream50)
+    ) {
+        // Header
+        Surface(
+            color = Charcoal900,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strings.navRequests,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = strings.requestsSubtitle,
+                        fontSize = 12.sp,
+                        color = Cream200
+                    )
+                }
+                IconButton(
+                    onClick = onOpenMessages,
+                    modifier = Modifier.testTag("requests_messages_button")
+                ) {
+                    Box {
+                        Icon(
+                            imageVector = Icons.Default.Chat,
+                            contentDescription = strings.conversationsTitle,
+                            tint = AmberLight
+                        )
+                        if (unreadMessageCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .background(Color(0xFFEF4444), CircleShape)
+                                    .align(Alignment.TopEnd)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Filter chips
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item {
+                FilterChip(
+                    selected = selectedStatusFilter == "all",
+                    onClick = { selectedStatusFilter = "all" },
+                    label = { Text("${strings.filterAll} (${requests.size})", fontSize = 12.sp, maxLines = 1, softWrap = false) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = AmberPrimary,
+                        selectedLabelColor = Color.White
+                    )
+                )
+            }
+            item {
+                FilterChip(
+                    selected = selectedStatusFilter == "pending",
+                    onClick = { selectedStatusFilter = "pending" },
+                    label = { Text(strings.filterPending, fontSize = 12.sp, maxLines = 1, softWrap = false) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = AmberPrimary,
+                        selectedLabelColor = Color.White
+                    )
+                )
+            }
+            item {
+                FilterChip(
+                    selected = selectedStatusFilter == "active",
+                    onClick = { selectedStatusFilter = "active" },
+                    label = { Text(strings.filterActive, fontSize = 12.sp, maxLines = 1, softWrap = false) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = AmberPrimary,
+                        selectedLabelColor = Color.White
+                    )
+                )
+            }
+            item {
+                FilterChip(
+                    selected = selectedStatusFilter == "completed",
+                    onClick = { selectedStatusFilter = "completed" },
+                    label = { Text(strings.filterCompleted, fontSize = 12.sp, maxLines = 1, softWrap = false) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = AmberPrimary,
+                        selectedLabelColor = Color.White
+                    )
+                )
+            }
+        }
+
+        // Requests List
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (filteredRequests.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(36.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        OfiYaBrandLogo(size = 68.dp, borderWidth = 1.5.dp)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = strings.emptyRequests,
+                            fontSize = 14.sp,
+                            color = Charcoal600
+                        )
+                    }
+                }
+            } else {
+                items(filteredRequests) { req ->
+                    ClientRequestCard(
+                        request = req,
+                        onOpenChat = { onOpenChat(req) },
+                        onLeaveReview = { reviewDialogRequest = req }
+                    )
+                }
+            }
+        }
+    }
+
+    // Leave review dialog
+    val targetReq = reviewDialogRequest
+    if (targetReq != null) {
+        LeaveReviewDialog(
+            request = targetReq,
+            onDismiss = { reviewDialogRequest = null },
+            onSubmit = { rating, comment ->
+                onSubmitReview(
+                    Review(
+                        requestId = targetReq.id,
+                        craftsmanId = targetReq.craftsmanId,
+                        clientId = targetReq.clientId,
+                        clientName = targetReq.clientName,
+                        rating = rating,
+                        comment = comment,
+                        craft = targetReq.craft
+                    )
+                )
+                reviewDialogRequest = null
+            }
+        )
+    }
+}
+
+@Composable
+fun ClientRequestCard(
+    request: ServiceRequest,
+    onOpenChat: () -> Unit,
+    onLeaveReview: () -> Unit
+) {
+    val strings = LocalStrings.current
+
+    val (statusLabel, statusColor, statusBg) = when (request.status) {
+        "pending" -> Triple(strings.statusPending, AmberDark, AmberContainer)
+        "accepted" -> Triple(strings.statusAccepted, StatusSuccess, StatusSuccess.copy(alpha = 0.15f))
+        "in_progress" -> Triple(strings.statusInProgress, Color(0xFF0284C7), Color(0xFFE0F2FE))
+        "completed" -> Triple(strings.statusCompleted, StatusSuccess, StatusSuccess.copy(alpha = 0.15f))
+        else -> Triple(strings.statusCancelled, StatusError, Color(0xFFFEE2E2))
+    }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Cream100),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AnimatedCraftIcon(
+                    craftType = CraftType.fromId(request.craft),
+                    size = 46.dp,
+                    isSelected = true
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = request.craftsmanName,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CharcoalText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${request.city} (${request.postalCode})",
+                        fontSize = 12.sp,
+                        color = Charcoal600,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = statusBg
+                ) {
+                    Text(
+                        text = statusLabel,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = statusColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = request.title,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = CharcoalText
+            )
+            Text(
+                text = request.description,
+                fontSize = 12.sp,
+                color = Charcoal800,
+                maxLines = 2,
+                lineHeight = 16.sp
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.LocationOn,
+                    contentDescription = null,
+                    tint = AmberPrimary,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "${request.address} • ${strings.preferenceLabel}: ${request.preferredDate} (${request.preferredTime})",
+                    fontSize = 11.sp,
+                    color = Charcoal600
+                )
+            }
+
+            if ((request.status == "accepted" || request.status == "in_progress") && request.completionCode.isNotBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = AmberContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = strings.clientConfirmationCodeLabel,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AmberDark,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = request.completionCode,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = CharcoalText,
+                                letterSpacing = 2.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = strings.shareCodeHint,
+                            fontSize = 10.sp,
+                            color = Charcoal800,
+                            lineHeight = 14.sp
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onOpenChat,
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Charcoal800)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Chat,
+                        contentDescription = null,
+                        tint = AmberDark,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = strings.navChat,
+                        fontSize = 12.sp,
+                        color = CharcoalText,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (request.status == "completed") {
+                    Button(
+                        onClick = onLeaveReview,
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Star,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = strings.leaveReviewBtn,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LeaveReviewDialog(
+    request: ServiceRequest,
+    onDismiss: () -> Unit,
+    onSubmit: (rating: Int, comment: String) -> Unit
+) {
+    val strings = LocalStrings.current
+    var rating by remember { mutableStateOf(5) }
+    var comment by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = strings.ratingTitle,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    text = strings.ratingPrompt,
+                    fontSize = 13.sp,
+                    color = Charcoal800
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // 5 Stars
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    for (i in 1..5) {
+                        IconButton(onClick = { rating = i }) {
+                            Icon(
+                                imageVector = Icons.Default.Star,
+                                contentDescription = "$i estrellas",
+                                tint = if (i <= rating) AmberPrimary else Cream300,
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = comment,
+                    onValueChange = { comment = it },
+                    placeholder = {
+                        Text(
+                            text = strings.commentPlaceholder,
+                            fontSize = 12.sp,
+                            color = Color(0xFFA8A29E)
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(90.dp),
+                    shape = RoundedCornerShape(10.dp)
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSubmit(rating, comment) },
+                colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary)
+            ) {
+                Text(text = strings.submitReviewBtn, color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = strings.cancel, color = Charcoal600)
+            }
+        }
+    )
+}

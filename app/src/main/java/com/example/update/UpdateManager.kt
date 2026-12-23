@@ -1,0 +1,296 @@
+package com.example.update
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.util.Log
+import androidx.core.content.FileProvider
+import com.example.BuildConfig
+import com.example.model.AppVersionInfo
+import com.example.notifications.NotificationCenter
+import com.google.android.gms.tasks.Task
+import com.google.firebase.remoteconfig.FirebaseRemoteConfig
+import com.google.firebase.remoteconfig.remoteConfigSettings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+
+sealed class ApkUpdateState {
+    object Idle : ApkUpdateState()
+    data class Downloading(val progressPercent: Int) : ApkUpdateState()
+    data class NeedsInstallPermission(val apkFile: File) : ApkUpdateState()
+    data class ReadyToInstall(val apkFile: File) : ApkUpdateState()
+    data class Error(val fallbackUrl: String) : ApkUpdateState()
+}
+
+enum class ManualUpdateCheckStatus {
+    IDLE,
+    CHECKING,
+    UP_TO_DATE,
+    UPDATE_FOUND,
+    ERROR
+}
+
+object RemoteConfigUpdateKeys {
+    const val LATEST_VERSION_CODE = "ofiya_latest_version_code"
+    const val LATEST_VERSION_NAME = "ofiya_latest_version_name"
+    const val APK_DOWNLOAD_URL = "ofiya_apk_download_url"
+    const val IS_MANDATORY = "ofiya_is_mandatory"
+    const val RELEASE_NOTES_ES = "ofiya_release_notes_es"
+    const val RELEASE_NOTES_CA = "ofiya_release_notes_ca"
+    const val RELEASE_NOTES_EN = "ofiya_release_notes_en"
+}
+
+class UpdateManager(
+    private val context: Context,
+    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+) {
+    private val _downloadState = MutableStateFlow<ApkUpdateState>(ApkUpdateState.Idle)
+    val downloadState: StateFlow<ApkUpdateState> = _downloadState.asStateFlow()
+
+    suspend fun fetchRemoteConfigCandidate(
+        currentVersionCode: Int,
+        forceRefresh: Boolean
+    ): AppVersionInfo? = withContext(Dispatchers.IO) {
+        try {
+            val app = NotificationCenter.ensureFirebaseApp(context) ?: return@withContext null
+            val opts = app.options
+            if (!NotificationCenter.hasValidFirebaseOptions(opts)) {
+                return@withContext null
+            }
+
+            val rc = FirebaseRemoteConfig.getInstance(app)
+            val minInterval = if (forceRefresh || BuildConfig.DEBUG) 0L else 3600L
+            val settings = remoteConfigSettings {
+                minimumFetchIntervalInSeconds = minInterval
+            }
+            rc.setConfigSettingsAsync(settings).awaitComplete()
+            rc.setDefaultsAsync(
+                mapOf(
+                    RemoteConfigUpdateKeys.LATEST_VERSION_CODE to BuildConfig.VERSION_CODE.toLong(),
+                    RemoteConfigUpdateKeys.LATEST_VERSION_NAME to BuildConfig.VERSION_NAME,
+                    RemoteConfigUpdateKeys.APK_DOWNLOAD_URL to "",
+                    RemoteConfigUpdateKeys.IS_MANDATORY to false,
+                    RemoteConfigUpdateKeys.RELEASE_NOTES_ES to "",
+                    RemoteConfigUpdateKeys.RELEASE_NOTES_CA to "",
+                    RemoteConfigUpdateKeys.RELEASE_NOTES_EN to ""
+                )
+            ).awaitComplete()
+
+            val fetchOk = rc.fetchAndActivate().awaitSuccess()
+            if (!fetchOk) {
+                Log.w("UpdateManager", "Remote Config fetch/activate did not update values; using cached/fallback.")
+            }
+
+            val remoteCode = rc.getLong(RemoteConfigUpdateKeys.LATEST_VERSION_CODE).toInt()
+            val remoteName = rc.getString(RemoteConfigUpdateKeys.LATEST_VERSION_NAME).trim()
+            val downloadUrl = rc.getString(RemoteConfigUpdateKeys.APK_DOWNLOAD_URL).trim()
+            val isMandatory = rc.getBoolean(RemoteConfigUpdateKeys.IS_MANDATORY)
+            val notesEs = rc.getString(RemoteConfigUpdateKeys.RELEASE_NOTES_ES).trim()
+            val notesCa = rc.getString(RemoteConfigUpdateKeys.RELEASE_NOTES_CA).trim()
+            val notesEn = rc.getString(RemoteConfigUpdateKeys.RELEASE_NOTES_EN).trim()
+
+            buildUpdateCandidate(
+                currentVersionCode = currentVersionCode,
+                remoteVersionCode = remoteCode,
+                remoteVersionName = remoteName,
+                downloadUrl = downloadUrl,
+                releaseNotesEs = notesEs,
+                releaseNotesCa = notesCa,
+                releaseNotesEn = notesEn,
+                isMandatory = isMandatory
+            )
+        } catch (e: Exception) {
+            Log.w("UpdateManager", "Remote Config fetch skipped/failed: ${e.message}")
+            null
+        }
+    }
+
+    private suspend fun <T> Task<T>.awaitComplete() {
+        suspendCancellableCoroutine<Unit> { cont ->
+            addOnCompleteListener {
+                if (cont.isActive) cont.resume(Unit)
+            }
+        }
+    }
+
+    private suspend fun Task<Boolean>.awaitSuccess(): Boolean = suspendCancellableCoroutine { cont ->
+        addOnCompleteListener { task ->
+            if (!cont.isActive) return@addOnCompleteListener
+            if (task.isSuccessful) {
+                cont.resume(task.result == true)
+            } else {
+                Log.w("UpdateManager", "Remote Config task failed: ${task.exception?.message}")
+                cont.resume(false)
+            }
+        }
+    }
+
+    suspend fun downloadAndInstallApk(downloadUrl: String) = withContext(Dispatchers.IO) {
+        val cleanUrl = downloadUrl.trim()
+        if (cleanUrl.isBlank() || (!cleanUrl.startsWith("https://") && !cleanUrl.startsWith("http://"))) {
+            _downloadState.value = ApkUpdateState.Error(cleanUrl)
+            return@withContext
+        }
+
+        _downloadState.value = ApkUpdateState.Downloading(0)
+        try {
+            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+            val tempFile = File(updatesDir, "ofiya-update.apk.part")
+            val finalFile = File(updatesDir, "ofiya-update.apk")
+            if (tempFile.exists()) tempFile.delete()
+
+            val request = Request.Builder().url(cleanUrl).get().build()
+            httpClient.newCall(request).execute().use { response ->
+                val contentType = response.header("Content-Type").orEmpty()
+                if (!response.isSuccessful || contentType.contains("text/html", ignoreCase = true)) {
+                    _downloadState.value = ApkUpdateState.Error(cleanUrl)
+                    return@withContext
+                }
+                val body = response.body ?: run {
+                    _downloadState.value = ApkUpdateState.Error(cleanUrl)
+                    return@withContext
+                }
+
+                val totalBytes = body.contentLength()
+                var downloaded = 0L
+                val buffer = ByteArray(16 * 1024)
+
+                body.byteStream().use { input ->
+                    FileOutputStream(tempFile).use { output ->
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            if (totalBytes > 0L) {
+                                val pct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 99)
+                                _downloadState.value = ApkUpdateState.Downloading(pct)
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+            }
+
+            if (!tempFile.exists() || tempFile.length() < 1024L) {
+                tempFile.delete()
+                _downloadState.value = ApkUpdateState.Error(cleanUrl)
+                return@withContext
+            }
+
+            if (finalFile.exists()) finalFile.delete()
+            if (!tempFile.renameTo(finalFile)) {
+                tempFile.copyTo(finalFile, overwrite = true)
+                tempFile.delete()
+            }
+
+            _downloadState.value = ApkUpdateState.Downloading(100)
+            withContext(Dispatchers.Main) {
+                launchInstallerForFile(finalFile, cleanUrl)
+            }
+        } catch (e: Exception) {
+            Log.e("UpdateManager", "APK download failed: ${e.message}", e)
+            _downloadState.value = ApkUpdateState.Error(cleanUrl)
+        }
+    }
+
+    fun launchInstallerForFile(apkFile: File, fallbackUrl: String) {
+        if (!apkFile.exists()) {
+            _downloadState.value = ApkUpdateState.Error(fallbackUrl)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            _downloadState.value = ApkUpdateState.NeedsInstallPermission(apkFile)
+            return
+        }
+
+        _downloadState.value = ApkUpdateState.ReadyToInstall(apkFile)
+        try {
+            val contentUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apkFile
+            )
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(contentUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(installIntent)
+        } catch (e: Exception) {
+            Log.e("UpdateManager", "Unable to launch package installer: ${e.message}", e)
+            _downloadState.value = ApkUpdateState.Error(fallbackUrl)
+        }
+    }
+
+    fun openInstallUnknownAppsSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+            }
+        }
+    }
+
+    fun resetDownloadState() {
+        _downloadState.value = ApkUpdateState.Idle
+    }
+
+    companion object {
+        fun buildUpdateCandidate(
+            currentVersionCode: Int,
+            remoteVersionCode: Int,
+            remoteVersionName: String,
+            downloadUrl: String,
+            releaseNotesEs: String,
+            releaseNotesCa: String,
+            releaseNotesEn: String,
+            isMandatory: Boolean
+        ): AppVersionInfo? {
+            if (remoteVersionCode <= currentVersionCode) return null
+            if (downloadUrl.isBlank()) return null
+            return AppVersionInfo(
+                versionCode = remoteVersionCode,
+                versionName = remoteVersionName.ifBlank { "$remoteVersionCode.0" },
+                downloadUrl = downloadUrl.trim(),
+                releaseNotesEs = releaseNotesEs,
+                releaseNotesCa = releaseNotesCa,
+                releaseNotesEn = releaseNotesEn,
+                isMandatory = isMandatory
+            )
+        }
+
+        fun pickBestUpdateCandidate(
+            currentVersionCode: Int,
+            remoteConfigCandidate: AppVersionInfo?,
+            supabaseCandidate: AppVersionInfo?
+        ): AppVersionInfo? {
+            val validCandidates = listOfNotNull(remoteConfigCandidate, supabaseCandidate)
+                .filter { it.versionCode > currentVersionCode && it.downloadUrl.isNotBlank() }
+            if (validCandidates.isEmpty()) return null
+            return validCandidates.maxByOrNull { it.versionCode }
+        }
+    }
+}

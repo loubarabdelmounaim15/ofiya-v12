@@ -1,0 +1,6 @@
+{
+  "name": "OfiYa",
+  "description": "Marketplace de profesionales y oficios en España con reserva, presupuestos, mapa y chat.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

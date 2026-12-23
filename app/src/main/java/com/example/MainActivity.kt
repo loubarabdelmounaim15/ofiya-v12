@@ -1,0 +1,1058 @@
+package com.example
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Assignment
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.localization.AppLanguage
+import com.example.localization.LocalLanguage
+import com.example.localization.LocalStrings
+import com.example.localization.ProvideLocalization
+import com.example.model.AppVersionInfo
+import com.example.model.Craftsman
+import com.example.notifications.NotificationCenter
+import com.example.notifications.PushDeepLink
+import com.example.ui.components.SpainInteractiveMap
+import com.example.ui.screens.AdminPanelScreen
+import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.ChatScreen
+import com.example.ui.screens.ClientHomeScreen
+import com.example.ui.screens.ClientRequestsScreen
+import com.example.ui.screens.ConversationsScreen
+import com.example.ui.screens.CraftsmanDashboardScreen
+import com.example.ui.screens.CraftsmanProfileScreen
+import com.example.ui.screens.CraftsmanSubscriptionScreen
+import com.example.ui.screens.FavouritesScreen
+import com.example.ui.screens.NewBookingScreen
+import com.example.ui.screens.NotificationsScreen
+import com.example.ui.screens.OnboardingScreen
+import com.example.ui.screens.SplashScreen
+import com.example.ui.screens.SupportAndSettingsScreen
+import com.example.ui.theme.AmberPrimary
+import com.example.ui.theme.Charcoal600
+import com.example.ui.theme.Charcoal800
+import com.example.ui.theme.Charcoal900
+import com.example.ui.theme.CharcoalText
+import com.example.ui.theme.Cream200
+import com.example.ui.theme.OfiYaTheme
+import com.example.ui.theme.StatusError
+import com.example.update.ApkUpdateState
+import kotlinx.coroutines.flow.MutableStateFlow
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: OfiYaViewModel by viewModels()
+    private val pendingDeepLink = MutableStateFlow<PushDeepLink?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        pendingDeepLink.value = NotificationCenter.parseDeepLink(intent)
+
+        setContent {
+            val currentLanguage by viewModel.currentLanguage.collectAsState()
+            val deepLink by pendingDeepLink.collectAsState()
+
+            ProvideLocalization(currentLanguage = currentLanguage) {
+                OfiYaTheme {
+                    OfiYaApp(
+                        viewModel = viewModel,
+                        pendingDeepLink = deepLink,
+                        onDeepLinkConsumed = { pendingDeepLink.value = null }
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingDeepLink.value = NotificationCenter.parseDeepLink(intent)
+    }
+}
+
+@Composable
+fun OfiYaApp(
+    viewModel: OfiYaViewModel,
+    pendingDeepLink: PushDeepLink?,
+    onDeepLinkConsumed: () -> Unit
+) {
+    val context = LocalContext.current
+    val strings = LocalStrings.current
+    val currentLanguage = LocalLanguage.current
+
+    val currentUser by viewModel.currentUser.collectAsState()
+    val currentRoute by viewModel.currentRoute.collectAsState()
+    val selectedTab by viewModel.selectedTab.collectAsState()
+    val authLoading by viewModel.authLoading.collectAsState()
+    val authError by viewModel.authError.collectAsState()
+    val authNeedsEmailCheck by viewModel.authInfoNeedsEmailCheck.collectAsState()
+
+    val isCatalogLoading by viewModel.isCatalogLoading.collectAsState()
+    val hasCatalogError by viewModel.hasCatalogError.collectAsState()
+    val actionErrorKey by viewModel.actionErrorKey.collectAsState()
+
+    val appUpdateInfo by viewModel.appUpdateInfo.collectAsState()
+    val updateDismissed by viewModel.updateDismissed.collectAsState()
+    val downloadState by viewModel.downloadState.collectAsState()
+    val manualUpdateCheckStatus by viewModel.manualUpdateCheckStatus.collectAsState()
+    val isRealtimeConnected by viewModel.isRealtimeConnected.collectAsState()
+
+    val fcmToken by NotificationCenter.fcmToken.collectAsState()
+    val notifications by NotificationCenter.notifications.collectAsState()
+    val unreadNotificationsCount = notifications.count { !it.read }
+
+    val uid = currentUser?.id.orEmpty()
+    val unreadMessagesCount by viewModel.repository.observeTotalUnreadMessages(uid)
+        .collectAsState(initial = 0)
+    val conversations by viewModel.repository.observeConversations(uid)
+        .collectAsState(initial = emptyList())
+
+    val craftsmen by viewModel.repository.observeCraftsmen().collectAsState(initial = emptyList())
+    val requests by viewModel.repository.observeAllRequests().collectAsState(initial = emptyList())
+    val users by viewModel.repository.observeUsers().collectAsState(initial = emptyList())
+    val supportTickets by viewModel.repository.observeSupportTickets().collectAsState(initial = emptyList())
+    val moderationReports by viewModel.repository.observeModerationReports().collectAsState(initial = emptyList())
+    val favouriteIds by viewModel.repository.observeFavourites().collectAsState(initial = emptySet())
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME &&
+                downloadState is ApkUpdateState.NeedsInstallPermission &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                context.packageManager.canRequestPackageInstalls()
+            ) {
+                viewModel.retryInstallIfPermitted()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            NotificationCenter.initFcm(context)
+        }
+    }
+
+    val requestPushPermissionIfNeeded: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    // Sync FCM token to the logged-in user's profile (Supabase profiles table)
+    LaunchedEffect(fcmToken, currentUser?.id) {
+        if (fcmToken.isNotBlank() && currentUser != null) {
+            viewModel.syncFcmTokenIfNeeded(fcmToken)
+        }
+    }
+
+    // Handle FCM notification tap deep-link once authenticated
+    LaunchedEffect(pendingDeepLink, currentUser?.id) {
+        if (pendingDeepLink != null && currentUser != null) {
+            viewModel.handleDeepLink(pendingDeepLink)
+            onDeepLinkConsumed()
+        }
+    }
+
+    // Request notification permission once user enters main marketplace
+    LaunchedEffect(currentRoute) {
+        if (currentRoute is NavRoute.Main) {
+            requestPushPermissionIfNeeded()
+        }
+    }
+
+    // Display localized action errors (e.g. subscription blocked, network failure)
+    LaunchedEffect(actionErrorKey) {
+        val key = actionErrorKey ?: return@LaunchedEffect
+        val message = when (key) {
+            "subscription_required" -> strings.subscriptionBlockedAcceptError
+            else -> strings.errorNetwork
+        }
+        snackbarHostState.showSnackbar(message)
+        viewModel.clearActionError()
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AnimatedContent(
+            targetState = currentRoute,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "screen_transition"
+        ) { route ->
+            when (route) {
+                is NavRoute.Splash -> {
+                    SplashScreen(
+                        onContinue = { viewModel.onSplashFinished() }
+                    )
+                }
+
+                is NavRoute.Onboarding -> {
+                    OnboardingScreen(
+                        onFinish = { viewModel.onOnboardingFinished() }
+                    )
+                }
+
+                is NavRoute.Auth -> {
+                    AuthScreen(
+                        isLoading = authLoading,
+                        authError = authError,
+                        needsEmailCheck = authNeedsEmailCheck,
+                        onClearFeedback = { viewModel.authManager.clearAuthFeedback() },
+                        onGoogleSignIn = { activity, role ->
+                            viewModel.signInWithGoogle(activity, role)
+                        },
+                        onEmailLogin = { email, password ->
+                            viewModel.signInWithEmail(email, password)
+                        },
+                        onEmailSignUp = { role, fullName, email, password, phone, city, postalCode, craft, hourlyRate ->
+                            viewModel.signUpWithEmail(
+                                role = role,
+                                fullName = fullName,
+                                email = email,
+                                password = password,
+                                phone = phone,
+                                city = city,
+                                postalCode = postalCode,
+                                craft = craft,
+                                hourlyRate = hourlyRate
+                            )
+                        },
+                        onLanguageChange = { lang ->
+                            viewModel.authManager.setLanguage(lang)
+                        }
+                    )
+                }
+
+                is NavRoute.Main -> {
+                    val isCraftsman = currentUser?.role == "craftsman"
+                    val isAdmin = currentUser?.role == "admin"
+
+                    Scaffold(
+                        modifier = Modifier.fillMaxSize(),
+                        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                        bottomBar = {
+                            Surface(
+                                color = Charcoal900,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, Charcoal800)
+                            ) {
+                                NavigationBar(
+                                    containerColor = Charcoal900,
+                                    contentColor = Cream200,
+                                    tonalElevation = 0.dp,
+                                    modifier = Modifier.navigationBarsPadding()
+                                ) {
+                                    NavigationBarItem(
+                                        selected = selectedTab == 0,
+                                        onClick = { viewModel.selectTab(0) },
+                                        icon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Home,
+                                                contentDescription = strings.navHome,
+                                                tint = if (selectedTab == 0) AmberPrimary else Cream200
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = strings.navHome,
+                                                fontSize = 10.sp,
+                                                color = if (selectedTab == 0) AmberPrimary else Cream200,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(indicatorColor = Charcoal800)
+                                    )
+
+                                    NavigationBarItem(
+                                        selected = selectedTab == 1,
+                                        onClick = { viewModel.selectTab(1) },
+                                        icon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Map,
+                                                contentDescription = strings.navMap,
+                                                tint = if (selectedTab == 1) AmberPrimary else Cream200
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = strings.navMap,
+                                                fontSize = 10.sp,
+                                                color = if (selectedTab == 1) AmberPrimary else Cream200,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(indicatorColor = Charcoal800)
+                                    )
+
+                                    NavigationBarItem(
+                                        selected = selectedTab == 2,
+                                        onClick = { viewModel.selectTab(2) },
+                                        icon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Assignment,
+                                                contentDescription = strings.navRequests,
+                                                tint = if (selectedTab == 2) AmberPrimary else Cream200
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = strings.navRequests,
+                                                fontSize = 10.sp,
+                                                color = if (selectedTab == 2) AmberPrimary else Cream200,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(indicatorColor = Charcoal800)
+                                    )
+
+                                    if (isCraftsman) {
+                                        NavigationBarItem(
+                                            selected = selectedTab == 3,
+                                            onClick = { viewModel.selectTab(3) },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.Dashboard,
+                                                    contentDescription = strings.navProPanel,
+                                                    tint = if (selectedTab == 3) AmberPrimary else Cream200
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = strings.navProPanel,
+                                                    fontSize = 10.sp,
+                                                    color = if (selectedTab == 3) AmberPrimary else Cream200,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            },
+                                            colors = NavigationBarItemDefaults.colors(indicatorColor = Charcoal800)
+                                        )
+                                    } else if (isAdmin) {
+                                        NavigationBarItem(
+                                            selected = selectedTab == 3,
+                                            onClick = { viewModel.selectTab(3) },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.AdminPanelSettings,
+                                                    contentDescription = strings.navAdmin,
+                                                    tint = if (selectedTab == 3) AmberPrimary else Cream200
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = strings.navAdmin,
+                                                    fontSize = 10.sp,
+                                                    color = if (selectedTab == 3) AmberPrimary else Cream200,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            },
+                                            colors = NavigationBarItemDefaults.colors(indicatorColor = Charcoal800)
+                                        )
+                                    }
+
+                                    NavigationBarItem(
+                                        selected = selectedTab == 4,
+                                        onClick = { viewModel.selectTab(4) },
+                                        icon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Settings,
+                                                contentDescription = strings.navProfile,
+                                                tint = if (selectedTab == 4) AmberPrimary else Cream200
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = strings.navProfile,
+                                                fontSize = 10.sp,
+                                                color = if (selectedTab == 4) AmberPrimary else Cream200,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(indicatorColor = Charcoal800)
+                                    )
+                                }
+                            }
+                        }
+                    ) { innerPadding ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding)
+                        ) {
+                            when (selectedTab) {
+                                0 -> {
+                                    ClientHomeScreen(
+                                        craftsmen = craftsmen,
+                                        userCity = currentUser?.city ?: "Madrid",
+                                        unreadNotificationCount = unreadNotificationsCount,
+                                        unreadMessageCount = unreadMessagesCount,
+                                        isLoading = isCatalogLoading,
+                                        hasError = hasCatalogError,
+                                        onRefresh = { viewModel.refreshAll() },
+                                        onCraftsmanClick = { craftsman ->
+                                            viewModel.navigateTo(NavRoute.CraftsmanDetail(craftsman.id))
+                                        },
+                                        onBookServiceClick = { craftsman ->
+                                            viewModel.navigateTo(NavRoute.NewBooking(craftsman.id))
+                                        },
+                                        onOpenNotifications = {
+                                            viewModel.navigateTo(NavRoute.Notifications)
+                                        },
+                                        onOpenMessages = {
+                                            viewModel.navigateTo(NavRoute.Conversations)
+                                        },
+                                        onOpenFavourites = {
+                                            viewModel.navigateTo(NavRoute.Favourites)
+                                        },
+                                        favouriteIds = favouriteIds,
+                                        onToggleFavourite = { craftsmanId ->
+                                            viewModel.toggleFavourite(craftsmanId)
+                                        }
+                                    )
+                                }
+
+                                1 -> {
+                                    SpainInteractiveMap(
+                                        craftsmen = craftsmen.filter { it.isProAccessAllowed() },
+                                        onCraftsmanClick = { craftsman ->
+                                            viewModel.navigateTo(NavRoute.CraftsmanDetail(craftsman.id))
+                                        }
+                                    )
+                                }
+
+                                2 -> {
+                                    val uid = currentUser?.id.orEmpty()
+                                    val myCraftsmanId = craftsmen.firstOrNull {
+                                        it.userId == uid || it.id == uid
+                                    }?.id ?: uid
+
+                                    val userRequests = if (isCraftsman) {
+                                        requests.filter { it.craftsmanId == myCraftsmanId || it.clientId == uid }
+                                    } else {
+                                        requests.filter { it.clientId == uid }
+                                    }
+
+                                    ClientRequestsScreen(
+                                        requests = userRequests,
+                                        unreadMessageCount = unreadMessagesCount,
+                                        onOpenMessages = {
+                                            viewModel.navigateTo(NavRoute.Conversations)
+                                        },
+                                        onOpenChat = { req ->
+                                            val peerTitle = if (req.clientId == uid) req.craftsmanName else req.clientName
+                                            val peerId = if (req.clientId == uid) req.craftsmanId else req.clientId
+                                            viewModel.navigateTo(
+                                                NavRoute.Chat(
+                                                    reqId = req.id,
+                                                    title = peerTitle,
+                                                    phone = req.clientPhone,
+                                                    peerId = peerId
+                                                )
+                                            )
+                                        },
+                                        onSubmitReview = { rev ->
+                                            viewModel.addReview(rev)
+                                        }
+                                    )
+                                }
+
+                                3 -> {
+                                    if (isCraftsman) {
+                                        val uid = currentUser?.id.orEmpty()
+                                        val currentCraftsman = craftsmen.firstOrNull {
+                                            it.userId == uid || it.id == uid
+                                        }
+                                        if (currentCraftsman != null) {
+                                            val proRequests = requests.filter { it.craftsmanId == currentCraftsman.id }
+                                            CraftsmanDashboardScreen(
+                                                craftsman = currentCraftsman,
+                                                requests = proRequests,
+                                                unreadMessageCount = unreadMessagesCount,
+                                                onOpenMessages = {
+                                                    viewModel.navigateTo(NavRoute.Conversations)
+                                                },
+                                                onRequestStatusChange = { reqId, status ->
+                                                    viewModel.updateRequestStatus(reqId, status)
+                                                },
+                                                onCompleteWithCode = { reqId, code ->
+                                                    viewModel.completeRequestWithCode(reqId, code)
+                                                },
+                                                onOpenSubscriptionClick = {
+                                                    viewModel.navigateTo(NavRoute.CraftsmanSubscription)
+                                                },
+                                                onOpenChatClick = { req ->
+                                                    viewModel.navigateTo(
+                                                        NavRoute.Chat(
+                                                            reqId = req.id,
+                                                            title = req.clientName,
+                                                            phone = req.clientPhone,
+                                                            peerId = req.clientId
+                                                        )
+                                                    )
+                                                },
+                                                onOpenServiceAreaMap = {
+                                                    viewModel.selectTab(1)
+                                                },
+                                                onUpdateProfile = { bio, rate, city, cp, radius, avail, portfolioUrl ->
+                                                    viewModel.updateCraftsmanProfile(
+                                                        craftsmanId = currentCraftsman.id,
+                                                        bio = bio,
+                                                        pricePerHour = rate,
+                                                        city = city,
+                                                        postalCode = cp,
+                                                        serviceRadiusKm = radius,
+                                                        availability = avail,
+                                                        newPortfolioUrl = portfolioUrl
+                                                    )
+                                                }
+                                            )
+                                        } else {
+                                            Box(
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                CircularProgressIndicator(color = AmberPrimary)
+                                            }
+                                        }
+                                    } else if (isAdmin) {
+                                        AdminPanelScreen(
+                                            craftsmen = craftsmen,
+                                            users = users,
+                                            supportTickets = supportTickets,
+                                            moderationReports = moderationReports,
+                                            onVerifyCraftsman = { id, verified ->
+                                                viewModel.verifyCraftsman(id, verified)
+                                            },
+                                            onResolveTicket = { ticketId ->
+                                                viewModel.resolveSupportTicket(ticketId)
+                                            },
+                                            onResolveReport = { reportId ->
+                                                viewModel.resolveModerationReport(reportId)
+                                            }
+                                        )
+                                    } else {
+                                        SpainInteractiveMap(
+                                            craftsmen = craftsmen.filter { it.isProAccessAllowed() },
+                                            onCraftsmanClick = { craftsman ->
+                                                viewModel.navigateTo(NavRoute.CraftsmanDetail(craftsman.id))
+                                            }
+                                        )
+                                    }
+                                }
+
+                                4 -> {
+                                    SupportAndSettingsScreen(
+                                        currentUser = currentUser,
+                                        manualUpdateStatus = manualUpdateCheckStatus,
+                                        onCheckUpdates = { viewModel.checkUpdatesManually() },
+                                        onLanguageChange = { lang ->
+                                            viewModel.authManager.setLanguage(lang)
+                                        },
+                                        onUpdateUserProfile = { name, city, cp, phone ->
+                                            viewModel.authManager.updateUserProfile(name, city, cp, phone)
+                                        },
+                                        onToggleNotifications = { enabled ->
+                                            viewModel.authManager.toggleNotifications(enabled)
+                                            if (enabled) requestPushPermissionIfNeeded()
+                                        },
+                                        onSubmitTicket = { ticket ->
+                                            viewModel.createSupportTicket(ticket)
+                                        },
+                                        onSignOut = {
+                                            viewModel.signOut()
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                is NavRoute.CraftsmanDetail -> {
+                    BackHandler { viewModel.navigateTo(NavRoute.Main) }
+                    LaunchedEffect(route.craftsmanId) {
+                        viewModel.loadCraftsmanReviews(route.craftsmanId)
+                    }
+                    val detailCraftsman = craftsmen.firstOrNull { it.id == route.craftsmanId }
+                    if (detailCraftsman == null) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = AmberPrimary)
+                        }
+                    } else {
+                        val reviews by viewModel.repository.observeReviewsForCraftsman(detailCraftsman.id)
+                            .collectAsState(initial = emptyList())
+
+                        CraftsmanProfileScreen(
+                            craftsman = detailCraftsman,
+                            reviews = reviews,
+                            isFavourite = favouriteIds.contains(detailCraftsman.id),
+                            onToggleFavourite = { viewModel.toggleFavourite(detailCraftsman.id) },
+                            onBackClick = { viewModel.navigateTo(NavRoute.Main) },
+                            onChatClick = { c ->
+                                viewModel.navigateTo(
+                                    NavRoute.Chat(
+                                        reqId = "direct_${c.id}_${currentUser?.id.orEmpty()}",
+                                        title = c.name,
+                                        phone = c.phone,
+                                        peerId = c.userId.ifBlank { c.id }
+                                    )
+                                )
+                            },
+                            onBookServiceClick = { c ->
+                                viewModel.navigateTo(NavRoute.NewBooking(c.id))
+                            },
+                            onOpenMapClick = {
+                                viewModel.selectTab(1)
+                                viewModel.navigateTo(NavRoute.Main)
+                            }
+                        )
+                    }
+                }
+
+                is NavRoute.NewBooking -> {
+                    BackHandler { viewModel.navigateTo(NavRoute.Main) }
+                    val bookingCraftsman = craftsmen.firstOrNull { it.id == route.craftsmanId }
+                    val user = currentUser
+                    if (bookingCraftsman == null || user == null) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = AmberPrimary)
+                        }
+                    } else {
+                        NewBookingScreen(
+                            craftsman = bookingCraftsman,
+                            clientId = user.id,
+                            clientName = user.displayName,
+                            clientPhone = user.phoneNumber,
+                            onBackClick = { viewModel.navigateTo(NavRoute.Main) },
+                            onSubmitSuccess = { req ->
+                                viewModel.createRequest(req)
+                            }
+                        )
+                    }
+                }
+
+                is NavRoute.Chat -> {
+                    BackHandler { viewModel.navigateTo(NavRoute.Main) }
+                    val messages by viewModel.repository.observeChatMessages(route.reqId)
+                        .collectAsState(initial = emptyList())
+                    val hasMoreMessages by viewModel.repository.observeHasMoreMessages(route.reqId)
+                        .collectAsState(initial = false)
+                    val isChatLoading by viewModel.repository.observeChatLoading(route.reqId)
+                        .collectAsState(initial = false)
+                    val chatUid = currentUser?.id.orEmpty()
+                    val uname = currentUser?.displayName.orEmpty()
+
+                    LaunchedEffect(route.reqId, messages.size, chatUid) {
+                        if (chatUid.isNotBlank()) {
+                            viewModel.markConversationRead(route.reqId)
+                        }
+                    }
+
+                    ChatScreen(
+                        chatTitle = route.title.ifBlank { strings.navChat },
+                        chatSubtitle = strings.chatSubtitle,
+                        phoneNumber = route.phone,
+                        messages = messages,
+                        currentUserId = chatUid,
+                        currentUserName = uname,
+                        hasMoreMessages = hasMoreMessages,
+                        isLoading = isChatLoading,
+                        isRealtimeConnected = isRealtimeConnected,
+                        onBackClick = { viewModel.navigateTo(NavRoute.Main) },
+                        onSendMessage = { text ->
+                            viewModel.sendMessage(
+                                requestId = route.reqId,
+                                receiverId = route.peerId,
+                                text = text
+                            )
+                        },
+                        onLoadOlderMessages = {
+                            viewModel.loadOlderChatMessages(route.reqId)
+                        },
+                        onRetryMessage = { msgId ->
+                            viewModel.retryFailedMessage(route.reqId, msgId)
+                        }
+                    )
+                }
+
+                is NavRoute.Conversations -> {
+                    BackHandler { viewModel.navigateTo(NavRoute.Main) }
+                    LaunchedEffect(uid) {
+                        if (uid.isNotBlank()) {
+                            viewModel.repository.refreshConversations(uid)
+                        }
+                    }
+                    ConversationsScreen(
+                        conversations = conversations,
+                        isRealtimeConnected = isRealtimeConnected,
+                        onConversationClick = { conv ->
+                            viewModel.navigateTo(
+                                NavRoute.Chat(
+                                    reqId = conv.requestId,
+                                    title = conv.peerName,
+                                    phone = conv.peerPhone,
+                                    peerId = conv.peerId
+                                )
+                            )
+                        },
+                        onBackClick = { viewModel.navigateTo(NavRoute.Main) }
+                    )
+                }
+
+                is NavRoute.CraftsmanSubscription -> {
+                    BackHandler { viewModel.navigateTo(NavRoute.Main) }
+                    val proUid = currentUser?.id.orEmpty()
+                    val currentCraftsman = craftsmen.firstOrNull {
+                        it.userId == proUid || it.id == proUid
+                    } ?: Craftsman(
+                        id = proUid,
+                        userId = proUid,
+                        name = currentUser?.displayName.orEmpty(),
+                        hasActiveSubscription = false,
+                        subscriptionStatus = "expired",
+                        trialUsed = true,
+                        trialDaysRemaining = 0
+                    )
+
+                    CraftsmanSubscriptionScreen(
+                        craftsman = currentCraftsman,
+                        onBackClick = { viewModel.navigateTo(NavRoute.Main) },
+                        onSaveIban = { iban ->
+                            viewModel.updateCraftsmanIban(currentCraftsman.id, iban)
+                        },
+                        onCancelSubscription = {
+                            viewModel.cancelSubscription(currentCraftsman.id)
+                        },
+                        onActivatePaidPlan = {
+                            viewModel.activatePaidSubscription(currentCraftsman.id)
+                        }
+                    )
+                }
+
+                is NavRoute.Notifications -> {
+                    BackHandler { viewModel.navigateTo(NavRoute.Main) }
+                    NotificationsScreen(
+                        notifications = notifications,
+                        onNotificationClick = { notif ->
+                            viewModel.markSingleNotificationRead(notif.id)
+                            when (notif.type) {
+                                "message" -> {
+                                    if (notif.requestId.isNotBlank()) {
+                                        val matchConv = conversations.firstOrNull { it.requestId == notif.requestId }
+                                        viewModel.navigateTo(
+                                            NavRoute.Chat(
+                                                reqId = notif.requestId,
+                                                title = matchConv?.peerName ?: notif.title.ifBlank { strings.navChat },
+                                                phone = matchConv?.peerPhone.orEmpty(),
+                                                peerId = matchConv?.peerId.orEmpty()
+                                            )
+                                        )
+                                    } else {
+                                        viewModel.navigateTo(NavRoute.Conversations)
+                                    }
+                                }
+                                "request" -> {
+                                    val isPro = currentUser?.role == "craftsman"
+                                    viewModel.selectTab(if (isPro) 3 else 2)
+                                    viewModel.navigateTo(NavRoute.Main)
+                                }
+                                "subscription" -> {
+                                    viewModel.navigateTo(NavRoute.CraftsmanSubscription)
+                                }
+                                else -> Unit
+                            }
+                        },
+                        onMarkAllRead = { viewModel.markAllNotificationsRead() },
+                        onRequestPushPermission = requestPushPermissionIfNeeded,
+                        onBackClick = { viewModel.navigateTo(NavRoute.Main) }
+                    )
+                }
+
+                is NavRoute.Favourites -> {
+                    BackHandler { viewModel.navigateTo(NavRoute.Main) }
+                    val favCraftsmen = craftsmen.filter {
+                        favouriteIds.contains(it.id) && it.isProAccessAllowed()
+                    }
+                    FavouritesScreen(
+                        favouriteCraftsmen = favCraftsmen,
+                        onCraftsmanClick = { c ->
+                            viewModel.navigateTo(NavRoute.CraftsmanDetail(c.id))
+                        },
+                        onBookServiceClick = { c ->
+                            viewModel.navigateTo(NavRoute.NewBooking(c.id))
+                        },
+                        onToggleFavourite = { id ->
+                            viewModel.toggleFavourite(id)
+                        },
+                        onBackClick = { viewModel.navigateTo(NavRoute.Main) }
+                    )
+                }
+            }
+        }
+
+        // In-App Update Prompt (Firebase Remote Config + app_versions table + APK Downloader)
+        val updateInfo = appUpdateInfo
+        if (updateInfo != null && (updateInfo.isMandatory || !updateDismissed)) {
+            AppUpdateDialog(
+                info = updateInfo,
+                language = currentLanguage,
+                downloadState = downloadState,
+                onDownloadAndInstall = { viewModel.downloadAndInstallUpdate() },
+                onOpenInstallSettings = { viewModel.openInstallUnknownAppsSettings() },
+                onRetryInstall = { viewModel.retryInstallIfPermitted() },
+                onOpenBrowserFallback = {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(updateInfo.downloadUrl)))
+                    }
+                },
+                onDismissOptional = { viewModel.dismissOptionalUpdate() }
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppUpdateDialog(
+    info: AppVersionInfo,
+    language: AppLanguage,
+    downloadState: ApkUpdateState,
+    onDownloadAndInstall: () -> Unit,
+    onOpenInstallSettings: () -> Unit,
+    onRetryInstall: () -> Unit,
+    onOpenBrowserFallback: () -> Unit,
+    onDismissOptional: () -> Unit
+) {
+    val strings = LocalStrings.current
+    val notes = when (language) {
+        AppLanguage.ES -> info.releaseNotesEs
+        AppLanguage.CA -> info.releaseNotesCa
+        AppLanguage.EN -> info.releaseNotesEn
+    }.ifBlank { info.releaseNotesEs.ifBlank { info.releaseNotesEn } }
+
+    AlertDialog(
+        onDismissRequest = {
+            if (!info.isMandatory && downloadState !is ApkUpdateState.Downloading) {
+                onDismissOptional()
+            }
+        },
+        title = {
+            Text(
+                text = "${strings.updateAvailableTitle} (v${info.versionName})",
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp,
+                color = CharcoalText
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = if (info.isMandatory) strings.updateMandatoryDesc else strings.updateOptionalDesc,
+                    fontSize = 13.sp,
+                    color = Charcoal800,
+                    lineHeight = 18.sp
+                )
+                if (notes.isNotBlank()) {
+                    Text(
+                        text = strings.releaseNotesTitle,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CharcoalText
+                    )
+                    Text(
+                        text = notes,
+                        fontSize = 12.sp,
+                        color = Charcoal600,
+                        lineHeight = 17.sp
+                    )
+                }
+
+                when (downloadState) {
+                    is ApkUpdateState.Downloading -> {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        LinearProgressIndicator(
+                            progress = { (downloadState.progressPercent / 100f).coerceIn(0f, 1f) },
+                            color = AmberPrimary,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            text = "${strings.downloadingUpdateProgress} ${downloadState.progressPercent}%",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AmberPrimary
+                        )
+                    }
+                    is ApkUpdateState.NeedsInstallPermission -> {
+                        Text(
+                            text = strings.installPermissionNeededDesc,
+                            fontSize = 12.sp,
+                            color = AmberPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    is ApkUpdateState.Error -> {
+                        Text(
+                            text = strings.downloadErrorFallback,
+                            fontSize = 12.sp,
+                            color = StatusError,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    else -> Unit
+                }
+            }
+        },
+        confirmButton = {
+            when (downloadState) {
+                is ApkUpdateState.Downloading -> Unit
+                is ApkUpdateState.NeedsInstallPermission -> {
+                    Button(
+                        onClick = onOpenInstallSettings,
+                        colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary)
+                    ) {
+                        Text(
+                            text = strings.openInstallSettingsBtn,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                is ApkUpdateState.ReadyToInstall -> {
+                    Button(
+                        onClick = onRetryInstall,
+                        colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary)
+                    ) {
+                        Text(
+                            text = strings.installUpdateBtn,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                is ApkUpdateState.Error -> {
+                    Button(
+                        onClick = onOpenBrowserFallback,
+                        colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary)
+                    ) {
+                        Text(
+                            text = strings.openInBrowserBtn,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                is ApkUpdateState.Idle -> {
+                    Button(
+                        onClick = onDownloadAndInstall,
+                        colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary)
+                    ) {
+                        Text(
+                            text = strings.updateNowBtn,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            if (downloadState is ApkUpdateState.NeedsInstallPermission) {
+                TextButton(onClick = onRetryInstall) {
+                    Text(text = strings.installUpdateBtn, color = AmberPrimary, fontWeight = FontWeight.Bold)
+                }
+            } else if (!info.isMandatory && downloadState !is ApkUpdateState.Downloading) {
+                TextButton(onClick = onDismissOptional) {
+                    Text(text = strings.updateLaterBtn, color = Charcoal600)
+                }
+            }
+        }
+    )
+}
