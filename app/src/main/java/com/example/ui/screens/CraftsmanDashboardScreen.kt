@@ -100,6 +100,7 @@ fun CraftsmanDashboardScreen(
     onOpenSubscriptionClick: () -> Unit,
     onOpenChatClick: (ServiceRequest) -> Unit,
     onOpenServiceAreaMap: () -> Unit = {},
+    onOpenProHub: () -> Unit = {},
     onUpdateProfile: (
         bio: String,
         pricePerHour: Double,
@@ -381,6 +382,25 @@ fun CraftsmanDashboardScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = onOpenProHub,
+                        colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("dashboard_open_pro_hub_button")
+                    ) {
+                        Text(
+                            text = strings.proToolsHubTitle,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }

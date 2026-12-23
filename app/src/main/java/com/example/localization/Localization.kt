@@ -355,6 +355,44 @@ interface TranslationStrings {
     val openInstallSettingsBtn: String
     val downloadErrorFallback: String
     val openInBrowserBtn: String
+    val signatureMismatchHint: String
+    val apkIntegrityError: String
+
+    // V1.4.0 300-Trade Directory & V2.3 Hubs
+    val tradesDirectoryTitle: String
+    val tradesSearchPlaceholder: String
+    val viewAllTradesBtn: String
+    val customerToolsTitle: String
+    val customerToolsSubtitle: String
+    val savedSearchesTab: String
+    val maintenanceTab: String
+    val successStoriesTab: String
+    val privacyRequestsTab: String
+    val savedSuccessLabel: String
+    val emptySavedSearches: String
+    val emptyReminders: String
+    val emptySuccessStories: String
+    val proToolsHubTitle: String
+    val proToolsHubSubtitle: String
+    val jobDiaryTab: String
+    val quoteTemplatesTab: String
+    val referralsTab: String
+    val seasonalCampaignsTab: String
+    val verifyIdentityTab: String
+    val pdfExportTab: String
+    val emptyDiary: String
+    val emptyQuoteTemplates: String
+    val emptyReferrals: String
+    val emptyCampaigns: String
+    val errorInvalidTaxId: String
+    val submitVerificationBtn: String
+    val adminQueuesTitle: String
+    val adminQueuesSubtitle: String
+    val disputesQueueTab: String
+    val pushCampaignsTab: String
+    val partnersTab: String
+    val auditLogsTab: String
+    val emptyQueueLabel: String
 
     // Common
     val cancel: String

@@ -81,6 +81,7 @@ import com.example.notifications.PushDeepLink
 import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.components.SpainInteractiveMap
 import com.example.ui.screens.AdminPanelScreen
+import com.example.ui.screens.AdminV23QueuesScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChatScreen
 import com.example.ui.screens.ClientHomeScreen
@@ -89,12 +90,15 @@ import com.example.ui.screens.ConversationsScreen
 import com.example.ui.screens.CraftsmanDashboardScreen
 import com.example.ui.screens.CraftsmanProfileScreen
 import com.example.ui.screens.CraftsmanSubscriptionScreen
+import com.example.ui.screens.CustomerV23HubScreen
 import com.example.ui.screens.FavouritesScreen
 import com.example.ui.screens.NewBookingScreen
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.OnboardingScreen
+import com.example.ui.screens.ProV23HubScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.SupportAndSettingsScreen
+import com.example.ui.screens.TradesDirectoryScreen
 import com.example.ui.theme.AmberPrimary
 import com.example.ui.theme.Charcoal600
 import com.example.ui.theme.Charcoal800
@@ -506,6 +510,12 @@ fun OfiYaApp(
                                         onOpenFavourites = {
                                             viewModel.navigateTo(NavRoute.Favourites)
                                         },
+                                        onOpenTradesDirectory = {
+                                            viewModel.navigateTo(NavRoute.TradesDirectory)
+                                        },
+                                        onOpenCustomerHub = {
+                                            viewModel.navigateTo(NavRoute.CustomerV23Hub)
+                                        },
                                         favouriteIds = favouriteIds,
                                         onToggleFavourite = { craftsmanId ->
                                             viewModel.toggleFavourite(craftsmanId)
@@ -595,6 +605,9 @@ fun OfiYaApp(
                                                 onOpenServiceAreaMap = {
                                                     viewModel.selectTab(1)
                                                 },
+                                                onOpenProHub = {
+                                                    viewModel.navigateTo(NavRoute.ProV23Hub)
+                                                },
                                                 onUpdateProfile = { bio, rate, city, cp, radius, avail, portfolioUrl ->
                                                     viewModel.updateCraftsmanProfile(
                                                         craftsmanId = currentCraftsman.id,
@@ -631,6 +644,9 @@ fun OfiYaApp(
                                             },
                                             onResolveReport = { reportId ->
                                                 viewModel.resolveModerationReport(reportId)
+                                            },
+                                            onOpenAdminQueues = {
+                                                viewModel.navigateTo(NavRoute.AdminV23Queues)
                                             }
                                         )
                                     } else {
@@ -890,6 +906,52 @@ fun OfiYaApp(
                         onBackClick = { viewModel.navigateTo(NavRoute.Main) }
                     )
                 }
+
+                is NavRoute.TradesDirectory -> {
+                    BackHandler { viewModel.navigateTo(NavRoute.Main) }
+                    TradesDirectoryScreen(
+                        onTradeSelected = { _ ->
+                            viewModel.selectTab(0)
+                            viewModel.navigateTo(NavRoute.Main)
+                        },
+                        onBackClick = { viewModel.navigateTo(NavRoute.Main) }
+                    )
+                }
+
+                is NavRoute.CustomerV23Hub -> {
+                    BackHandler { viewModel.navigateTo(NavRoute.Main) }
+                    CustomerV23HubScreen(
+                        currentUser = currentUser,
+                        v23Client = viewModel.v23Client,
+                        onBackClick = { viewModel.navigateTo(NavRoute.Main) }
+                    )
+                }
+
+                is NavRoute.ProV23Hub -> {
+                    BackHandler { viewModel.navigateTo(NavRoute.Main) }
+                    val uid = currentUser?.id.orEmpty()
+                    val currentCraftsman = craftsmen.firstOrNull {
+                        it.userId == uid || it.id == uid
+                    }
+                    val proRequests = if (currentCraftsman != null) {
+                        requests.filter { it.craftsmanId == currentCraftsman.id }
+                    } else emptyList()
+                    ProV23HubScreen(
+                        currentUser = currentUser,
+                        craftsman = currentCraftsman,
+                        requests = proRequests,
+                        v23Client = viewModel.v23Client,
+                        onBackClick = { viewModel.navigateTo(NavRoute.Main) }
+                    )
+                }
+
+                is NavRoute.AdminV23Queues -> {
+                    BackHandler { viewModel.navigateTo(NavRoute.Main) }
+                    AdminV23QueuesScreen(
+                        v23Client = viewModel.v23Client,
+                        onBackClick = { viewModel.navigateTo(NavRoute.Main) }
+                    )
+                }
             }
         }
 
@@ -1009,6 +1071,13 @@ private fun AppUpdateDialog(
                             fontSize = 12.sp,
                             color = StatusError,
                             fontWeight = FontWeight.Medium
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = strings.signatureMismatchHint,
+                            fontSize = 11.sp,
+                            color = Charcoal600,
+                            lineHeight = 15.sp
                         )
                     }
                     else -> Unit

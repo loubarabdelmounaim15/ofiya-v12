@@ -10,6 +10,7 @@ import com.example.auth.AuthManager
 import com.example.auth.SessionTokenStore
 import com.example.data.OfiYaRepository
 import com.example.data.SupabaseOfiYaRepository
+import com.example.data.SupabaseV23Client
 import com.example.localization.AppLanguage
 import com.example.model.AppVersionInfo
 import com.example.model.ChatMessage
@@ -50,6 +51,10 @@ sealed class NavRoute {
     object Notifications : NavRoute()
     object Favourites : NavRoute()
     object Conversations : NavRoute()
+    object TradesDirectory : NavRoute()
+    object CustomerV23Hub : NavRoute()
+    object ProV23Hub : NavRoute()
+    object AdminV23Queues : NavRoute()
 }
 
 class OfiYaViewModel(
@@ -67,6 +72,7 @@ class OfiYaViewModel(
         refreshCallback = { mgr.refreshSessionIfNeeded() }
     }
     val repository: OfiYaRepository = SupabaseOfiYaRepository(application, supabaseClient)
+    val v23Client: SupabaseV23Client = SupabaseV23Client(supabaseClient)
 
     val updateManager: UpdateManager = UpdateManager(application)
 
@@ -173,10 +179,16 @@ class OfiYaViewModel(
                     repository.checkAppUpdate(BuildConfig.VERSION_CODE)
                 }.getOrNull()
             }
+            val appUpdatesDeferred = viewModelScope.async {
+                runCatching {
+                    v23Client.fetchAppUpdatesFallback(BuildConfig.VERSION_CODE)
+                }.getOrNull()
+            }
             val best = UpdateManager.pickBestUpdateCandidate(
                 currentVersionCode = BuildConfig.VERSION_CODE,
                 remoteConfigCandidate = rcDeferred.await(),
-                supabaseCandidate = sbDeferred.await()
+                supabaseCandidate = sbDeferred.await(),
+                appUpdatesCandidate = appUpdatesDeferred.await()
             )
             if (best != null) {
                 _appUpdateInfo.value = best
@@ -573,6 +585,10 @@ class OfiYaViewModel(
             is NavRoute.Notifications -> savedStateHandle[KEY_ROUTE_TYPE] = "notifications"
             is NavRoute.Favourites -> savedStateHandle[KEY_ROUTE_TYPE] = "favourites"
             is NavRoute.Conversations -> savedStateHandle[KEY_ROUTE_TYPE] = "conversations"
+            is NavRoute.TradesDirectory -> savedStateHandle[KEY_ROUTE_TYPE] = "trades_directory"
+            is NavRoute.CustomerV23Hub -> savedStateHandle[KEY_ROUTE_TYPE] = "customer_v23_hub"
+            is NavRoute.ProV23Hub -> savedStateHandle[KEY_ROUTE_TYPE] = "pro_v23_hub"
+            is NavRoute.AdminV23Queues -> savedStateHandle[KEY_ROUTE_TYPE] = "admin_v23_queues"
         }
     }
 
@@ -604,6 +620,10 @@ class OfiYaViewModel(
             "notifications" -> NavRoute.Notifications
             "favourites" -> NavRoute.Favourites
             "conversations" -> NavRoute.Conversations
+            "trades_directory" -> NavRoute.TradesDirectory
+            "customer_v23_hub" -> NavRoute.CustomerV23Hub
+            "pro_v23_hub" -> NavRoute.ProV23Hub
+            "admin_v23_queues" -> NavRoute.AdminV23Queues
             else -> if (tokenStore.loadCachedUser() != null) NavRoute.Main else NavRoute.Splash
         }
     }

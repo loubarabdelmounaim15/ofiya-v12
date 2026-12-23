@@ -78,6 +78,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.SpainData
+import com.example.data.TradeCatalog
+import com.example.localization.LocalLanguage
 import com.example.localization.LocalStrings
 import com.example.model.CraftType
 import com.example.model.Craftsman
@@ -147,11 +149,14 @@ fun ClientHomeScreen(
     onOpenNotifications: () -> Unit = {},
     onOpenMessages: () -> Unit = {},
     onOpenFavourites: () -> Unit = {},
+    onOpenTradesDirectory: () -> Unit = {},
+    onOpenCustomerHub: () -> Unit = {},
     favouriteIds: Set<String> = emptySet(),
     onToggleFavourite: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
+    val currentLanguage = LocalLanguage.current
     val reducedMotion = LocalReducedMotion.current
 
     var searchQuery by remember { mutableStateOf("") }
@@ -186,6 +191,13 @@ fun ClientHomeScreen(
         sortOption,
         strings
     ) {
+        val matchedBaseCrafts = if (searchQuery.isBlank()) {
+            emptySet()
+        } else {
+            TradeCatalog.search(searchQuery, currentLanguage.code)
+                .map { it.baseCraftType.id.lowercase() }
+                .toSet()
+        }
         val filtered = activeCraftsmen.filter { c ->
             val matchesCraft = selectedCraft == null || c.craft.equals(selectedCraft?.id, ignoreCase = true)
             val matchesCity = selectedCity == null || c.city.equals(selectedCity?.name, ignoreCase = true)
@@ -204,6 +216,7 @@ fun ClientHomeScreen(
                 c.name.contains(searchQuery, ignoreCase = true) ||
                 c.craft.contains(searchQuery, ignoreCase = true) ||
                 localizedCraftName.contains(searchQuery, ignoreCase = true) ||
+                matchedBaseCrafts.contains(c.craft.lowercase()) ||
                 c.city.contains(searchQuery, ignoreCase = true) ||
                 c.province.contains(searchQuery, ignoreCase = true) ||
                 c.postalCode.contains(searchQuery)
@@ -628,6 +641,60 @@ fun ClientHomeScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+
+                // V1.4.0 Quick Entry Row: 300 Trades Directory + Customer Tools Hub
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onOpenTradesDirectory,
+                            shape = RoundedCornerShape(12.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, AmberPrimary),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("home_open_trades_directory_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = null,
+                                tint = AmberDark,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = strings.viewAllTradesBtn,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = CharcoalText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onOpenCustomerHub,
+                            shape = RoundedCornerShape(12.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Cream300),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("home_open_customer_hub_button")
+                        ) {
+                            Text(
+                                text = strings.customerToolsTitle,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = CharcoalText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }

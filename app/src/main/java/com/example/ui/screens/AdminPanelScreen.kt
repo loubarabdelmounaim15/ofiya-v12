@@ -82,6 +82,7 @@ fun AdminPanelScreen(
     onVerifyCraftsman: (craftsmanId: String, verified: Boolean) -> Unit,
     onResolveTicket: (ticketId: String) -> Unit = {},
     onResolveReport: (reportId: String) -> Unit = {},
+    onOpenAdminQueues: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -124,6 +125,22 @@ fun AdminPanelScreen(
                         text = strings.adminSubtitle,
                         fontSize = 12.sp,
                         color = Cream200
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                OutlinedButton(
+                    onClick = onOpenAdminQueues,
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, AmberPrimary),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Text(
+                        text = strings.disputesQueueTab,
+                        color = AmberPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
                 }
             }

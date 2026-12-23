@@ -33,8 +33,8 @@ import org.junit.Test
 class ExampleUnitTest {
     @Test
     fun testApkVersionBump() {
-        assertEquals(5, BuildConfig.VERSION_CODE)
-        assertEquals("1.3.0", BuildConfig.VERSION_NAME)
+        assertEquals(6, BuildConfig.VERSION_CODE)
+        assertEquals("1.4.0", BuildConfig.VERSION_NAME)
         assertEquals("com.aistudio.ofiya.kxmpzq", BuildConfig.APPLICATION_ID)
     }
 
@@ -223,15 +223,55 @@ class ExampleUnitTest {
             isMandatory = false
         )
 
-        val best = UpdateManager.pickBestUpdateCandidate(2, rc, sb)
-        assertNotNull(best)
-        assertEquals(4, best?.versionCode)
-        assertEquals("2.2", best?.versionName)
-        assertTrue(best?.isMandatory == true)
+        val appUpdates = UpdateManager.buildUpdateCandidate(
+            currentVersionCode = 2,
+            remoteVersionCode = 5,
+            remoteVersionName = "2.3",
+            downloadUrl = "https://example.com/ofiya-2.3.apk",
+            releaseNotesEs = "Novedades 2.3",
+            releaseNotesCa = "Novetats 2.3",
+            releaseNotesEn = "Release 2.3",
+            isMandatory = false
+        )
 
-        // Verify expected Remote Config key constants remain stable
+        val bestTwo = UpdateManager.pickBestUpdateCandidate(2, rc, sb)
+        assertNotNull(bestTwo)
+        assertEquals(4, bestTwo?.versionCode)
+        assertEquals("2.2", bestTwo?.versionName)
+        assertTrue(bestTwo?.isMandatory == true)
+
+        val bestThree = UpdateManager.pickBestUpdateCandidate(2, rc, sb, appUpdates)
+        assertNotNull(bestThree)
+        assertEquals(5, bestThree?.versionCode)
+        assertEquals("2.3", bestThree?.versionName)
+
+        // Verify expected Remote Config key constants & reference aliases remain stable
         assertEquals("ofiya_latest_version_code", RemoteConfigUpdateKeys.LATEST_VERSION_CODE)
         assertEquals("ofiya_apk_download_url", RemoteConfigUpdateKeys.APK_DOWNLOAD_URL)
+        assertEquals("latest_version_code", RemoteConfigUpdateKeys.ALIAS_LATEST_VERSION_CODE)
+        assertEquals("apk_url", RemoteConfigUpdateKeys.ALIAS_APK_URL)
+        assertEquals("force_update", RemoteConfigUpdateKeys.ALIAS_FORCE_UPDATE)
+        assertEquals("release_notes", RemoteConfigUpdateKeys.ALIAS_RELEASE_NOTES)
+
+        // Verify APK ZIP/PK magic byte validation helper
+        val validApk = File.createTempFile("ofiya-valid", ".apk")
+        val invalidApk = File.createTempFile("ofiya-invalid", ".apk")
+        try {
+            val validBytes = ByteArray(2048).also {
+                it[0] = 0x50
+                it[1] = 0x4B
+                it[2] = 0x03
+                it[3] = 0x04
+            }
+            validApk.writeBytes(validBytes)
+            assertTrue(UpdateManager.verifyApkMagicBytes(validApk))
+
+            invalidApk.writeBytes("<html>404 Not Found</html>".toByteArray())
+            assertFalse(UpdateManager.verifyApkMagicBytes(invalidApk))
+        } finally {
+            validApk.delete()
+            invalidApk.delete()
+        }
     }
 
     @Test
@@ -338,6 +378,28 @@ class ExampleUnitTest {
             assertTrue(strings.emptyMapCraftsmen.isNotBlank())
             assertTrue(strings.readReceiptRead.isNotBlank())
             assertTrue(strings.readReceiptSent.isNotBlank())
+            assertTrue(strings.signatureMismatchHint.isNotBlank())
+            assertTrue(strings.apkIntegrityError.isNotBlank())
+            assertTrue(strings.tradesDirectoryTitle.isNotBlank())
+            assertTrue(strings.tradesSearchPlaceholder.isNotBlank())
+            assertTrue(strings.viewAllTradesBtn.isNotBlank())
+            assertTrue(strings.customerToolsTitle.isNotBlank())
+            assertTrue(strings.savedSearchesTab.isNotBlank())
+            assertTrue(strings.maintenanceTab.isNotBlank())
+            assertTrue(strings.successStoriesTab.isNotBlank())
+            assertTrue(strings.privacyRequestsTab.isNotBlank())
+            assertTrue(strings.proToolsHubTitle.isNotBlank())
+            assertTrue(strings.jobDiaryTab.isNotBlank())
+            assertTrue(strings.quoteTemplatesTab.isNotBlank())
+            assertTrue(strings.referralsTab.isNotBlank())
+            assertTrue(strings.seasonalCampaignsTab.isNotBlank())
+            assertTrue(strings.verifyIdentityTab.isNotBlank())
+            assertTrue(strings.pdfExportTab.isNotBlank())
+            assertTrue(strings.adminQueuesTitle.isNotBlank())
+            assertTrue(strings.disputesQueueTab.isNotBlank())
+            assertTrue(strings.pushCampaignsTab.isNotBlank())
+            assertTrue(strings.partnersTab.isNotBlank())
+            assertTrue(strings.auditLogsTab.isNotBlank())
         }
     }
 
@@ -466,5 +528,20 @@ class ExampleUnitTest {
         assertTrue(csv.contains("\"Madrid, Centro\""))
         assertTrue(csv.contains("\"Ana \"\"A.\"\"\""))
         assertTrue(csv.contains("75.50"))
+    }
+
+    @Test
+    fun testFull300TradeCatalogCountUniquenessAndMultilingualSearch() {
+        assertEquals(300, TradeCatalog.ALL_300.size)
+        assertEquals(300, TradeCatalog.ALL_300.map { it.id }.distinct().size)
+        assertTrue(TradeCatalog.CATEGORIES.isNotEmpty())
+        TradeCatalog.ALL_300.forEach { entry ->
+            assertTrue("ES name blank for ${entry.id}", entry.nameEs.isNotBlank())
+            assertTrue("EN name blank for ${entry.id}", entry.nameEn.isNotBlank())
+            assertTrue("FR name blank for ${entry.id}", entry.nameFr.isNotBlank())
+            assertTrue("CA name blank for ${entry.id}", entry.nameCa.isNotBlank())
+        }
+        assertTrue(TradeCatalog.search("fuga", "es").any { it.id == "plumber" })
+        assertTrue(TradeCatalog.search("solaire", "fr").any { it.id == "solar_installer" })
     }
 }

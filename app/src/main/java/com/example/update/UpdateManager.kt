@@ -50,6 +50,13 @@ object RemoteConfigUpdateKeys {
     const val RELEASE_NOTES_ES = "ofiya_release_notes_es"
     const val RELEASE_NOTES_CA = "ofiya_release_notes_ca"
     const val RELEASE_NOTES_EN = "ofiya_release_notes_en"
+
+    // Reference V5.1.0 Remote Config alias keys
+    const val ALIAS_LATEST_VERSION_CODE = "latest_version_code"
+    const val ALIAS_LATEST_VERSION_NAME = "latest_version_name"
+    const val ALIAS_APK_URL = "apk_url"
+    const val ALIAS_FORCE_UPDATE = "force_update"
+    const val ALIAS_RELEASE_NOTES = "release_notes"
 }
 
 class UpdateManager(
@@ -89,7 +96,12 @@ class UpdateManager(
                     RemoteConfigUpdateKeys.IS_MANDATORY to false,
                     RemoteConfigUpdateKeys.RELEASE_NOTES_ES to "",
                     RemoteConfigUpdateKeys.RELEASE_NOTES_CA to "",
-                    RemoteConfigUpdateKeys.RELEASE_NOTES_EN to ""
+                    RemoteConfigUpdateKeys.RELEASE_NOTES_EN to "",
+                    RemoteConfigUpdateKeys.ALIAS_LATEST_VERSION_CODE to BuildConfig.VERSION_CODE.toLong(),
+                    RemoteConfigUpdateKeys.ALIAS_LATEST_VERSION_NAME to BuildConfig.VERSION_NAME,
+                    RemoteConfigUpdateKeys.ALIAS_APK_URL to "",
+                    RemoteConfigUpdateKeys.ALIAS_FORCE_UPDATE to false,
+                    RemoteConfigUpdateKeys.ALIAS_RELEASE_NOTES to ""
                 )
             ).awaitComplete()
 
@@ -98,13 +110,20 @@ class UpdateManager(
                 Log.w("UpdateManager", "Remote Config fetch/activate did not update values; using cached/fallback.")
             }
 
-            val remoteCode = rc.getLong(RemoteConfigUpdateKeys.LATEST_VERSION_CODE).toInt()
+            val primaryCode = rc.getLong(RemoteConfigUpdateKeys.LATEST_VERSION_CODE).toInt()
+            val aliasCode = rc.getLong(RemoteConfigUpdateKeys.ALIAS_LATEST_VERSION_CODE).toInt()
+            val remoteCode = maxOf(primaryCode, aliasCode)
+
             val remoteName = rc.getString(RemoteConfigUpdateKeys.LATEST_VERSION_NAME).trim()
+                .ifBlank { rc.getString(RemoteConfigUpdateKeys.ALIAS_LATEST_VERSION_NAME).trim() }
             val downloadUrl = rc.getString(RemoteConfigUpdateKeys.APK_DOWNLOAD_URL).trim()
-            val isMandatory = rc.getBoolean(RemoteConfigUpdateKeys.IS_MANDATORY)
-            val notesEs = rc.getString(RemoteConfigUpdateKeys.RELEASE_NOTES_ES).trim()
-            val notesCa = rc.getString(RemoteConfigUpdateKeys.RELEASE_NOTES_CA).trim()
-            val notesEn = rc.getString(RemoteConfigUpdateKeys.RELEASE_NOTES_EN).trim()
+                .ifBlank { rc.getString(RemoteConfigUpdateKeys.ALIAS_APK_URL).trim() }
+            val isMandatory = rc.getBoolean(RemoteConfigUpdateKeys.IS_MANDATORY) ||
+                rc.getBoolean(RemoteConfigUpdateKeys.ALIAS_FORCE_UPDATE)
+            val aliasNotes = rc.getString(RemoteConfigUpdateKeys.ALIAS_RELEASE_NOTES).trim()
+            val notesEs = rc.getString(RemoteConfigUpdateKeys.RELEASE_NOTES_ES).trim().ifBlank { aliasNotes }
+            val notesCa = rc.getString(RemoteConfigUpdateKeys.RELEASE_NOTES_CA).trim().ifBlank { aliasNotes }
+            val notesEn = rc.getString(RemoteConfigUpdateKeys.RELEASE_NOTES_EN).trim().ifBlank { aliasNotes }
 
             buildUpdateCandidate(
                 currentVersionCode = currentVersionCode,
@@ -187,9 +206,16 @@ class UpdateManager(
                         output.flush()
                     }
                 }
+
+                if (totalBytes > 0L && downloaded != totalBytes) {
+                    tempFile.delete()
+                    _downloadState.value = ApkUpdateState.Error(cleanUrl)
+                    return@withContext
+                }
             }
 
-            if (!tempFile.exists() || tempFile.length() < 1024L) {
+            if (!tempFile.exists() || !verifyApkMagicBytes(tempFile)) {
+                Log.e("UpdateManager", "Downloaded file failed APK ZIP/PK integrity verification.")
                 tempFile.delete()
                 _downloadState.value = ApkUpdateState.Error(cleanUrl)
                 return@withContext
@@ -282,13 +308,43 @@ class UpdateManager(
             )
         }
 
+        fun verifyApkMagicBytes(file: File): Boolean {
+            if (!file.exists() || file.length() < 1024L) return false
+            return runCatching {
+                file.inputStream().use { input ->
+                    val header = ByteArray(4)
+                    val read = input.read(header)
+                    read == 4 &&
+                        header[0] == 0x50.toByte() && // 'P'
+                        header[1] == 0x4B.toByte() && // 'K'
+                        header[2] == 0x03.toByte() &&
+                        header[3] == 0x04.toByte()
+                }
+            }.getOrDefault(false)
+        }
+
         fun pickBestUpdateCandidate(
             currentVersionCode: Int,
             remoteConfigCandidate: AppVersionInfo?,
             supabaseCandidate: AppVersionInfo?
+        ): AppVersionInfo? = pickBestUpdateCandidate(
+            currentVersionCode = currentVersionCode,
+            remoteConfigCandidate = remoteConfigCandidate,
+            supabaseCandidate = supabaseCandidate,
+            appUpdatesCandidate = null
+        )
+
+        fun pickBestUpdateCandidate(
+            currentVersionCode: Int,
+            remoteConfigCandidate: AppVersionInfo?,
+            supabaseCandidate: AppVersionInfo?,
+            appUpdatesCandidate: AppVersionInfo?
         ): AppVersionInfo? {
-            val validCandidates = listOfNotNull(remoteConfigCandidate, supabaseCandidate)
-                .filter { it.versionCode > currentVersionCode && it.downloadUrl.isNotBlank() }
+            val validCandidates = listOfNotNull(
+                remoteConfigCandidate,
+                supabaseCandidate,
+                appUpdatesCandidate
+            ).filter { it.versionCode > currentVersionCode && it.downloadUrl.isNotBlank() }
             if (validCandidates.isEmpty()) return null
             return validCandidates.maxByOrNull { it.versionCode }
         }

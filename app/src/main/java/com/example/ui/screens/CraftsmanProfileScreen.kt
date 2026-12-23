@@ -57,11 +57,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
+import com.example.data.TradeCatalog
+import com.example.localization.LocalLanguage
 import com.example.localization.LocalStrings
 import com.example.model.CraftType
 import com.example.model.Craftsman
 import com.example.model.Review
 import com.example.ui.components.AnimatedCraftIcon
+import com.example.ui.components.AnimatedTradeBadgeIcon
 import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.components.openGoogleMapsLocation
 import com.example.ui.theme.AmberDark
@@ -91,7 +94,9 @@ fun CraftsmanProfileScreen(
 ) {
     val context = LocalContext.current
     val strings = LocalStrings.current
+    val currentLanguage = LocalLanguage.current
     val craftType = CraftType.fromId(craftsman.craft)
+    val catalogEntry = TradeCatalog.byId(craftsman.craft)
 
     Scaffold(
         topBar = {
@@ -220,11 +225,19 @@ fun CraftsmanProfileScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            AnimatedCraftIcon(
-                                craftType = craftType,
-                                size = 68.dp,
-                                isSelected = true
-                            )
+                            if (catalogEntry != null) {
+                                AnimatedTradeBadgeIcon(
+                                    entry = catalogEntry,
+                                    size = 68.dp,
+                                    animate = true
+                                )
+                            } else {
+                                AnimatedCraftIcon(
+                                    craftType = craftType,
+                                    size = 68.dp,
+                                    isSelected = true
+                                )
+                            }
                             Spacer(modifier = Modifier.width(16.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -248,11 +261,19 @@ fun CraftsmanProfileScreen(
                                     }
                                 }
                                 Text(
-                                    text = getCraftLocalizedName(craftType, strings),
+                                    text = catalogEntry?.localizedName(currentLanguage.code)
+                                        ?: getCraftLocalizedName(craftType, strings),
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = AmberDark
                                 )
+                                if (catalogEntry != null) {
+                                    Text(
+                                        text = catalogEntry.categoryEs,
+                                        fontSize = 11.sp,
+                                        color = Charcoal600
+                                    )
+                                }
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.padding(top = 2.dp)
