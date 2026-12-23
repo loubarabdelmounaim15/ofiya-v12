@@ -809,13 +809,38 @@ class ExampleUnitTest {
         assertTrue(pickedMandatory?.isMandatory == true)
     }
 
+    private fun findRepoFile(relativePath: String): Pair<File?, List<String>> {
+        val candidates = linkedSetOf<File>()
+        var current: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        repeat(7) {
+            val dir = current
+            if (dir != null) {
+                candidates += File(dir, relativePath)
+                current = dir.parentFile
+            }
+        }
+        candidates += File(relativePath)
+        candidates += File("../$relativePath")
+        candidates += File("../../$relativePath")
+        candidates += File("../../../$relativePath")
+
+        val searched = candidates.map { it.path }.distinct()
+        val found = candidates.firstOrNull { it.exists() && it.isFile }
+        return found to searched
+    }
+
+    private fun sha256Hex(bytes: ByteArray): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
     @Test
     fun testWorkflowUsesPermanentKeystoreAndExpectedShaCheck() {
-        val workflow = listOf(
-            File(".github/workflows/build-apk.yml"),
-            File("../.github/workflows/build-apk.yml")
-        ).firstOrNull { it.exists() }
-        assertNotNull(".github/workflows/build-apk.yml must exist", workflow)
+        val (workflow, searchedWorkflowPaths) = findRepoFile(".github/workflows/build-apk.yml")
+        assertNotNull(
+            ".github/workflows/build-apk.yml must exist; searched: ${searchedWorkflowPaths.joinToString()}",
+            workflow
+        )
         val raw = workflow!!.readText(Charsets.UTF_8)
         assertTrue(raw.contains("DEBUG_KEYSTORE_BASE64"))
         assertTrue(raw.contains("PERMANENT_KEYSTORE_BASE64="))
@@ -827,19 +852,30 @@ class ExampleUnitTest {
         assertFalse("CI must never generate a throwaway keystore", raw.contains("keytool -genkeypair"))
         assertFalse("CI must not rely on evictable keystore cache", raw.contains("ofiya-debug-keystore"))
 
-        val base64File = listOf(
-            File("debug.keystore.base64"),
-            File("../debug.keystore.base64")
-        ).firstOrNull { it.exists() }
-        assertNotNull("debug.keystore.base64 must exist at repo root", base64File)
-        val expectedKeystoreBase64 = base64File!!.readText(Charsets.UTF_8).trim()
         val embeddedLine = raw.lineSequence()
             .firstOrNull { it.contains("PERMANENT_KEYSTORE_BASE64='") }
         assertNotNull("PERMANENT_KEYSTORE_BASE64 must be embedded in workflow", embeddedLine)
         val extracted = embeddedLine!!
             .substringAfter("PERMANENT_KEYSTORE_BASE64='")
             .substringBefore("'")
-        assertEquals(expectedKeystoreBase64, extracted)
+        val decodedKeystoreBytes = java.util.Base64.getDecoder().decode(extracted)
+        val decodedKeystoreSha256 = sha256Hex(decodedKeystoreBytes)
+        assertEquals(
+            "2a6f4ea4b87317fda673ec538c4243c3a03099dd858d047d3349d8a0c53aa522",
+            decodedKeystoreSha256
+        )
+
+        val (debugKeystoreFile, searchedKeystorePaths) = findRepoFile("debug.keystore")
+        assertNotNull(
+            "debug.keystore must exist at repo root; searched: ${searchedKeystorePaths.joinToString()}",
+            debugKeystoreFile
+        )
+        assertEquals(decodedKeystoreSha256, sha256Hex(debugKeystoreFile!!.readBytes()))
+
+        val (base64File, _) = findRepoFile("debug.keystore.base64")
+        if (base64File != null) {
+            assertEquals(base64File.readText(Charsets.UTF_8).trim(), extracted)
+        }
     }
 
     @Test
