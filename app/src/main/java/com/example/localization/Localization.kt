@@ -474,6 +474,43 @@ interface TranslationStrings {
     val autoDetectedDocLabel: String
     val releaseNotesV180: String
 
+    // V1.9.0 Offline Cache, Photo Picker Attachments, Disputes, Analytics, Saved Search Alerts & RGPD Export
+    val offlineCachedBanner: String
+    val offlineLastUpdatedPrefix: String
+    val attachPhotoBtn: String
+    val photoPreviewLabel: String
+    val photoTooLargeError: String
+    val photoUnsupportedFormatError: String
+    val photoUploadError: String
+    val photoViewFullDesc: String
+    val uploadPortfolioPhotoBtn: String
+    val removePortfolioPhotoDesc: String
+    val portfolioPhotosLabel: String
+    val searchAlertsToggle: String
+    val matchingProsSuffix: String
+    val runSearchBtn: String
+    val shareReferralBtn: String
+    val shareReferralMessagePrefix: String
+    val exploreCampaignBtn: String
+    val fileDisputeBtn: String
+    val disputeReasonLabel: String
+    val disputeSubmittedMsg: String
+    val filterAllLabel: String
+    val filterPendingLabel: String
+    val filterResolvedLabel: String
+    val adminAnalyticsTitle: String
+    val adminVerifiedPctLabel: String
+    val adminPaidSubsLabel: String
+    val adminTrialSubsLabel: String
+    val adminCompletedJobsLabel: String
+    val adminEstGmvLabel: String
+    val adminOpenDisputesLabel: String
+    val privacyExportTitle: String
+    val exportDataJsonBtn: String
+    val exportDataCsvBtn: String
+    val privacyExportError: String
+    val releaseNotesV190: String
+
     // Common
     val cancel: String
     val save: String

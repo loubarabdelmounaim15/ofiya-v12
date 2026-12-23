@@ -57,6 +57,7 @@ import com.example.model.UserAccount
 import com.example.ui.components.AnimatedCraftIcon
 import com.example.ui.components.CsvExportActionCard
 import com.example.ui.components.OfiYaBrandLogo
+import com.example.v5.AdminAnalyticsAggregator
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberPrimary
@@ -80,6 +81,7 @@ fun AdminPanelScreen(
     supportTickets: List<SupportTicket>,
     moderationReports: List<ModerationReport> = emptyList(),
     allRequests: List<ServiceRequest> = emptyList(),
+    openDisputesCount: Int = 0,
     onVerifyCraftsman: (craftsmanId: String, verified: Boolean) -> Unit,
     onResolveTicket: (ticketId: String) -> Unit = {},
     onResolveReport: (reportId: String) -> Unit = {},
@@ -89,6 +91,18 @@ fun AdminPanelScreen(
     val strings = LocalStrings.current
     val currentLanguage = LocalLanguage.current
     var selectedTab by remember { mutableStateOf("verification") }
+    var ticketStatusFilter by remember { mutableStateOf("all") }
+    var reportStatusFilter by remember { mutableStateOf("all") }
+    val analytics = remember(users, craftsmen, allRequests, supportTickets, moderationReports, openDisputesCount) {
+        AdminAnalyticsAggregator.compute(
+            users = users,
+            craftsmen = craftsmen,
+            requests = allRequests,
+            tickets = supportTickets,
+            reports = moderationReports,
+            openDisputesCount = openDisputesCount
+        )
+    }
 
     Column(
         modifier = modifier
@@ -210,6 +224,47 @@ fun AdminPanelScreen(
                     )
                     Text(text = "${craftsmen.count { it.isProAccessAllowed() }}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = StatusSuccess, maxLines = 1, softWrap = false)
                 }
+            }
+        }
+
+        // Analytics KPI & Subscription Breakdown Card
+        Card(
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = strings.adminAnalyticsTitle,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("${strings.adminVerifiedPctLabel}: ${analytics.verifiedPercent}%", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${strings.adminPaidSubsLabel}: ${analytics.activePaidPros} · ${strings.adminTrialSubsLabel}: ${analytics.trialPros}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("${strings.adminCompletedJobsLabel}: ${analytics.completedRequests} (${analytics.completionRatePercent}%)", fontSize = 11.sp, color = StatusSuccess, fontWeight = FontWeight.SemiBold)
+                    Text("${strings.adminEstGmvLabel}: ${analytics.estimatedCompletedRevenueEur.toInt()} €", fontSize = 11.sp, color = AmberDark, fontWeight = FontWeight.SemiBold)
+                }
+                Text(
+                    text = "${strings.adminOpenDisputesLabel}: ${analytics.openDisputes}",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
@@ -477,10 +532,24 @@ fun AdminPanelScreen(
                     }
                 }
                 "tickets" -> {
-                    if (supportTickets.isEmpty()) {
+                    item(key = "tickets_status_filter") {
+                        AdminStatusFilterRow(
+                            selected = ticketStatusFilter,
+                            allLabel = strings.filterAllLabel,
+                            pendingLabel = strings.filterPendingLabel,
+                            resolvedLabel = strings.filterResolvedLabel,
+                            onSelect = { ticketStatusFilter = it }
+                        )
+                    }
+                    val visibleTickets = when (ticketStatusFilter) {
+                        "pending" -> supportTickets.filter { it.status != "resolved" }
+                        "resolved" -> supportTickets.filter { it.status == "resolved" }
+                        else -> supportTickets
+                    }
+                    if (visibleTickets.isEmpty()) {
                         item { EmptyStateText(strings.emptyRequests) }
                     } else {
-                        items(supportTickets, key = { it.id }) { ticket ->
+                        items(visibleTickets, key = { it.id }, contentType = { "ticket" }) { ticket ->
                             val isResolved = ticket.status == "resolved"
                             Card(
                                 shape = RoundedCornerShape(14.dp),
@@ -539,10 +608,24 @@ fun AdminPanelScreen(
                     }
                 }
                 "reports" -> {
-                    if (moderationReports.isEmpty()) {
+                    item(key = "reports_status_filter") {
+                        AdminStatusFilterRow(
+                            selected = reportStatusFilter,
+                            allLabel = strings.filterAllLabel,
+                            pendingLabel = strings.filterPendingLabel,
+                            resolvedLabel = strings.filterResolvedLabel,
+                            onSelect = { reportStatusFilter = it }
+                        )
+                    }
+                    val visibleReports = when (reportStatusFilter) {
+                        "pending" -> moderationReports.filter { it.status != "resolved" }
+                        "resolved" -> moderationReports.filter { it.status == "resolved" }
+                        else -> moderationReports
+                    }
+                    if (visibleReports.isEmpty()) {
                         item { EmptyStateText(strings.emptyReportsLabel) }
                     } else {
-                        items(moderationReports, key = { it.id }) { report ->
+                        items(visibleReports, key = { it.id }, contentType = { "report" }) { report ->
                             val isResolved = report.status == "resolved"
                             Card(
                                 shape = RoundedCornerShape(14.dp),
@@ -665,6 +748,32 @@ fun AdminPanelScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun AdminStatusFilterRow(
+    selected: String,
+    allLabel: String,
+    pendingLabel: String,
+    resolvedLabel: String,
+    onSelect: (String) -> Unit
+) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        items(listOf("all" to allLabel, "pending" to pendingLabel, "resolved" to resolvedLabel)) { (key, label) ->
+            FilterChip(
+                selected = selected == key,
+                onClick = { onSelect(key) },
+                label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = AmberPrimary,
+                    selectedLabelColor = Color.White
+                )
+            )
         }
     }
 }

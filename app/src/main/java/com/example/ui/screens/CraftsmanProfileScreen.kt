@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.LocationOn
@@ -45,6 +48,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +64,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.SubcomposeAsyncImage
 import com.example.data.TradeCatalog
 import com.example.localization.LocalLanguage
@@ -70,6 +79,7 @@ import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.components.openGoogleMapsLocation
 import com.example.ui.theme.AmberPrimary
 import com.example.ui.theme.Charcoal900
+import com.example.v5.ChatAttachmentHelper
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -89,6 +99,7 @@ fun CraftsmanProfileScreen(
     val currentLanguage = LocalLanguage.current
     val craftType = CraftType.fromId(craftsman.craft)
     val catalogEntry = TradeCatalog.byId(craftsman.craft)
+    var enlargedPortfolioUrl by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         topBar = {
@@ -451,18 +462,22 @@ fun CraftsmanProfileScreen(
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                items(craftsman.portfolioImages) { imgUrl ->
+                                items(craftsman.portfolioImages, key = { it }) { imgUrl ->
+                                    val cachedModel = remember(imgUrl) {
+                                        ChatAttachmentHelper.cachedImageRequest(context, imgUrl)
+                                    }
                                     Surface(
                                         shape = RoundedCornerShape(14.dp),
                                         color = Charcoal900,
                                         modifier = Modifier
                                             .size(width = 160.dp, height = 115.dp)
                                             .clip(RoundedCornerShape(14.dp))
+                                            .clickable { enlargedPortfolioUrl = imgUrl }
                                             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
                                     ) {
                                         SubcomposeAsyncImage(
-                                            model = imgUrl,
-                                            contentDescription = strings.portfolio,
+                                            model = cachedModel,
+                                            contentDescription = strings.photoViewFullDesc,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize(),
                                             error = {
@@ -604,6 +619,43 @@ fun CraftsmanProfileScreen(
             } else {
                 items(reviews) { review ->
                     ReviewItemCard(review)
+                }
+            }
+        }
+
+        enlargedPortfolioUrl?.let { url ->
+            Dialog(
+                onDismissRequest = { enlargedPortfolioUrl = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.92f))
+                        .clickable { enlargedPortfolioUrl = null },
+                    contentAlignment = Alignment.Center
+                ) {
+                    SubcomposeAsyncImage(
+                        model = ChatAttachmentHelper.cachedImageRequest(context, url),
+                        contentDescription = strings.photoViewFullDesc,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .padding(16.dp)
+                    )
+                    IconButton(
+                        onClick = { enlargedPortfolioUrl = null },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(16.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = strings.close,
+                            tint = Color.White
+                        )
+                    }
                 }
             }
         }

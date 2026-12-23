@@ -31,9 +31,18 @@ import kotlin.math.ceil
 interface OfiYaRepository {
     val isLoading: StateFlow<Boolean>
     val hasLoadError: StateFlow<Boolean>
+    val isShowingCachedData: StateFlow<Boolean>
+    val lastSyncMillis: StateFlow<Long>
 
     fun observeCraftsmen(): Flow<List<Craftsman>>
     suspend fun getCraftsmanById(id: String): Craftsman?
+    suspend fun uploadImageAttachment(
+        bucket: String,
+        objectPath: String,
+        bytes: ByteArray,
+        mimeType: String = "image/jpeg"
+    ): Result<String>
+    suspend fun removeCraftsmanPortfolioImage(craftsmanId: String, imageUrl: String): Result<Unit>
     suspend fun updateCraftsmanProfile(
         craftsmanId: String,
         bio: String,
@@ -96,15 +105,24 @@ interface OfiYaRepository {
 }
 
 class SupabaseOfiYaRepository(
-    @Suppress("unused") private val context: Context,
+    private val context: Context,
     private val supabaseClient: SupabaseClient
 ) : OfiYaRepository {
+
+    private val offlineCache = OfflineCacheStore(context)
+    private var activeCacheUserId: String? = null
 
     private val _isLoading = MutableStateFlow(false)
     override val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
     private val _hasLoadError = MutableStateFlow(false)
     override val hasLoadError: StateFlow<Boolean> = _hasLoadError.asStateFlow()
+
+    private val _isShowingCachedData = MutableStateFlow(false)
+    override val isShowingCachedData: StateFlow<Boolean> = _isShowingCachedData.asStateFlow()
+
+    private val _lastSyncMillis = MutableStateFlow(offlineCache.getCraftsmenLastSyncMillis())
+    override val lastSyncMillis: StateFlow<Long> = _lastSyncMillis.asStateFlow()
 
     private val craftsmenState = MutableStateFlow<List<Craftsman>>(emptyList())
     private val requestsState = MutableStateFlow<List<ServiceRequest>>(emptyList())
@@ -118,9 +136,18 @@ class SupabaseOfiYaRepository(
     private val chatHasMoreState = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     private val chatLoadingState = MutableStateFlow<Map<String, Boolean>>(emptyMap())
 
+    init {
+        val cachedCraftsmen = offlineCache.loadCraftsmen()
+        if (cachedCraftsmen.isNotEmpty()) {
+            craftsmenState.value = cachedCraftsmen
+            _isShowingCachedData.value = true
+        }
+    }
+
     override suspend fun refreshPublicCatalog() {
         if (!SupabaseConfig.isConfigured) {
-            _hasLoadError.value = true
+            _hasLoadError.value = craftsmenState.value.isEmpty()
+            _isShowingCachedData.value = craftsmenState.value.isNotEmpty()
             return
         }
         _isLoading.value = true
@@ -132,13 +159,28 @@ class SupabaseOfiYaRepository(
                 requireAuth = false
             )
             if (res.isSuccess && !res.body.isNullOrBlank()) {
-                craftsmenState.value = parseCraftsmenJson(res.body)
+                val parsed = parseCraftsmenJson(res.body)
+                craftsmenState.value = parsed
+                val now = System.currentTimeMillis()
+                offlineCache.saveCraftsmen(parsed, now)
+                _lastSyncMillis.value = now
+                _isShowingCachedData.value = false
             } else {
-                _hasLoadError.value = true
+                if (craftsmenState.value.isEmpty()) {
+                    val cached = offlineCache.loadCraftsmen()
+                    if (cached.isNotEmpty()) craftsmenState.value = cached
+                }
+                _hasLoadError.value = craftsmenState.value.isEmpty()
+                _isShowingCachedData.value = craftsmenState.value.isNotEmpty()
             }
         } catch (e: Exception) {
             Log.e("OfiYaRepo", "refreshPublicCatalog error: ${e.message}", e)
-            _hasLoadError.value = true
+            if (craftsmenState.value.isEmpty()) {
+                val cached = offlineCache.loadCraftsmen()
+                if (cached.isNotEmpty()) craftsmenState.value = cached
+            }
+            _hasLoadError.value = craftsmenState.value.isEmpty()
+            _isShowingCachedData.value = craftsmenState.value.isNotEmpty()
         } finally {
             _isLoading.value = false
         }
@@ -146,6 +188,23 @@ class SupabaseOfiYaRepository(
 
     override suspend fun refreshUserWorkspace(userId: String, role: String) {
         if (!SupabaseConfig.isConfigured || userId.isBlank()) return
+        activeCacheUserId = userId
+        if (requestsState.value.isEmpty()) {
+            val cachedReqs = offlineCache.loadRequests(userId)
+            if (cachedReqs.isNotEmpty()) {
+                requestsState.value = cachedReqs
+                _isShowingCachedData.value = true
+            }
+        }
+        if (allUserMessagesState.value.isEmpty()) {
+            val cachedMsgs = offlineCache.loadMessages(userId)
+            if (cachedMsgs.isNotEmpty()) {
+                allUserMessagesState.value = cachedMsgs
+                chatMessagesState.value = cachedMsgs
+                    .groupBy { it.requestId }
+                    .mapValues { (_, list) -> list.sortedBy { it.timestampMillis } }
+            }
+        }
         try {
             val reqQuery = if (role == "admin") {
                 "select=*&order=created_at.desc"
@@ -154,7 +213,12 @@ class SupabaseOfiYaRepository(
             }
             val reqRes = supabaseClient.getResult(SupabaseConfig.Tables.SERVICE_REQUESTS, reqQuery, requireAuth = true)
             if (reqRes.isSuccess && !reqRes.body.isNullOrBlank()) {
-                requestsState.value = parseRequestsJson(reqRes.body)
+                val parsedReqs = parseRequestsJson(reqRes.body)
+                requestsState.value = parsedReqs
+                offlineCache.saveRequests(userId, parsedReqs)
+                _isShowingCachedData.value = false
+            } else if (requestsState.value.isNotEmpty()) {
+                _isShowingCachedData.value = true
             }
 
             val notifRes = supabaseClient.getResult(
@@ -245,6 +309,9 @@ class SupabaseOfiYaRepository(
     }
 
     override fun clearUserWorkspaceData() {
+        offlineCache.clearUserScopedCaches(activeCacheUserId)
+        activeCacheUserId = null
+        _isShowingCachedData.value = false
         requestsState.value = emptyList()
         reviewsState.value = emptyList()
         usersState.value = emptyList()
@@ -264,6 +331,48 @@ class SupabaseOfiYaRepository(
         return craftsmenState.value.firstOrNull { it.id == id }
     }
 
+    override suspend fun uploadImageAttachment(
+        bucket: String,
+        objectPath: String,
+        bytes: ByteArray,
+        mimeType: String
+    ): Result<String> {
+        val cleanBucket = bucket.trim().trim('/')
+        val cleanPath = objectPath.trim().trim('/')
+        var usedBucket = cleanBucket
+        var usedPath = cleanPath
+        var res = supabaseClient.storageUploadBytes(cleanBucket, cleanPath, bytes, mimeType)
+        if (!res.isSuccess && (res.statusCode == 400 || res.statusCode == 404) && cleanBucket != "public") {
+            usedBucket = "public"
+            usedPath = "$cleanBucket/$cleanPath"
+            res = supabaseClient.storageUploadBytes(usedBucket, usedPath, bytes, mimeType)
+        }
+        return if (res.isSuccess) {
+            Result.success("${SupabaseConfig.SUPABASE_URL}/storage/v1/object/public/$usedBucket/$usedPath")
+        } else {
+            Result.failure(IllegalStateException(res.errorMessage ?: "upload_failed"))
+        }
+    }
+
+    override suspend fun removeCraftsmanPortfolioImage(craftsmanId: String, imageUrl: String): Result<Unit> {
+        val current = craftsmenState.value.firstOrNull { it.id == craftsmanId }
+            ?: return Result.failure(IllegalStateException("craftsman_not_found"))
+        val updatedPortfolio = current.portfolioImages.filterNot { it == imageUrl }
+        val payload = JSONObject().apply {
+            put("portfolio_images", JSONArray(updatedPortfolio))
+        }.toString()
+        val res = supabaseClient.patchResult(SupabaseConfig.Tables.CRAFTSMEN, "id=eq.$craftsmanId", payload, requireAuth = true)
+        return if (res.isSuccess) {
+            craftsmenState.value = craftsmenState.value.map { c ->
+                if (c.id == craftsmanId) c.copy(portfolioImages = updatedPortfolio) else c
+            }
+            offlineCache.saveCraftsmen(craftsmenState.value)
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalStateException(res.errorMessage ?: "Update failed"))
+        }
+    }
+
     override suspend fun updateCraftsmanProfile(
         craftsmanId: String,
         bio: String,
@@ -276,7 +385,7 @@ class SupabaseOfiYaRepository(
     ): Result<Unit> {
         val current = craftsmenState.value.firstOrNull { it.id == craftsmanId }
         val updatedPortfolio = if (!newPortfolioUrl.isNullOrBlank()) {
-            (current?.portfolioImages ?: emptyList()) + newPortfolioUrl
+            ((current?.portfolioImages ?: emptyList()) + newPortfolioUrl.trim()).distinct()
         } else {
             current?.portfolioImages ?: emptyList()
         }
@@ -313,6 +422,7 @@ class SupabaseOfiYaRepository(
                     )
                 } else c
             }
+            offlineCache.saveCraftsmen(craftsmenState.value)
             Result.success(Unit)
         } else {
             Result.failure(IllegalStateException(res.errorMessage ?: "Update failed"))
@@ -532,7 +642,9 @@ class SupabaseOfiYaRepository(
             val pendingLocal = allUserMessagesState.value.filter {
                 it.sendStatus != MessageSendStatus.SENT && !parsedIds.contains(it.id)
             }
-            allUserMessagesState.value = pendingLocal + parsed
+            val merged = pendingLocal + parsed
+            allUserMessagesState.value = merged
+            offlineCache.saveMessages(currentUserId, merged)
         }
     }
 
@@ -686,15 +798,44 @@ class SupabaseOfiYaRepository(
             put("sender_name", pendingMessage.senderName)
             put("text", pendingMessage.text)
             put("is_read", false)
+            if (pendingMessage.attachmentUrl.isNotBlank()) {
+                put("attachment_url", pendingMessage.attachmentUrl)
+                put("attachment_name", pendingMessage.attachmentName)
+            }
         }.toString()
 
-        val res = supabaseClient.postResult(
+        var res = supabaseClient.postResult(
             table = SupabaseConfig.Tables.MESSAGES,
             jsonPayload = payload,
             upsert = true,
             onConflict = "id",
             requireAuth = true
         )
+        if (!res.isSuccess && res.statusCode == 400 && pendingMessage.attachmentUrl.isNotBlank()) {
+            val encodedText = buildString {
+                if (pendingMessage.text.isNotBlank()) {
+                    append(pendingMessage.text.trim())
+                    append("\n")
+                }
+                append("[IMG:${pendingMessage.attachmentUrl}]")
+            }
+            val fallbackPayload = JSONObject().apply {
+                put("id", msgId)
+                put("request_id", pendingMessage.requestId)
+                put("sender_id", pendingMessage.senderId)
+                put("receiver_id", pendingMessage.receiverId)
+                put("sender_name", pendingMessage.senderName)
+                put("text", encodedText)
+                put("is_read", false)
+            }.toString()
+            res = supabaseClient.postResult(
+                table = SupabaseConfig.Tables.MESSAGES,
+                jsonPayload = fallbackPayload,
+                upsert = true,
+                onConflict = "id",
+                requireAuth = true
+            )
+        }
         if (!res.isSuccess) {
             val failedMessage = pendingMessage.copy(sendStatus = MessageSendStatus.FAILED)
             upsertLocalMessage(failedMessage)
@@ -703,13 +844,15 @@ class SupabaseOfiYaRepository(
 
         val sentMessage = pendingMessage.copy(sendStatus = MessageSendStatus.SENT)
         upsertLocalMessage(sentMessage)
+        activeCacheUserId?.let { uid -> offlineCache.saveMessages(uid, allUserMessagesState.value) }
 
         if (sentMessage.receiverId.isNotBlank()) {
+            val notifBody = sentMessage.text.takeIf { it.isNotBlank() }?.take(120) ?: "📷 Photo"
             val notifPayload = JSONObject().apply {
                 put("id", UUID.randomUUID().toString())
                 put("user_id", sentMessage.receiverId)
                 put("title", sentMessage.senderName)
-                put("body", sentMessage.text.take(120))
+                put("body", notifBody)
                 put("type", "message")
                 put("request_id", sentMessage.requestId)
                 put("read", false)
@@ -1195,6 +1338,23 @@ class SupabaseOfiYaRepository(
             return if (value == "null") fallback else value
         }
 
+        private val INLINE_IMG_REGEX = Regex("\\[IMG:(https?://[^\\]\\s]+)]")
+
+        internal fun extractAttachmentFromText(rawText: String, explicitUrl: String): Pair<String, String> {
+            if (explicitUrl.isNotBlank()) {
+                val cleaned = rawText.replace(INLINE_IMG_REGEX, "").trim()
+                return cleaned to explicitUrl.trim()
+            }
+            val match = INLINE_IMG_REGEX.find(rawText)
+            return if (match != null) {
+                val extractedUrl = match.groupValues[1].trim()
+                val cleanedText = rawText.replace(INLINE_IMG_REGEX, "").trim()
+                cleanedText to extractedUrl
+            } else {
+                rawText to ""
+            }
+        }
+
         internal fun parseMessagesJsonInternal(json: String, fallbackReqId: String): List<ChatMessage> {
             val arr = JSONArray(json)
             val result = mutableListOf<ChatMessage>()
@@ -1203,9 +1363,13 @@ class SupabaseOfiYaRepository(
                 val reqId = obj.optNonNullString("request_id")
                     .ifBlank { obj.optNonNullString("job_request_id") }
                     .ifBlank { fallbackReqId }
-                val text = obj.optNonNullString("text")
+                val rawText = obj.optNonNullString("text")
                     .ifBlank { obj.optNonNullString("body") }
                     .ifBlank { obj.optNonNullString("message") }
+                val explicitUrl = obj.optNonNullString("attachment_url")
+                    .ifBlank { obj.optNonNullString("image_url") }
+                val (cleanText, finalUrl) = extractAttachmentFromText(rawText, explicitUrl)
+                val attachmentName = obj.optNonNullString("attachment_name")
                 val readFlag = if (obj.has("is_read") && !obj.isNull("is_read")) {
                     obj.optBoolean("is_read", false)
                 } else {
@@ -1218,7 +1382,9 @@ class SupabaseOfiYaRepository(
                         senderId = obj.optNonNullString("sender_id"),
                         receiverId = obj.optNonNullString("receiver_id"),
                         senderName = obj.optNonNullString("sender_name"),
-                        text = text,
+                        text = cleanText,
+                        attachmentUrl = finalUrl,
+                        attachmentName = attachmentName,
                         timestampMillis = IsoDateUtil.parseIsoToMillis(obj.optNonNullString("created_at")),
                         isRead = readFlag,
                         sendStatus = MessageSendStatus.SENT
@@ -1317,7 +1483,9 @@ class SupabaseOfiYaRepository(
                     peerName = peerName.ifBlank { "OfiYa" },
                     peerPhone = peerPhone,
                     craft = req?.craft ?: craftsman?.craft ?: "plumber",
-                    lastMessage = latest?.text ?: req?.title.orEmpty(),
+                    lastMessage = latest?.let { msg ->
+                        msg.text.ifBlank { if (msg.attachmentUrl.isNotBlank()) "📷" else "" }
+                    } ?: req?.title.orEmpty(),
                     lastTimestampMillis = latest?.timestampMillis ?: req?.createdAtMillis ?: 0L,
                     unreadCount = unreadCount,
                     requestTitle = req?.title.orEmpty(),

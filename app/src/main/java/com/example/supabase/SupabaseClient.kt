@@ -288,6 +288,25 @@ class SupabaseClient(
             .build()
     }
 
+    suspend fun storageUploadBytes(
+        bucket: String,
+        objectPath: String,
+        bytes: ByteArray,
+        contentType: String = "image/jpeg"
+    ): SupabaseHttpResult = executeWithRetry(requireAuth = true) { headers ->
+        val cleanBucket = bucket.trim().trim('/')
+        val cleanPath = objectPath.trim().trim('/')
+        val url = "${SupabaseConfig.SUPABASE_URL}/storage/v1/object/$cleanBucket/$cleanPath"
+        val body = bytes.toRequestBody(contentType.toMediaType())
+        Request.Builder()
+            .url(url)
+            .apply { headers.forEach { (k, v) -> header(k, v) } }
+            .header("x-upsert", "true")
+            .header("Content-Type", contentType)
+            .post(body)
+            .build()
+    }
+
     private suspend fun executeWithRetry(
         requireAuth: Boolean,
         isIdempotentGet: Boolean = false,

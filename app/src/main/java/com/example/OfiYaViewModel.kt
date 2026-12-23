@@ -11,6 +11,7 @@ import com.example.auth.SessionTokenStore
 import com.example.data.OfiYaRepository
 import com.example.data.SupabaseOfiYaRepository
 import com.example.data.SupabaseV23Client
+import com.example.data.V23Result
 import com.example.localization.AppLanguage
 import com.example.model.AppVersionInfo
 import com.example.model.ChatMessage
@@ -25,6 +26,8 @@ import com.example.supabase.SupabaseRealtimeClient
 import com.example.update.ApkUpdateState
 import com.example.update.ManualUpdateCheckStatus
 import com.example.update.UpdateManager
+import com.example.v5.PreparedPhotoAttachment
+import java.util.UUID
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -102,6 +105,8 @@ class OfiYaViewModel(
 
     val isCatalogLoading: StateFlow<Boolean> = repository.isLoading
     val hasCatalogError: StateFlow<Boolean> = repository.hasLoadError
+    val isShowingCachedData: StateFlow<Boolean> = repository.isShowingCachedData
+    val lastSyncMillis: StateFlow<Long> = repository.lastSyncMillis
 
     private val _selectedTab = MutableStateFlow(savedStateHandle.get<Int>(KEY_SELECTED_TAB) ?: 0)
     val selectedTab: StateFlow<Int> = _selectedTab.asStateFlow()
@@ -494,7 +499,13 @@ class OfiYaViewModel(
         }
     }
 
-    fun sendMessage(requestId: String, receiverId: String, text: String) {
+    fun sendMessage(
+        requestId: String,
+        receiverId: String,
+        text: String,
+        attachmentUrl: String = "",
+        attachmentName: String = ""
+    ) {
         val user = currentUser.value ?: return
         viewModelScope.launch {
             repository.sendMessage(
@@ -503,9 +514,77 @@ class OfiYaViewModel(
                     senderId = user.id,
                     receiverId = receiverId,
                     senderName = user.displayName,
-                    text = text
+                    text = text,
+                    attachmentUrl = attachmentUrl,
+                    attachmentName = attachmentName
                 )
             )
+        }
+    }
+
+    suspend fun uploadChatPhotoAndSend(
+        requestId: String,
+        receiverId: String,
+        caption: String,
+        photo: PreparedPhotoAttachment
+    ): Result<Unit> {
+        val user = currentUser.value ?: return Result.failure(IllegalStateException("not_authenticated"))
+        val objectPath = "$requestId/${UUID.randomUUID()}.jpg"
+        val uploadRes = repository.uploadImageAttachment(
+            bucket = "chat-attachments",
+            objectPath = objectPath,
+            bytes = photo.bytes,
+            mimeType = photo.mimeType
+        )
+        if (uploadRes.isFailure) {
+            return Result.failure(uploadRes.exceptionOrNull() ?: IllegalStateException("upload_failed"))
+        }
+        val url = uploadRes.getOrThrow()
+        return repository.sendMessage(
+            ChatMessage(
+                requestId = requestId,
+                senderId = user.id,
+                receiverId = receiverId,
+                senderName = user.displayName,
+                text = caption,
+                attachmentUrl = url,
+                attachmentName = photo.fileName
+            )
+        )
+    }
+
+    suspend fun uploadPortfolioPhoto(craftsmanId: String, photo: PreparedPhotoAttachment): Result<Unit> {
+        val objectPath = "$craftsmanId/${UUID.randomUUID()}.jpg"
+        val uploadRes = repository.uploadImageAttachment(
+            bucket = "portfolio-images",
+            objectPath = objectPath,
+            bytes = photo.bytes,
+            mimeType = photo.mimeType
+        )
+        if (uploadRes.isFailure) {
+            return Result.failure(uploadRes.exceptionOrNull() ?: IllegalStateException("upload_failed"))
+        }
+        val url = uploadRes.getOrThrow()
+        val current = repository.getCraftsmanById(craftsmanId)
+            ?: return Result.failure(IllegalStateException("craftsman_not_found"))
+        val saveRes = repository.updateCraftsmanProfile(
+            craftsmanId = craftsmanId,
+            bio = current.bio,
+            pricePerHour = current.pricePerHour,
+            city = current.city,
+            postalCode = current.postalCode,
+            serviceRadiusKm = current.serviceRadiusKm,
+            availability = current.availability,
+            newPortfolioUrl = url
+        )
+        if (saveRes.isFailure) _actionErrorKey.value = "save_failed"
+        return saveRes
+    }
+
+    fun removePortfolioImage(craftsmanId: String, imageUrl: String) {
+        viewModelScope.launch {
+            val res = repository.removeCraftsmanPortfolioImage(craftsmanId, imageUrl)
+            if (res.isFailure) _actionErrorKey.value = "save_failed"
         }
     }
 
@@ -608,11 +687,35 @@ class OfiYaViewModel(
             requestType = "delete",
             details = details.ifBlank { "RGPD account deletion request" }
         )) {
-            is com.example.data.V23Result.Ok -> Result.success(Unit)
-            is com.example.data.V23Result.Err -> {
+            is V23Result.Ok -> Result.success(Unit)
+            is V23Result.Err -> {
                 _actionErrorKey.value = "save_failed"
                 Result.failure(IllegalStateException(res.message))
             }
+        }
+    }
+
+    suspend fun submitDispute(requestId: String, reason: String, details: String): Result<Unit> {
+        val uid = currentUser.value?.id.orEmpty()
+        if (uid.isBlank()) return Result.failure(IllegalStateException("not_authenticated"))
+        return when (val res = v23Client.createDispute(
+            requestId = requestId,
+            userId = uid,
+            reason = reason.trim(),
+            details = details.trim()
+        )) {
+            is V23Result.Ok -> Result.success(Unit)
+            is V23Result.Err -> {
+                _actionErrorKey.value = "save_failed"
+                Result.failure(IllegalStateException(res.message))
+            }
+        }
+    }
+
+    suspend fun fetchOpenDisputesCountForAdmin(): Int {
+        return when (val res = v23Client.fetchDisputes()) {
+            is V23Result.Ok -> res.data.count { !it.status.equals("resolved", ignoreCase = true) }
+            is V23Result.Err -> 0
         }
     }
 

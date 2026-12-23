@@ -113,7 +113,9 @@ data class ChatMessage(
     val text: String = "",
     val timestampMillis: Long = System.currentTimeMillis(),
     val isRead: Boolean = false,
-    val sendStatus: MessageSendStatus = MessageSendStatus.SENT
+    val sendStatus: MessageSendStatus = MessageSendStatus.SENT,
+    val attachmentUrl: String = "",
+    val attachmentName: String = ""
 )
 
 @Keep

@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -66,10 +69,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import com.example.BuildConfig
 import com.example.localization.AppLanguage
 import com.example.localization.LocalLanguage
 import com.example.localization.LocalStrings
+import com.example.model.ServiceRequest
 import com.example.model.SupportTicket
 import com.example.model.UserAccount
 import com.example.ui.components.OfiYaBrandLogo
@@ -85,6 +90,7 @@ import com.example.ui.theme.Cream50
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
 import com.example.update.ManualUpdateCheckStatus
+import com.example.v5.OfiYaPrivacyExporter
 import com.example.v5.OfiYaV5Features
 import kotlinx.coroutines.launch
 
@@ -92,6 +98,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun SupportAndSettingsScreen(
     currentUser: UserAccount?,
+    userRequests: List<ServiceRequest> = emptyList(),
+    favouriteIds: Set<String> = emptySet(),
     manualUpdateStatus: ManualUpdateCheckStatus = ManualUpdateCheckStatus.IDLE,
     onCheckUpdates: () -> Unit = {},
     onLanguageChange: (AppLanguage) -> Unit,
@@ -332,6 +340,68 @@ fun SupportAndSettingsScreen(
                     }
                     Spacer(modifier = Modifier.height(6.dp))
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                try {
+                                    val json = OfiYaPrivacyExporter.buildUserDataJson(currentUser, userRequests, favouriteIds)
+                                    val file = OfiYaPrivacyExporter.writePrivacyExportFile(context, json, "json")
+                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                    val share = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/json"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(share, strings.exportDataJsonBtn))
+                                } catch (_: Exception) {
+                                    Toast.makeText(context, strings.privacyExportError, Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            enabled = currentUser != null,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("settings_export_json_button")
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null, tint = AmberPrimary, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.exportDataJsonBtn, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                try {
+                                    val csv = OfiYaPrivacyExporter.buildUserDataCsv(currentUser, userRequests, favouriteIds)
+                                    val file = OfiYaPrivacyExporter.writePrivacyExportFile(context, csv, "csv")
+                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                    val share = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/csv"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(share, strings.exportDataCsvBtn))
+                                } catch (_: Exception) {
+                                    Toast.makeText(context, strings.privacyExportError, Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            enabled = currentUser != null,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("settings_export_csv_button")
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null, tint = AmberPrimary, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.exportDataCsvBtn, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
                     OutlinedButton(
                         onClick = {
                             gdprDeleteError = null
@@ -472,7 +542,7 @@ fun SupportAndSettingsScreen(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(85.dp)
+                            .heightIn(min = 85.dp)
                     )
 
                     Spacer(modifier = Modifier.height(10.dp))

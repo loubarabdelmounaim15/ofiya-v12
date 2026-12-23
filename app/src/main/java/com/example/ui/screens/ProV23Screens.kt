@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -38,6 +39,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -97,6 +99,7 @@ fun ProV23HubScreen(
     requests: List<ServiceRequest>,
     v23Client: SupabaseV23Client,
     initialTab: String = "diary",
+    onExploreCampaign: (String) -> Unit = {},
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -418,28 +421,52 @@ fun ProV23HubScreen(
                                             singleLine = true,
                                             modifier = Modifier.fillMaxWidth()
                                         )
-                                        Button(
-                                            onClick = {
-                                                if (!AuthManager.isValidEmail(refInviteEmail)) {
-                                                    errorMsg = strings.errorInvalidEmail
-                                                    return@Button
-                                                }
-                                                if (refInviteCode.isBlank()) return@Button
-                                                scope.launch {
-                                                    when (val r = v23Client.createReferral(currentUser.id, refInviteCode, refInviteEmail)) {
-                                                        is V23Result.Ok -> {
-                                                            refInviteEmail = ""
-                                                            feedbackMsg = strings.savedSuccessLabel
-                                                            loadTab("referrals")
-                                                        }
-                                                        is V23Result.Err -> errorMsg = r.message
-                                                    }
-                                                }
-                                            },
-                                            colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
-                                            modifier = Modifier.height(48.dp)
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Text(strings.createReferralBtn, color = Color.White, maxLines = 1, softWrap = false)
+                                            Button(
+                                                onClick = {
+                                                    if (!AuthManager.isValidEmail(refInviteEmail)) {
+                                                        errorMsg = strings.errorInvalidEmail
+                                                        return@Button
+                                                    }
+                                                    if (refInviteCode.isBlank()) return@Button
+                                                    scope.launch {
+                                                        when (val r = v23Client.createReferral(currentUser.id, refInviteCode, refInviteEmail)) {
+                                                            is V23Result.Ok -> {
+                                                                refInviteEmail = ""
+                                                                feedbackMsg = strings.savedSuccessLabel
+                                                                loadTab("referrals")
+                                                            }
+                                                            is V23Result.Err -> errorMsg = r.message
+                                                        }
+                                                    }
+                                                },
+                                                colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                                                modifier = Modifier.height(48.dp)
+                                            ) {
+                                                Text(strings.createReferralBtn, color = Color.White, maxLines = 1, softWrap = false)
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                        type = "text/plain"
+                                                        putExtra(
+                                                            Intent.EXTRA_TEXT,
+                                                            "${strings.shareReferralMessagePrefix} $refInviteCode"
+                                                        )
+                                                    }
+                                                    context.startActivity(Intent.createChooser(shareIntent, strings.shareReferralBtn))
+                                                },
+                                                modifier = Modifier
+                                                    .height(48.dp)
+                                                    .testTag("share_referral_button")
+                                            ) {
+                                                Icon(Icons.Default.Share, contentDescription = null, tint = AmberPrimary)
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(strings.shareReferralBtn, color = AmberPrimary, maxLines = 1, softWrap = false)
+                                            }
                                         }
                                     }
                                 }
@@ -482,10 +509,16 @@ fun ProV23HubScreen(
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(c.title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                     Text(c.description, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
                                     Text(c.season, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    OutlinedButton(
+                                        onClick = { onExploreCampaign(c.title) },
+                                        modifier = Modifier.height(48.dp)
+                                    ) {
+                                        Text(strings.exploreCampaignBtn, fontSize = 12.sp, color = AmberPrimary, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         }

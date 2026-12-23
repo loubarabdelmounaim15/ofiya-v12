@@ -90,6 +90,7 @@ fun AdminV23QueuesScreen(
     val strings = LocalStrings.current
     val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableStateOf("verify_queue") }
+    var queueStatusFilter by remember { mutableStateOf("all") }
     var isLoading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var feedbackMsg by remember { mutableStateOf<String?>(null) }
@@ -220,8 +221,22 @@ fun AdminV23QueuesScreen(
             ) {
                 when (selectedTab) {
                     "verify_queue" -> {
-                        if (verifications.isEmpty()) item { EmptyStateText(strings.emptyQueueLabel) }
-                        else items(verifications, key = { it.id }) { v ->
+                        item(key = "verify_status_filter") {
+                            AdminStatusFilterRow(
+                                selected = queueStatusFilter,
+                                allLabel = strings.filterAllLabel,
+                                pendingLabel = strings.filterPendingLabel,
+                                resolvedLabel = strings.filterResolvedLabel,
+                                onSelect = { queueStatusFilter = it }
+                            )
+                        }
+                        val visibleVerifications = when (queueStatusFilter) {
+                            "pending" -> verifications.filter { it.status.equals("pending", ignoreCase = true) }
+                            "resolved" -> verifications.filter { !it.status.equals("pending", ignoreCase = true) }
+                            else -> verifications
+                        }
+                        if (visibleVerifications.isEmpty()) item { EmptyStateText(strings.emptyQueueLabel) }
+                        else items(visibleVerifications, key = { it.id }) { v ->
                             val statusLabel = when (v.status.lowercase()) {
                                 "approved" -> strings.statusApprovedLabel
                                 "rejected" -> strings.statusRejectedLabel
@@ -285,8 +300,22 @@ fun AdminV23QueuesScreen(
                         }
                     }
                     "disputes" -> {
-                        if (disputes.isEmpty()) item { EmptyStateText(strings.emptyQueueLabel) }
-                        else items(disputes, key = { it.id }) { d ->
+                        item(key = "disputes_status_filter") {
+                            AdminStatusFilterRow(
+                                selected = queueStatusFilter,
+                                allLabel = strings.filterAllLabel,
+                                pendingLabel = strings.filterPendingLabel,
+                                resolvedLabel = strings.filterResolvedLabel,
+                                onSelect = { queueStatusFilter = it }
+                            )
+                        }
+                        val visibleDisputes = when (queueStatusFilter) {
+                            "pending" -> disputes.filter { !it.status.equals("resolved", ignoreCase = true) }
+                            "resolved" -> disputes.filter { it.status.equals("resolved", ignoreCase = true) }
+                            else -> disputes
+                        }
+                        if (visibleDisputes.isEmpty()) item { EmptyStateText(strings.emptyQueueLabel) }
+                        else items(visibleDisputes, key = { it.id }) { d ->
                             val isResolved = d.status.equals("resolved", ignoreCase = true)
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -324,8 +353,22 @@ fun AdminV23QueuesScreen(
                         }
                     }
                     "privacy" -> {
-                        if (privacyReqs.isEmpty()) item { EmptyStateText(strings.emptyQueueLabel) }
-                        else items(privacyReqs, key = { it.id }) { p ->
+                        item(key = "privacy_status_filter") {
+                            AdminStatusFilterRow(
+                                selected = queueStatusFilter,
+                                allLabel = strings.filterAllLabel,
+                                pendingLabel = strings.filterPendingLabel,
+                                resolvedLabel = strings.filterResolvedLabel,
+                                onSelect = { queueStatusFilter = it }
+                            )
+                        }
+                        val visiblePrivacy = when (queueStatusFilter) {
+                            "pending" -> privacyReqs.filter { !it.status.equals("resolved", ignoreCase = true) }
+                            "resolved" -> privacyReqs.filter { it.status.equals("resolved", ignoreCase = true) }
+                            else -> privacyReqs
+                        }
+                        if (visiblePrivacy.isEmpty()) item { EmptyStateText(strings.emptyQueueLabel) }
+                        else items(visiblePrivacy, key = { it.id }) { p ->
                             val isResolved = p.status.equals("resolved", ignoreCase = true)
                             val typeLabel = when (p.requestType.lowercase()) {
                                 "export" -> strings.privacyTypeExport

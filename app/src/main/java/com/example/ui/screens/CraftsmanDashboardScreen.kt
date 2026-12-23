@@ -2,6 +2,9 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,12 +23,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.AddAPhoto
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
@@ -59,7 +65,9 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import coil.compose.SubcomposeAsyncImage
 import com.example.localization.LocalLanguage
 import com.example.localization.LocalStrings
 import com.example.model.CraftType
@@ -78,7 +87,9 @@ import com.example.ui.components.CsvExportActionCard
 import com.example.ui.components.InteractiveWorkTimerCard
 import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.components.TaxIdVerificationAndEuGuidanceCard
+import com.example.v5.ChatAttachmentHelper
 import com.example.v5.OfiYaPdfGenerator
+import com.example.v5.PreparedPhotoAttachment
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberLight
@@ -115,6 +126,8 @@ fun CraftsmanDashboardScreen(
         availability: String,
         newPortfolioUrl: String?
     ) -> Unit = { _, _, _, _, _, _, _ -> },
+    onUploadPortfolioPhoto: (suspend (PreparedPhotoAttachment) -> Result<Unit>)? = null,
+    onRemovePortfolioImage: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -872,6 +885,8 @@ fun CraftsmanDashboardScreen(
         EditCraftsmanProfileDialog(
             craftsman = craftsman,
             onDismiss = { showEditDialog = false },
+            onUploadPortfolioPhoto = onUploadPortfolioPhoto,
+            onRemovePortfolioImage = onRemovePortfolioImage,
             onSave = { bio, rate, city, cp, radius, portfolioUrl ->
                 onUpdateProfile(bio, rate, city, cp, radius, availability, portfolioUrl)
                 showEditDialog = false
@@ -977,6 +992,8 @@ fun CraftsmanDashboardScreen(
 fun EditCraftsmanProfileDialog(
     craftsman: Craftsman,
     onDismiss: () -> Unit,
+    onUploadPortfolioPhoto: (suspend (PreparedPhotoAttachment) -> Result<Unit>)? = null,
+    onRemovePortfolioImage: (String) -> Unit = {},
     onSave: (
         bio: String,
         pricePerHour: Double,
@@ -986,13 +1003,44 @@ fun EditCraftsmanProfileDialog(
         newPortfolioUrl: String?
     ) -> Unit
 ) {
+    val context = LocalContext.current
     val strings = LocalStrings.current
+    val scope = rememberCoroutineScope()
     var bio by remember { mutableStateOf(craftsman.bio) }
     var rateText by remember { mutableStateOf(craftsman.pricePerHour.toInt().toString()) }
     var city by remember { mutableStateOf(craftsman.city) }
     var postalCode by remember { mutableStateOf(craftsman.postalCode) }
     var radiusText by remember { mutableStateOf(craftsman.serviceRadiusKm.toInt().toString()) }
     var portfolioUrl by remember { mutableStateOf("") }
+    var isUploadingPhoto by remember { mutableStateOf(false) }
+    var photoErrorMsg by remember { mutableStateOf<String?>(null) }
+
+    val portfolioPickerLauncher = rememberLauncherForActivityResult(
+        contract = PickVisualMedia()
+    ) { uri ->
+        if (uri != null && onUploadPortfolioPhoto != null) {
+            val prepared = ChatAttachmentHelper.preparePickedPhoto(context, uri)
+            if (prepared.isSuccess) {
+                val photo = prepared.getOrThrow()
+                scope.launch {
+                    isUploadingPhoto = true
+                    photoErrorMsg = null
+                    val res = onUploadPortfolioPhoto(photo)
+                    isUploadingPhoto = false
+                    if (res.isFailure) {
+                        photoErrorMsg = strings.photoUploadError
+                    }
+                }
+            } else {
+                val reason = prepared.exceptionOrNull()?.message
+                photoErrorMsg = when (reason) {
+                    "too_large" -> strings.photoTooLargeError
+                    "unsupported_mime" -> strings.photoUnsupportedFormatError
+                    else -> strings.photoUploadError
+                }
+            }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1049,6 +1097,73 @@ fun EditCraftsmanProfileDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (onUploadPortfolioPhoto != null) {
+                    OutlinedButton(
+                        onClick = {
+                            portfolioPickerLauncher.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+                        },
+                        enabled = !isUploadingPhoto,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("pro_upload_portfolio_photo_button")
+                    ) {
+                        if (isUploadingPhoto) {
+                            CircularProgressIndicator(
+                                color = AmberPrimary,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        } else {
+                            Icon(Icons.Default.AddAPhoto, contentDescription = null, tint = AmberPrimary, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Text(strings.uploadPortfolioPhotoBtn, fontSize = 12.sp, color = AmberPrimary, fontWeight = FontWeight.SemiBold)
+                    }
+                    photoErrorMsg?.let { err ->
+                        Text(text = err, fontSize = 11.sp, color = StatusError)
+                    }
+                }
+                if (craftsman.portfolioImages.isNotEmpty()) {
+                    Text(
+                        text = strings.portfolioPhotosLabel,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(craftsman.portfolioImages, key = { it }) { imgUrl ->
+                            Box(modifier = Modifier.size(72.dp)) {
+                                SubcomposeAsyncImage(
+                                    model = ChatAttachmentHelper.cachedImageRequest(context, imgUrl),
+                                    contentDescription = strings.portfolio,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                                )
+                                IconButton(
+                                    onClick = { onRemovePortfolioImage(imgUrl) },
+                                    modifier = Modifier.align(Alignment.TopEnd)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color.Black.copy(alpha = 0.65f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = strings.removePortfolioPhotoDesc,
+                                            tint = Color.White,
+                                            modifier = Modifier.padding(2.dp).size(14.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {

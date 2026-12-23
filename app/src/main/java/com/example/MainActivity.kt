@@ -59,8 +59,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -167,6 +169,7 @@ fun OfiYaApp(
 
     val isCatalogLoading by viewModel.isCatalogLoading.collectAsState()
     val hasCatalogError by viewModel.hasCatalogError.collectAsState()
+    val isShowingCachedData by viewModel.isShowingCachedData.collectAsState()
     val actionErrorKey by viewModel.actionErrorKey.collectAsState()
 
     val appUpdateInfo by viewModel.appUpdateInfo.collectAsState()
@@ -195,6 +198,12 @@ fun OfiYaApp(
     val allReviews by viewModel.repository.observeAllReviews().collectAsState(initial = emptyList())
     val reviewedRequestIds = remember(allReviews) {
         allReviews.mapNotNull { it.requestId.takeIf { id -> id.isNotBlank() } }.toSet()
+    }
+    var adminOpenDisputesCount by remember { mutableStateOf(0) }
+    LaunchedEffect(selectedTab, currentUser?.role) {
+        if (currentUser?.role == "admin" && selectedTab == 3) {
+            adminOpenDisputesCount = viewModel.fetchOpenDisputesCountForAdmin()
+        }
     }
 
     val currentDownloadState by rememberUpdatedState(downloadState)
@@ -504,6 +513,7 @@ fun OfiYaApp(
                                         unreadMessageCount = unreadMessagesCount,
                                         isLoading = isCatalogLoading,
                                         hasError = hasCatalogError,
+                                        isShowingCachedData = isShowingCachedData,
                                         onRefresh = { viewModel.refreshAll() },
                                         onCraftsmanClick = { craftsman ->
                                             viewModel.navigateTo(NavRoute.CraftsmanDetail(craftsman.id))
@@ -562,6 +572,8 @@ fun OfiYaApp(
                                         requests = userRequests,
                                         reviewedRequestIds = reviewedRequestIds,
                                         unreadMessageCount = unreadMessagesCount,
+                                        isShowingCachedData = isShowingCachedData,
+                                        onRefresh = { viewModel.refreshAll() },
                                         onOpenMessages = {
                                             viewModel.navigateTo(NavRoute.Conversations)
                                         },
@@ -579,6 +591,9 @@ fun OfiYaApp(
                                         },
                                         onSubmitReview = { rev ->
                                             viewModel.addReview(rev)
+                                        },
+                                        onSubmitDispute = { reqId, reason, details ->
+                                            viewModel.submitDispute(reqId, reason, details)
                                         }
                                     )
                                 }
@@ -637,6 +652,12 @@ fun OfiYaApp(
                                                         availability = avail,
                                                         newPortfolioUrl = portfolioUrl
                                                     )
+                                                },
+                                                onUploadPortfolioPhoto = { photo ->
+                                                    viewModel.uploadPortfolioPhoto(currentCraftsman.id, photo)
+                                                },
+                                                onRemovePortfolioImage = { imageUrl ->
+                                                    viewModel.removePortfolioImage(currentCraftsman.id, imageUrl)
                                                 }
                                             )
                                         } else if (isCatalogLoading) {
@@ -662,6 +683,7 @@ fun OfiYaApp(
                                             supportTickets = supportTickets,
                                             moderationReports = moderationReports,
                                             allRequests = requests,
+                                            openDisputesCount = adminOpenDisputesCount,
                                             onVerifyCraftsman = { id, verified ->
                                                 viewModel.verifyCraftsman(id, verified)
                                             },
@@ -686,8 +708,12 @@ fun OfiYaApp(
                                 }
 
                                 4 -> {
+                                    val uid = currentUser?.id.orEmpty()
+                                    val userRequests = requests.filter { it.clientId == uid || it.craftsmanId == uid }
                                     SupportAndSettingsScreen(
                                         currentUser = currentUser,
+                                        userRequests = userRequests,
+                                        favouriteIds = favouriteIds,
                                         manualUpdateStatus = manualUpdateCheckStatus,
                                         onCheckUpdates = { viewModel.checkUpdatesManually() },
                                         onLanguageChange = { lang ->
@@ -834,6 +860,14 @@ fun OfiYaApp(
                                 text = text
                             )
                         },
+                        onSendPhotoMessage = { caption, photo ->
+                            viewModel.uploadChatPhotoAndSend(
+                                requestId = route.reqId,
+                                receiverId = route.peerId,
+                                caption = caption,
+                                photo = photo
+                            )
+                        },
                         onLoadOlderMessages = {
                             viewModel.loadOlderChatMessages(route.reqId)
                         },
@@ -968,9 +1002,16 @@ fun OfiYaApp(
 
                 is NavRoute.CustomerV23Hub -> {
                     BackHandler { viewModel.navigateBack() }
+                    val userRequests = requests.filter { it.clientId == uid || it.craftsmanId == uid }
                     CustomerV23HubScreen(
                         currentUser = currentUser,
                         v23Client = viewModel.v23Client,
+                        craftsmen = craftsmen,
+                        userRequests = userRequests,
+                        favouriteIds = favouriteIds,
+                        onRunSearch = { query ->
+                            viewModel.openTradeSearch(query)
+                        },
                         onBackClick = { viewModel.navigateBack() }
                     )
                 }
@@ -990,6 +1031,9 @@ fun OfiYaApp(
                         requests = proRequests,
                         v23Client = viewModel.v23Client,
                         initialTab = route.initialTab,
+                        onExploreCampaign = { query ->
+                            viewModel.openTradeSearch(query)
+                        },
                         onBackClick = { viewModel.navigateBack() }
                     )
                 }

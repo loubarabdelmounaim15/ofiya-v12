@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Star
@@ -48,7 +50,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -91,16 +95,21 @@ fun ClientRequestsScreen(
     requests: List<ServiceRequest>,
     reviewedRequestIds: Set<String> = emptySet(),
     unreadMessageCount: Int = 0,
+    isShowingCachedData: Boolean = false,
+    onRefresh: () -> Unit = {},
     onOpenMessages: () -> Unit = {},
     onOpenChat: (ServiceRequest) -> Unit,
     onSubmitReview: (Review) -> Unit,
+    onSubmitDispute: suspend (requestId: String, reason: String, details: String) -> Result<Unit> = { _, _, _ -> Result.success(Unit) },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val strings = LocalStrings.current
     val currentLanguage = LocalLanguage.current
+    val scope = rememberCoroutineScope()
     var selectedStatusFilter by remember { mutableStateOf("all") }
     var reviewDialogRequest by remember { mutableStateOf<ServiceRequest?>(null) }
+    var disputeDialogRequest by remember { mutableStateOf<ServiceRequest?>(null) }
     var locallyReviewedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val filteredRequests = when (selectedStatusFilter) {
@@ -216,6 +225,31 @@ fun ClientRequestsScreen(
             }
         }
 
+        if (isShowingCachedData) {
+            Surface(
+                color = AmberContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = strings.offlineCachedBanner,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = AmberDark,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onRefresh) {
+                        Text(strings.retryBtn, color = AmberPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
         // Requests List
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -240,7 +274,7 @@ fun ClientRequestsScreen(
                     }
                 }
             } else {
-                items(filteredRequests, key = { it.id }) { req ->
+                items(filteredRequests, key = { it.id }, contentType = { "service_request" }) { req ->
                     val alreadyReviewed = reviewedRequestIds.contains(req.id) || locallyReviewedIds.contains(req.id)
                     ClientRequestCard(
                         request = req,
@@ -264,11 +298,30 @@ fun ClientRequestsScreen(
                                 Toast.makeText(context, e.localizedMessage ?: strings.errorGenericLoad, Toast.LENGTH_SHORT).show()
                             }
                         },
-                        onLeaveReview = { reviewDialogRequest = req }
+                        onLeaveReview = { reviewDialogRequest = req },
+                        onFileDispute = { disputeDialogRequest = req }
                     )
                 }
             }
         }
+    }
+
+    disputeDialogRequest?.let { req ->
+        ReportDisputeDialog(
+            request = req,
+            onDismiss = { disputeDialogRequest = null },
+            onSubmit = { reason, details ->
+                scope.launch {
+                    val res = onSubmitDispute(req.id, reason, details)
+                    if (res.isSuccess) {
+                        disputeDialogRequest = null
+                        Toast.makeText(context, strings.disputeSubmittedMsg, Toast.LENGTH_LONG).show()
+                    } else {
+                        Toast.makeText(context, strings.errorSaveFailed, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        )
     }
 
     // Leave review dialog
@@ -302,7 +355,8 @@ fun ClientRequestCard(
     hasReviewed: Boolean = false,
     onOpenChat: () -> Unit,
     onSharePdf: () -> Unit = {},
-    onLeaveReview: () -> Unit
+    onLeaveReview: () -> Unit,
+    onFileDispute: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
 
@@ -573,8 +627,90 @@ fun ClientRequestCard(
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onFileDispute,
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                shape = RoundedCornerShape(10.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, StatusError.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("request_dispute_${request.id}")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Flag,
+                    contentDescription = null,
+                    tint = StatusError,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = strings.fileDisputeBtn,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = StatusError,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun ReportDisputeDialog(
+    request: ServiceRequest,
+    onDismiss: () -> Unit,
+    onSubmit: (reason: String, details: String) -> Unit
+) {
+    val strings = LocalStrings.current
+    var reason by remember { mutableStateOf("") }
+    var details by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(strings.fileDisputeBtn, fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "${request.craftsmanName} · ${request.title}",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = reason,
+                    onValueChange = { reason = it },
+                    label = { Text(strings.disputeReasonLabel, fontSize = 12.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = details,
+                    onValueChange = { details = it },
+                    label = { Text(strings.messageLabel, fontSize = 12.sp) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 84.dp)
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { if (reason.isNotBlank()) onSubmit(reason.trim(), details.trim()) },
+                enabled = reason.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = StatusError)
+            ) {
+                Text(strings.sendMessage, color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(strings.cancel, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    )
 }
 
 @Composable
@@ -637,7 +773,7 @@ fun LeaveReviewDialog(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(90.dp),
+                        .heightIn(min = 90.dp),
                     shape = RoundedCornerShape(10.dp)
                 )
             }

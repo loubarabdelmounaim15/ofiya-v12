@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EventRepeat
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Refresh
@@ -39,11 +42,15 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,18 +63,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import com.example.data.OfflineCacheStore
 import com.example.data.SupabaseV23Client
 import com.example.data.V23Result
+import com.example.localization.LocalLanguage
 import com.example.localization.LocalStrings
+import com.example.model.Craftsman
 import com.example.model.MaintenanceReminder
 import com.example.model.SavedSearch
+import com.example.model.ServiceRequest
 import com.example.model.SuccessStory
 import com.example.model.UserAccount
 import com.example.ui.components.OfiYaBrandLogo
+import com.example.v5.OfiYaPrivacyExporter
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberPrimary
@@ -89,12 +103,19 @@ import kotlinx.coroutines.launch
 fun CustomerV23HubScreen(
     currentUser: UserAccount?,
     v23Client: SupabaseV23Client,
+    craftsmen: List<Craftsman> = emptyList(),
+    userRequests: List<ServiceRequest> = emptyList(),
+    favouriteIds: Set<String> = emptySet(),
+    onRunSearch: (String) -> Unit = {},
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBackClick)
+    val context = LocalContext.current
     val strings = LocalStrings.current
+    val currentLanguage = LocalLanguage.current
     val scope = rememberCoroutineScope()
+    val cacheStore = remember(context) { OfflineCacheStore(context) }
     var selectedTab by remember { mutableStateOf("saved") }
     var isLoading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -286,26 +307,58 @@ fun CustomerV23HubScreen(
                             item { EmptyStateText(strings.emptySavedSearches) }
                         } else {
                             items(savedSearches, key = { it.id }) { s ->
+                                val matchingCount = remember(s, craftsmen, currentLanguage.code) {
+                                    OfflineCacheStore.countMatchingCraftsmen(s, craftsmen, currentLanguage.code)
+                                }
+                                var alertsEnabled by remember(s.id) {
+                                    mutableStateOf(cacheStore.isSearchAlertEnabled(s.id))
+                                }
                                 Card(
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                                 ) {
-                                    Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.Search, contentDescription = null, tint = AmberPrimary)
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(s.query.ifBlank { s.trade }, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                            Text(s.city, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                        IconButton(onClick = {
-                                            scope.launch {
-                                                when (val r = v23Client.deleteSavedSearch(s.id)) {
-                                                    is V23Result.Ok -> loadTab("saved")
-                                                    is V23Result.Err -> errorMsg = r.message
-                                                }
+                                    Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Default.Search, contentDescription = null, tint = AmberPrimary)
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(s.query.ifBlank { s.trade }, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                                Text("${s.city} · $matchingCount ${strings.matchingProsSuffix}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
-                                        }) {
-                                            Icon(Icons.Default.Delete, contentDescription = strings.cancel, tint = StatusError)
+                                            IconButton(onClick = {
+                                                scope.launch {
+                                                    when (val r = v23Client.deleteSavedSearch(s.id)) {
+                                                        is V23Result.Ok -> loadTab("saved")
+                                                        is V23Result.Err -> errorMsg = r.message
+                                                    }
+                                                }
+                                            }) {
+                                                Icon(Icons.Default.Delete, contentDescription = strings.cancel, tint = StatusError)
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(strings.searchAlertsToggle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Switch(
+                                                    checked = alertsEnabled,
+                                                    onCheckedChange = { enabled ->
+                                                        alertsEnabled = enabled
+                                                        cacheStore.setSearchAlertEnabled(s.id, enabled)
+                                                    },
+                                                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = AmberPrimary)
+                                                )
+                                            }
+                                            OutlinedButton(
+                                                onClick = { onRunSearch(s.query.ifBlank { s.trade }) },
+                                                modifier = Modifier.height(48.dp)
+                                            ) {
+                                                Text(strings.runSearchBtn, fontSize = 12.sp, color = AmberPrimary, fontWeight = FontWeight.Bold)
+                                            }
                                         }
                                     }
                                 }
@@ -477,6 +530,65 @@ fun CustomerV23HubScreen(
                                         modifier = Modifier.height(48.dp)
                                     ) {
                                         Text(strings.sendMessage, color = Color.White)
+                                    }
+
+                                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                    Text(
+                                        text = strings.privacyExportTitle,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            enabled = currentUser != null,
+                                            onClick = {
+                                                try {
+                                                    val json = OfiYaPrivacyExporter.buildUserDataJson(currentUser, userRequests, favouriteIds)
+                                                    val file = OfiYaPrivacyExporter.writePrivacyExportFile(context, json, "json")
+                                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                                    val share = Intent(Intent.ACTION_SEND).apply {
+                                                        type = "application/json"
+                                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                    }
+                                                    context.startActivity(Intent.createChooser(share, strings.exportDataJsonBtn))
+                                                } catch (_: Exception) {
+                                                    Toast.makeText(context, strings.privacyExportError, Toast.LENGTH_SHORT).show()
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f).height(48.dp)
+                                        ) {
+                                            Icon(Icons.Default.Download, contentDescription = null, tint = AmberPrimary, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(strings.exportDataJsonBtn, fontSize = 12.sp, maxLines = 1)
+                                        }
+                                        OutlinedButton(
+                                            enabled = currentUser != null,
+                                            onClick = {
+                                                try {
+                                                    val csv = OfiYaPrivacyExporter.buildUserDataCsv(currentUser, userRequests, favouriteIds)
+                                                    val file = OfiYaPrivacyExporter.writePrivacyExportFile(context, csv, "csv")
+                                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                                    val share = Intent(Intent.ACTION_SEND).apply {
+                                                        type = "text/csv"
+                                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                    }
+                                                    context.startActivity(Intent.createChooser(share, strings.exportDataCsvBtn))
+                                                } catch (_: Exception) {
+                                                    Toast.makeText(context, strings.privacyExportError, Toast.LENGTH_SHORT).show()
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f).height(48.dp)
+                                        ) {
+                                            Icon(Icons.Default.Download, contentDescription = null, tint = AmberPrimary, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(strings.exportDataCsvBtn, fontSize = 12.sp, maxLines = 1)
+                                        }
                                     }
                                 }
                             }

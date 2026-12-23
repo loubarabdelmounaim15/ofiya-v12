@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.data.EuCountries
+import com.example.data.OfflineCacheStore
 import com.example.data.SpainData
 import com.example.data.SupabaseOfiYaRepository
 import com.example.data.TradeCatalog
@@ -14,7 +15,11 @@ import com.example.model.ChatMessage
 import com.example.model.CraftType
 import com.example.model.Craftsman
 import com.example.model.MessageSendStatus
+import com.example.model.ModerationReport
+import com.example.model.SavedSearch
 import com.example.model.ServiceRequest
+import com.example.model.SupportTicket
+import com.example.model.UserAccount
 import com.example.supabase.SupabaseConfig
 import com.example.ui.components.CustomTradeGlyphMapper
 import com.example.ui.components.TradeIconsRegistry
@@ -23,8 +28,11 @@ import com.example.ui.screens.computeCraftsmanRelevanceScore
 import com.example.ui.screens.sortCraftsmen
 import com.example.update.RemoteConfigUpdateKeys
 import com.example.update.UpdateManager
+import com.example.v5.AdminAnalyticsAggregator
+import com.example.v5.ChatAttachmentHelper
 import com.example.v5.OfiYaCsvExporter
 import com.example.v5.OfiYaPdfGenerator
+import com.example.v5.OfiYaPrivacyExporter
 import com.example.v5.OfiYaV5Features
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -37,8 +45,8 @@ import org.junit.Test
 class ExampleUnitTest {
     @Test
     fun testApkVersionBump() {
-        assertEquals(10, BuildConfig.VERSION_CODE)
-        assertEquals("1.8.0", BuildConfig.VERSION_NAME)
+        assertEquals(11, BuildConfig.VERSION_CODE)
+        assertEquals("1.9.0", BuildConfig.VERSION_NAME)
         assertEquals("com.aistudio.ofiya.kxmpzq", BuildConfig.APPLICATION_ID)
     }
 
@@ -848,7 +856,7 @@ class ExampleUnitTest {
         assertTrue(raw.contains("EXPECTED_SHA256: \"BE:71:F2:63:86:38:79:4D:F9:53:D9:A8:45:95:3E:5C:88:BF:08:30:89:07:69:9A:83:F5:7F:FA:FF:72:77:FC\""))
         assertTrue(raw.contains("apksigner"))
         assertTrue(raw.contains("google-services.json"))
-        assertTrue(raw.contains("v1.8.0"))
+        assertTrue(raw.contains("v1.9.0"))
         assertFalse("CI must never generate a throwaway keystore", raw.contains("keytool -genkeypair"))
         assertFalse("CI must not rely on evictable keystore cache", raw.contains("ofiya-debug-keystore"))
 
@@ -1011,5 +1019,288 @@ class ExampleUnitTest {
             matchedBaseCrafts = matchedCrafts
         )
         assertEquals("p-madrid", ranked.first().id)
+    }
+
+    @Test
+    fun testOfflineCacheStoreRoundtripStaleCheckAndSavedSearchMatching() {
+        val craftsmen = listOf(
+            Craftsman(
+                id = "c-1",
+                userId = "u-1",
+                name = "Laura Plomberie",
+                craft = "plumber",
+                city = "Madrid",
+                postalCode = "28001",
+                pricePerHour = 40.0,
+                verified = true,
+                portfolioImages = listOf("https://cdn.example.com/p1.jpg"),
+                hasActiveSubscription = true,
+                subscriptionStatus = "active"
+            ),
+            Craftsman(
+                id = "c-2",
+                userId = "u-2",
+                name = "Pedro Electricidad",
+                craft = "electrician",
+                city = "Valencia",
+                postalCode = "46001",
+                pricePerHour = 85.0,
+                verified = false,
+                hasActiveSubscription = false,
+                subscriptionStatus = "expired"
+            )
+        )
+        val rawCraftsmen = OfflineCacheStore.serializeCraftsmen(craftsmen)
+        val decodedCraftsmen = OfflineCacheStore.deserializeCraftsmen(rawCraftsmen)
+        assertEquals(2, decodedCraftsmen.size)
+        assertEquals("Laura Plomberie", decodedCraftsmen[0].name)
+        assertEquals(listOf("https://cdn.example.com/p1.jpg"), decodedCraftsmen[0].portfolioImages)
+        assertEquals("expired", decodedCraftsmen[1].subscriptionStatus)
+
+        val requests = listOf(
+            ServiceRequest(
+                id = "req-100",
+                clientId = "cli-1",
+                craftsmanId = "c-1",
+                craft = "plumber",
+                title = "Reparar caldera",
+                city = "Madrid",
+                postalCode = "28001",
+                status = "accepted",
+                completionCode = "7712",
+                estimatedPrice = 120.5
+            )
+        )
+        val decodedRequests = OfflineCacheStore.deserializeRequests(OfflineCacheStore.serializeRequests(requests))
+        assertEquals(1, decodedRequests.size)
+        assertEquals("7712", decodedRequests[0].completionCode)
+        assertEquals(120.5, decodedRequests[0].estimatedPrice, 0.001)
+
+        val messages = listOf(
+            ChatMessage(
+                id = "msg-9",
+                requestId = "req-100",
+                senderId = "cli-1",
+                receiverId = "u-1",
+                text = "Adjunto foto",
+                attachmentUrl = "https://cdn.example.com/chat.jpg",
+                attachmentName = "chat.jpg",
+                timestampMillis = 9999L,
+                isRead = true,
+                sendStatus = MessageSendStatus.SENT
+            )
+        )
+        val decodedMessages = OfflineCacheStore.deserializeMessages(OfflineCacheStore.serializeMessages(messages))
+        assertEquals(1, decodedMessages.size)
+        assertEquals("https://cdn.example.com/chat.jpg", decodedMessages[0].attachmentUrl)
+        assertEquals("chat.jpg", decodedMessages[0].attachmentName)
+        assertTrue(decodedMessages[0].isRead)
+
+        assertTrue(OfflineCacheStore.isCacheStale(0L, nowMillis = 10_000L))
+        assertFalse(OfflineCacheStore.isCacheStale(100_000L, nowMillis = 150_000L, ttlMillis = 60_000L))
+        assertTrue(OfflineCacheStore.isCacheStale(100_000L, nowMillis = 200_000L, ttlMillis = 60_000L))
+
+        val savedSearch = SavedSearch(
+            id = "ss-1",
+            userId = "cli-1",
+            query = "fontanero",
+            city = "Madrid",
+            trade = "plumber",
+            maxPrice = 50.0
+        )
+        assertEquals(1, OfflineCacheStore.countMatchingCraftsmen(savedSearch, craftsmen, "es"))
+        assertEquals(0, OfflineCacheStore.countMatchingCraftsmen(savedSearch.copy(maxPrice = 30.0), craftsmen, "es"))
+    }
+
+    @Test
+    fun testChatAttachmentHelperValidationAndFormatting() {
+        assertTrue(ChatAttachmentHelper.validateChatAttachment(1024L, "image/jpeg").isValid)
+        assertTrue(ChatAttachmentHelper.validateChatAttachment(512_000L, "IMAGE/PNG").isValid)
+        assertTrue(ChatAttachmentHelper.validateChatAttachment(200_000L, "image/webp").isValid)
+
+        val empty = ChatAttachmentHelper.validateChatAttachment(0L, "image/jpeg")
+        assertFalse(empty.isValid)
+        assertEquals("empty", empty.errorReason)
+
+        val tooLarge = ChatAttachmentHelper.validateChatAttachment(ChatAttachmentHelper.MAX_UPLOAD_BYTES + 1L, "image/jpeg")
+        assertFalse(tooLarge.isValid)
+        assertEquals("too_large", tooLarge.errorReason)
+
+        val badMime = ChatAttachmentHelper.validateChatAttachment(1024L, "application/pdf")
+        assertFalse(badMime.isValid)
+        assertEquals("unsupported_mime", badMime.errorReason)
+
+        val gif = ChatAttachmentHelper.validateChatAttachment(1024L, "image/gif")
+        assertFalse(gif.isValid)
+        assertEquals("unsupported_mime", gif.errorReason)
+
+        assertEquals("512 B", ChatAttachmentHelper.formatFileSizeLabel(512L))
+        assertEquals("2 KB", ChatAttachmentHelper.formatFileSizeLabel(2048L))
+        assertEquals("1.5 MB", ChatAttachmentHelper.formatFileSizeLabel(1_572_864L))
+    }
+
+    @Test
+    fun testAdminAnalyticsAggregatorComputeMetrics() {
+        val now = System.currentTimeMillis()
+        val users = listOf(UserAccount(id = "u1"), UserAccount(id = "u2"), UserAccount(id = "u3"))
+        val pros = listOf(
+            Craftsman(id = "p1", verified = true, hasActiveSubscription = true, subscriptionStatus = "active"),
+            Craftsman(id = "p2", verified = false, hasActiveSubscription = true, subscriptionStatus = "trial", trialEndsAtMillis = now + 86_400_000L),
+            Craftsman(id = "p3", verified = false, hasActiveSubscription = false, subscriptionStatus = "expired")
+        )
+        val requests = listOf(
+            ServiceRequest(id = "r1", status = "pending", estimatedPrice = 50.0),
+            ServiceRequest(id = "r2", status = "in_progress", estimatedPrice = 90.0),
+            ServiceRequest(id = "r3", status = "completed", estimatedPrice = 120.0),
+            ServiceRequest(id = "r4", status = "completed", estimatedPrice = 80.5)
+        )
+        val tickets = listOf(
+            SupportTicket(id = "t1", status = "open"),
+            SupportTicket(id = "t2", status = "resolved")
+        )
+        val reports = listOf(
+            ModerationReport(id = "rep1", status = "pending")
+        )
+
+        val summary = AdminAnalyticsAggregator.compute(
+            users = users,
+            craftsmen = pros,
+            requests = requests,
+            tickets = tickets,
+            reports = reports,
+            openDisputesCount = 2
+        )
+        assertEquals(3, summary.totalUsers)
+        assertEquals(3, summary.totalPros)
+        assertEquals(1, summary.verifiedPros)
+        assertEquals(33, summary.verifiedPercent)
+        assertEquals(1, summary.activePaidPros)
+        assertEquals(1, summary.trialPros)
+        assertEquals(1, summary.inactivePros)
+        assertEquals(4, summary.totalRequests)
+        assertEquals(1, summary.pendingRequests)
+        assertEquals(1, summary.activeRequests)
+        assertEquals(2, summary.completedRequests)
+        assertEquals(50, summary.completionRatePercent)
+        assertEquals(200.5, summary.estimatedCompletedRevenueEur, 0.001)
+        assertEquals(1, summary.openTickets)
+        assertEquals(1, summary.openReports)
+        assertEquals(2, summary.openDisputes)
+    }
+
+    @Test
+    fun testPrivacyExporterJsonCsvAndFormulaInjectionGuard() {
+        val user = UserAccount(
+            id = "usr-42",
+            displayName = "Elena Gómez",
+            email = "elena@ofiya.es",
+            role = "client",
+            city = "Sevilla",
+            postalCode = "41001"
+        )
+        val reqs = listOf(
+            ServiceRequest(
+                id = "req-x",
+                title = "=CMD|' /C calc'!A0",
+                city = "Sevilla",
+                postalCode = "41001",
+                status = "completed",
+                estimatedPrice = 65.0
+            )
+        )
+        val json = OfiYaPrivacyExporter.buildUserDataJson(user, reqs, setOf("pro-7", "pro-2"))
+        assertTrue(json.contains("\"export_schema\": \"ofiya_rgpd_v1\""))
+        assertTrue(json.contains("elena@ofiya.es"))
+        assertTrue(json.contains("\"pro-2\""))
+
+        val csv = OfiYaPrivacyExporter.buildUserDataCsv(user, reqs, setOf("pro-7"))
+        assertTrue(csv.contains("section,field_or_id,value_or_title"))
+        assertTrue(csv.contains("\"'=CMD|' /C calc'!A0\""))
+        assertFalse(csv.contains("\"=CMD"))
+        assertTrue(csv.contains("65.00"))
+    }
+
+    @Test
+    fun testMessagesAttachmentColumnAndInlineMarkerFallbackParsing() {
+        val json = """
+            [
+              {
+                "id": "m-col",
+                "request_id": "req-1",
+                "sender_id": "u1",
+                "receiver_id": "u2",
+                "sender_name": "Marta",
+                "text": "Mira la tubería",
+                "attachment_url": "https://cdn.example.com/pipe.jpg",
+                "attachment_name": "pipe.jpg",
+                "is_read": false,
+                "created_at": "2026-12-20T10:00:00Z"
+              },
+              {
+                "id": "m-inline",
+                "request_id": "req-1",
+                "sender_id": "u2",
+                "receiver_id": "u1",
+                "sender_name": "Lucas",
+                "text": "Recibido\n[IMG:https://cdn.example.com/quote.jpg]",
+                "is_read": true,
+                "created_at": "2026-12-20T10:01:00Z"
+              }
+            ]
+        """.trimIndent()
+        val parsed = SupabaseOfiYaRepository.parseMessagesJsonInternal(json, "")
+        assertEquals(2, parsed.size)
+        assertEquals("https://cdn.example.com/pipe.jpg", parsed[0].attachmentUrl)
+        assertEquals("pipe.jpg", parsed[0].attachmentName)
+        assertEquals("Mira la tubería", parsed[0].text)
+
+        assertEquals("https://cdn.example.com/quote.jpg", parsed[1].attachmentUrl)
+        assertEquals("Recibido", parsed[1].text)
+    }
+
+    @Test
+    fun testV190StringsCompletenessAndParity() {
+        val langs: List<TranslationStrings> = listOf(SpanishStrings, CatalanStrings, EnglishStrings, FrenchStrings)
+        langs.forEach { s ->
+            assertTrue(s.offlineCachedBanner.isNotBlank())
+            assertTrue(s.offlineLastUpdatedPrefix.isNotBlank())
+            assertTrue(s.attachPhotoBtn.isNotBlank())
+            assertTrue(s.photoPreviewLabel.isNotBlank())
+            assertTrue(s.photoTooLargeError.isNotBlank())
+            assertTrue(s.photoUnsupportedFormatError.isNotBlank())
+            assertTrue(s.photoUploadError.isNotBlank())
+            assertTrue(s.photoViewFullDesc.isNotBlank())
+            assertTrue(s.uploadPortfolioPhotoBtn.isNotBlank())
+            assertTrue(s.removePortfolioPhotoDesc.isNotBlank())
+            assertTrue(s.portfolioPhotosLabel.isNotBlank())
+            assertTrue(s.searchAlertsToggle.isNotBlank())
+            assertTrue(s.matchingProsSuffix.isNotBlank())
+            assertTrue(s.runSearchBtn.isNotBlank())
+            assertTrue(s.shareReferralBtn.isNotBlank())
+            assertTrue(s.shareReferralMessagePrefix.isNotBlank())
+            assertTrue(s.exploreCampaignBtn.isNotBlank())
+            assertTrue(s.fileDisputeBtn.isNotBlank())
+            assertTrue(s.disputeReasonLabel.isNotBlank())
+            assertTrue(s.disputeSubmittedMsg.isNotBlank())
+            assertTrue(s.filterAllLabel.isNotBlank())
+            assertTrue(s.filterPendingLabel.isNotBlank())
+            assertTrue(s.filterResolvedLabel.isNotBlank())
+            assertTrue(s.adminAnalyticsTitle.isNotBlank())
+            assertTrue(s.adminVerifiedPctLabel.isNotBlank())
+            assertTrue(s.adminPaidSubsLabel.isNotBlank())
+            assertTrue(s.adminTrialSubsLabel.isNotBlank())
+            assertTrue(s.adminCompletedJobsLabel.isNotBlank())
+            assertTrue(s.adminEstGmvLabel.isNotBlank())
+            assertTrue(s.adminOpenDisputesLabel.isNotBlank())
+            assertTrue(s.privacyExportTitle.isNotBlank())
+            assertTrue(s.exportDataJsonBtn.isNotBlank())
+            assertTrue(s.exportDataCsvBtn.isNotBlank())
+            assertTrue(s.privacyExportError.isNotBlank())
+            assertTrue(s.releaseNotesV190.contains("1.9.0"))
+            assertTrue(s.releaseNotesV190.contains("11"))
+        }
+        assertFalse(SpanishStrings.offlineCachedBanner == EnglishStrings.offlineCachedBanner)
+        assertFalse(SpanishStrings.fileDisputeBtn == EnglishStrings.fileDisputeBtn)
+        assertFalse(SpanishStrings.exportDataJsonBtn == FrenchStrings.exportDataJsonBtn)
     }
 }

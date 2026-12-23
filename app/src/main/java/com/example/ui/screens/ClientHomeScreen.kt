@@ -58,6 +58,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
@@ -192,6 +193,7 @@ fun ClientHomeScreen(
     unreadMessageCount: Int = 0,
     isLoading: Boolean = false,
     hasError: Boolean = false,
+    isShowingCachedData: Boolean = false,
     onRefresh: () -> Unit = {},
     onCraftsmanClick: (Craftsman) -> Unit,
     onBookServiceClick: (Craftsman) -> Unit,
@@ -809,6 +811,44 @@ fun ClientHomeScreen(
                     }
                 }
 
+                if (isShowingCachedData) {
+                    item(key = "offline_cached_banner", contentType = "banner") {
+                        Surface(
+                            color = AmberContainer,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = strings.offlineCachedBanner,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = AmberDark,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = onRefresh,
+                                    modifier = Modifier.height(48.dp)
+                                ) {
+                                    Text(
+                                        text = strings.retryBtn,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AmberPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Craftsmen Section Header
                 item {
                     Row(
@@ -950,7 +990,7 @@ fun ClientHomeScreen(
                     }
                 } else {
                     // Craftsmen Cards List
-                    items(filteredCraftsmen, key = { it.id }) { craftsman ->
+                    items(filteredCraftsmen, key = { it.id }, contentType = { "craftsman" }) { craftsman ->
                         val distanceKm = SpainData.calculateDistanceKm(
                             referenceCity.latitude,
                             referenceCity.longitude,

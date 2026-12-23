@@ -333,6 +333,38 @@ class SupabaseV23Client(
         })
     }
 
+    suspend fun createDispute(
+        requestId: String,
+        userId: String,
+        reason: String,
+        details: String
+    ): V23Result<Unit> {
+        val cleanReason = reason.trim()
+        val cleanDetails = details.trim()
+        if (requestId.isBlank() || cleanReason.isBlank()) {
+            return V23Result.Err("Missing dispute fields", 400)
+        }
+        val payload = JSONObject().apply {
+            put("request_id", requestId)
+            if (userId.isNotBlank()) put("reporter_id", userId)
+            put("reason", cleanReason)
+            put("details", cleanDetails)
+            put("status", "open")
+        }.toString()
+        var res = client.postResult(SupabaseConfig.Tables.DISPUTES, payload, requireAuth = true)
+        if (!res.isSuccess && res.statusCode == 400) {
+            val minimal = JSONObject().apply {
+                put("request_id", requestId)
+                put("reason", cleanReason)
+                put("details", cleanDetails)
+                put("status", "open")
+            }.toString()
+            res = client.postResult(SupabaseConfig.Tables.DISPUTES, minimal, requireAuth = true)
+        }
+        return if (res.isSuccess) V23Result.Ok(Unit)
+        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+    }
+
     suspend fun fetchPrivacyRequests(): V23Result<List<PrivacyRequestItem>> {
         val res = client.getResult(SupabaseConfig.Tables.PRIVACY_REQUESTS, "select=*&limit=50", requireAuth = true)
         if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
