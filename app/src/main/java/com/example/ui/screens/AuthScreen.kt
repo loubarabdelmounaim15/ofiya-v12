@@ -49,10 +49,12 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -95,9 +97,11 @@ import com.example.ui.theme.StatusSuccess
 fun AuthScreen(
     isLoading: Boolean = false,
     authError: AuthErrorKey = AuthErrorKey.NONE,
+    authErrorDetail: String? = null,
     needsEmailCheck: Boolean = false,
     onClearFeedback: () -> Unit = {},
-    onGoogleSignIn: (Activity, role: String) -> Unit,
+    onGoogleSignIn: (Activity, role: String, clearStateFirst: Boolean) -> Unit,
+    onGoogleBrowserSignIn: (Activity, role: String) -> Unit = { _, _ -> },
     onEmailLogin: (email: String, password: String) -> Unit,
     onEmailSignUp: (
         role: String,
@@ -143,12 +147,26 @@ fun AuthScreen(
         AuthErrorKey.GOOGLE_NO_ACCOUNT -> strings.errorGoogleNoAccount
         AuthErrorKey.GOOGLE_CLIENT_ID_MISSING -> strings.errorGoogleClientIdMissing
         AuthErrorKey.GOOGLE_PROVIDER_DISABLED -> strings.errorGoogleProviderDisabled
+        AuthErrorKey.GOOGLE_DEVELOPER_ERROR -> strings.errorGoogleDeveloperConfig
+        AuthErrorKey.GOOGLE_CANCELLED -> strings.errorGoogleCancelled
+        AuthErrorKey.GOOGLE_NONCE_MISMATCH -> strings.errorGoogleNonceMismatch
         AuthErrorKey.SUPABASE_NOT_CONFIGURED -> strings.errorSupabaseConfig
         AuthErrorKey.CHECK_EMAIL_CONFIRMATION -> strings.checkEmailNotice
         AuthErrorKey.NETWORK -> strings.errorNetwork
         AuthErrorKey.UNKNOWN -> strings.errorGenericLoad
     }
     val displayedError = localError ?: serverErrorText
+    val isGoogleRelatedError = localError == null && authError in setOf(
+        AuthErrorKey.GOOGLE_UNAVAILABLE,
+        AuthErrorKey.GOOGLE_NO_ACCOUNT,
+        AuthErrorKey.GOOGLE_CLIENT_ID_MISSING,
+        AuthErrorKey.GOOGLE_PROVIDER_DISABLED,
+        AuthErrorKey.GOOGLE_DEVELOPER_ERROR,
+        AuthErrorKey.GOOGLE_CANCELLED,
+        AuthErrorKey.GOOGLE_NONCE_MISMATCH,
+        AuthErrorKey.NETWORK,
+        AuthErrorKey.UNKNOWN
+    )
 
     LazyColumn(
         modifier = modifier
@@ -485,12 +503,89 @@ fun AuthScreen(
                     }
 
                     if (!displayedError.isNullOrBlank()) {
-                        Text(
-                            text = displayedError,
-                            fontSize = 12.sp,
-                            color = StatusError,
-                            fontWeight = FontWeight.Medium
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = StatusError.copy(alpha = 0.08f),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, StatusError.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("auth_error_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = displayedError,
+                                    fontSize = 12.sp,
+                                    color = StatusError,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                if (localError == null && !authErrorDetail.isNullOrBlank()) {
+                                    Text(
+                                        text = "${strings.authErrorDetailPrefix}: $authErrorDetail",
+                                        fontSize = 11.sp,
+                                        lineHeight = 14.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.testTag("auth_error_detail_text")
+                                    )
+                                }
+                                if (isGoogleRelatedError) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            enabled = !isLoading,
+                                            onClick = {
+                                                val activity = context.findActivity()
+                                                if (activity != null) {
+                                                    localError = null
+                                                    onGoogleSignIn(activity, selectedRole, true)
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .testTag("auth_retry_google_button"),
+                                            shape = RoundedCornerShape(10.dp)
+                                        ) {
+                                            Text(
+                                                text = strings.googleRetryBtn,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Button(
+                                            enabled = !isLoading,
+                                            onClick = {
+                                                val activity = context.findActivity()
+                                                if (activity != null) {
+                                                    localError = null
+                                                    onGoogleBrowserSignIn(activity, selectedRole)
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .testTag("google_browser_oauth_button"),
+                                            shape = RoundedCornerShape(10.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = Charcoal900)
+                                        ) {
+                                            Text(
+                                                text = strings.googleBrowserFallbackBtn,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     Button(
@@ -573,34 +668,67 @@ fun AuthScreen(
             }
         }
 
-        // Google Sign In Button (Real Credential Manager + Supabase id_token only)
+        // Google Sign In Button (Credential Manager + nonce + Browser OAuth fallback)
         item {
-            Button(
-                enabled = !isLoading,
-                onClick = {
-                    val activity = context.findActivity()
-                    if (activity != null) {
-                        localError = null
-                        onGoogleSignIn(activity, selectedRole)
-                    } else {
-                        localError = strings.errorGoogleUnavailable
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("google_signin_button"),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Charcoal900,
-                    contentColor = Color.White
-                )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = strings.signInGoogle,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Button(
+                    enabled = !isLoading,
+                    onClick = {
+                        val activity = context.findActivity()
+                        if (activity != null) {
+                            localError = null
+                            onGoogleSignIn(activity, selectedRole, false)
+                        } else {
+                            localError = strings.errorGoogleUnavailable
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("google_signin_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Charcoal900,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text(
+                        text = strings.signInGoogle,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                OutlinedButton(
+                    enabled = !isLoading,
+                    onClick = {
+                        val activity = context.findActivity()
+                        if (activity != null) {
+                            localError = null
+                            onGoogleBrowserSignIn(activity, selectedRole)
+                        } else {
+                            localError = strings.errorGoogleUnavailable
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("auth_browser_fallback_btn"),
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                ) {
+                    Text(
+                        text = strings.googleBrowserFallbackBtn,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }

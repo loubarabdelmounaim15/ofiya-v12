@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.auth.GoogleAuthHelper
 import com.example.data.EuCountries
 import com.example.data.OfflineCacheStore
 import com.example.data.SpainData
@@ -47,8 +48,8 @@ import org.junit.Test
 class ExampleUnitTest {
     @Test
     fun testApkVersionBump() {
-        assertEquals(12, BuildConfig.VERSION_CODE)
-        assertEquals("1.10.0", BuildConfig.VERSION_NAME)
+        assertEquals(13, BuildConfig.VERSION_CODE)
+        assertEquals("1.11.0", BuildConfig.VERSION_NAME)
         assertEquals("com.aistudio.ofiya.kxmpzq", BuildConfig.APPLICATION_ID)
     }
 
@@ -858,7 +859,8 @@ class ExampleUnitTest {
         assertTrue(raw.contains("EXPECTED_SHA256: \"BE:71:F2:63:86:38:79:4D:F9:53:D9:A8:45:95:3E:5C:88:BF:08:30:89:07:69:9A:83:F5:7F:FA:FF:72:77:FC\""))
         assertTrue(raw.contains("apksigner"))
         assertTrue(raw.contains("google-services.json"))
-        assertTrue(raw.contains("v1.10.0"))
+        assertTrue(raw.contains("737874273671-vpdeg9b6jv5ehb0tujhq3u1g9n5a1l0t.apps.googleusercontent.com"))
+        assertTrue(raw.contains("v1.11.0"))
         assertFalse("CI must never generate a throwaway keystore", raw.contains("keytool -genkeypair"))
         assertFalse("CI must not rely on evictable keystore cache", raw.contains("ofiya-debug-keystore"))
 
@@ -1421,5 +1423,159 @@ class ExampleUnitTest {
         assertTrue("Google Web Client ID must end with .apps.googleusercontent.com", clientId.endsWith(".apps.googleusercontent.com"))
         assertTrue("Google Web Client ID must start with project number digits", clientId.startsWith("737874273671-"))
         assertEquals("737874273671-vpdeg9b6jv5ehb0tujhq3u1g9n5a1l0t.apps.googleusercontent.com", clientId)
+        assertTrue(GoogleAuthHelper.isValidGoogleWebClientId(clientId))
+        assertFalse(GoogleAuthHelper.isValidGoogleWebClientId(""))
+        assertFalse(GoogleAuthHelper.isValidGoogleWebClientId("YOUR_WEB_CLIENT_ID"))
+        assertFalse(GoogleAuthHelper.isValidGoogleWebClientId("not-a-client-id"))
+    }
+
+    @Test
+    fun testGoogleNonceGenerationAndSha256Hex() {
+        val pair = GoogleAuthHelper.generateNoncePair()
+        assertTrue(pair.rawNonce.length >= 32)
+        assertEquals(64, pair.hashedNonce.length)
+        assertTrue(pair.hashedNonce.matches(Regex("^[0-9a-f]{64}$")))
+        assertEquals(GoogleAuthHelper.sha256Hex(pair.rawNonce), pair.hashedNonce)
+        assertFalse(pair.rawNonce == pair.hashedNonce)
+
+        val second = GoogleAuthHelper.generateNoncePair()
+        assertFalse("Each sign-in must use a fresh random nonce", pair.rawNonce == second.rawNonce)
+        assertFalse(pair.hashedNonce == second.hashedNonce)
+        // Known SHA-256 vector for "abc"
+        assertEquals(
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            GoogleAuthHelper.sha256Hex("abc")
+        )
+    }
+
+    @Test
+    fun testGooglePkceAndAuthorizeUrlBuilder() {
+        val pkce = GoogleAuthHelper.generatePkcePair()
+        assertTrue(pkce.codeVerifier.length >= 43)
+        assertEquals(GoogleAuthHelper.computePkceChallenge(pkce.codeVerifier), pkce.codeChallenge)
+        assertFalse(pkce.codeChallenge.contains("="))
+        assertFalse(pkce.codeChallenge.contains("+"))
+        assertFalse(pkce.codeChallenge.contains("/"))
+
+        val url = GoogleAuthHelper.buildSupabaseGoogleAuthorizeUrl(
+            supabaseUrl = "https://knmbcwufwrbholirzlxa.supabase.co/",
+            redirectTo = GoogleAuthHelper.OAUTH_REDIRECT_URI,
+            codeChallenge = pkce.codeChallenge,
+            state = "csrf_state_123"
+        )
+        assertTrue(url.startsWith("https://knmbcwufwrbholirzlxa.supabase.co/auth/v1/authorize?"))
+        assertTrue(url.contains("provider=google"))
+        assertTrue(url.contains("redirect_to=ofiya%3A%2F%2Fauth"))
+        assertTrue(url.contains("prompt=select_account"))
+        assertTrue(url.contains("code_challenge_method=S256"))
+        assertTrue(url.contains("code_challenge=${pkce.codeChallenge}"))
+        assertTrue(url.contains("state=csrf_state_123"))
+    }
+
+    @Test
+    fun testOAuthCallbackUriParsingAndStateVerification() {
+        val implicit = GoogleAuthHelper.parseOAuthCallbackUri(
+            "ofiya://auth#access_token=tok_abc&refresh_token=ref_xyz&expires_in=3600&token_type=bearer&state=st_1"
+        )
+        assertTrue(implicit is GoogleAuthHelper.OAuthCallbackResult.ImplicitSession)
+        val imp = implicit as GoogleAuthHelper.OAuthCallbackResult.ImplicitSession
+        assertEquals("tok_abc", imp.accessToken)
+        assertEquals("ref_xyz", imp.refreshToken)
+        assertEquals(3600L, imp.expiresIn)
+        assertEquals("bearer", imp.tokenType)
+        assertEquals("st_1", imp.state)
+
+        val codeRes = GoogleAuthHelper.parseOAuthCallbackUri(
+            "ofiya://auth?code=pkce_code_99&state=st_2"
+        )
+        assertTrue(codeRes is GoogleAuthHelper.OAuthCallbackResult.AuthorizationCode)
+        val ac = codeRes as GoogleAuthHelper.OAuthCallbackResult.AuthorizationCode
+        assertEquals("pkce_code_99", ac.code)
+        assertEquals("st_2", ac.state)
+
+        val errRes = GoogleAuthHelper.parseOAuthCallbackUri(
+            "ofiya://auth?error=server_error&error_code=unexpected_failure&error_description=Bad+ID+token+access_token%3Dsecret123"
+        )
+        assertTrue(errRes is GoogleAuthHelper.OAuthCallbackResult.Error)
+        val er = errRes as GoogleAuthHelper.OAuthCallbackResult.Error
+        assertEquals("server_error", er.error)
+        assertEquals("unexpected_failure", er.errorCode)
+        assertTrue(er.errorDescription.orEmpty().contains("[redacted]"))
+        assertFalse(er.errorDescription.orEmpty().contains("secret123"))
+
+        assertTrue(
+            GoogleAuthHelper.parseOAuthCallbackUri("https://evil.example/auth#access_token=bad")
+                is GoogleAuthHelper.OAuthCallbackResult.Ignored
+        )
+        assertTrue(
+            GoogleAuthHelper.parseOAuthCallbackUri("ofiya://other?code=123")
+                is GoogleAuthHelper.OAuthCallbackResult.Ignored
+        )
+        assertTrue(
+            GoogleAuthHelper.parseOAuthCallbackUri(null)
+                is GoogleAuthHelper.OAuthCallbackResult.Ignored
+        )
+
+        assertTrue(GoogleAuthHelper.isValidStateMatch("abc123", "abc123"))
+        assertFalse(GoogleAuthHelper.isValidStateMatch("abc123", "xyz789"))
+        assertFalse(GoogleAuthHelper.isValidStateMatch("abc123", null))
+        assertTrue(GoogleAuthHelper.isValidStateMatch(null, null))
+    }
+
+    @Test
+    fun testGoogleAuthErrorFormattingAndScrubbing() {
+        assertTrue(GoogleAuthHelper.isDeveloperConsoleMisconfig("DEVELOPER_ERROR: 10:"))
+        assertTrue(GoogleAuthHelper.isDeveloperConsoleMisconfig("SHA-1 mismatch in developer console"))
+        assertTrue(GoogleAuthHelper.isDeveloperConsoleMisconfig("Error 28444: app not set up correctly"))
+        assertFalse(GoogleAuthHelper.isDeveloperConsoleMisconfig("Network timeout"))
+
+        val fakeJwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signature123"
+        val formatted = GoogleAuthHelper.formatDetailedAuthError(
+            exceptionType = "Supabase",
+            errorCode = "HTTP 400/bad_jwt",
+            detail = "Invalid token $fakeJwt access_token=topsecret"
+        )
+        assertTrue(formatted.startsWith("Supabase [HTTP 400/bad_jwt]:"))
+        assertTrue(formatted.contains("[redacted_jwt]"))
+        assertTrue(formatted.contains("access_token=[redacted]"))
+        assertFalse(formatted.contains("signature123"))
+        assertFalse(formatted.contains("topsecret"))
+    }
+
+    @Test
+    fun testManifestAndGoogleServicesIncludeOAuthConfig() {
+        val (manifest, searchedM) = findRepoFile("app/src/main/AndroidManifest.xml")
+        assertNotNull("AndroidManifest.xml must exist; searched: ${searchedM.joinToString()}", manifest)
+        val manifestText = manifest!!.readText(Charsets.UTF_8)
+        assertTrue(manifestText.contains("android:scheme=\"ofiya\""))
+        assertTrue(manifestText.contains("android:host=\"auth\""))
+        assertTrue(manifestText.contains("android.intent.category.BROWSABLE"))
+
+        val (gsFile, searchedGs) = findRepoFile("app/google-services.json")
+        assertNotNull("app/google-services.json must exist; searched: ${searchedGs.joinToString()}", gsFile)
+        val gsText = gsFile!!.readText(Charsets.UTF_8)
+        assertTrue(gsText.contains("\"project_id\": \"ofiya-48d4e\""))
+        assertTrue(gsText.contains("\"package_name\": \"com.aistudio.ofiya.kxmpzq\""))
+        assertTrue(gsText.contains("737874273671-vpdeg9b6jv5ehb0tujhq3u1g9n5a1l0t.apps.googleusercontent.com"))
+        assertTrue(gsText.contains("\"client_type\": 3"))
+    }
+
+    @Test
+    fun testV1110StringsCompletenessAndParity() {
+        val langs: List<TranslationStrings> = listOf(SpanishStrings, CatalanStrings, EnglishStrings, FrenchStrings)
+        langs.forEach { s ->
+            assertTrue(s.errorGoogleDeveloperConfig.isNotBlank())
+            assertTrue(s.errorGoogleCancelled.isNotBlank())
+            assertTrue(s.errorGoogleNonceMismatch.isNotBlank())
+            assertTrue(s.googleBrowserFallbackBtn.isNotBlank())
+            assertTrue(s.googleRetryBtn.isNotBlank())
+            assertTrue(s.authErrorDetailPrefix.isNotBlank())
+            assertTrue(s.reviewPhotoAttachedLabel.isNotBlank())
+            assertTrue(s.releaseNotesV1110.contains("1.11.0"))
+            assertTrue(s.releaseNotesV1110.contains("13"))
+        }
+        assertFalse(SpanishStrings.googleBrowserFallbackBtn == EnglishStrings.googleBrowserFallbackBtn)
+        assertFalse(SpanishStrings.errorGoogleNonceMismatch == FrenchStrings.errorGoogleNonceMismatch)
+        assertFalse(SpanishStrings.googleRetryBtn == EnglishStrings.googleRetryBtn)
     }
 }

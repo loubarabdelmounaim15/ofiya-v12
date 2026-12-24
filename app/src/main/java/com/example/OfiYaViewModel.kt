@@ -101,6 +101,7 @@ class OfiYaViewModel(
     val hasSeenOnboarding: StateFlow<Boolean> = authManager.hasSeenOnboarding
     val authLoading: StateFlow<Boolean> = authManager.isLoading
     val authError: StateFlow<AuthErrorKey> = authManager.authError
+    val authErrorDetail: StateFlow<String?> = authManager.authErrorDetail
     val authInfoNeedsEmailCheck: StateFlow<Boolean> = authManager.authInfoNeedsEmailCheck
 
     val isCatalogLoading: StateFlow<Boolean> = repository.isLoading
@@ -368,14 +369,57 @@ class OfiYaViewModel(
         }
     }
 
-    fun signInWithGoogle(activity: Activity, role: String) {
+    fun signInWithGoogle(activity: Activity, role: String, clearStateFirst: Boolean = false) {
         viewModelScope.launch {
-            val res = authManager.signInWithGoogle(activity, role)
+            val res = authManager.signInWithGoogle(activity, role, clearStateFirst = clearStateFirst)
             if (res.isSuccess) {
                 val user = res.getOrNull()
                 val tab = if (user?.role == "craftsman" || user?.role == "admin") 3 else 0
                 selectTab(tab)
                 navigateTo(NavRoute.Main)
+            }
+        }
+    }
+
+    fun launchGoogleBrowserOAuth(activity: Activity, role: String): Boolean {
+        val intent = authManager.buildGoogleBrowserOAuthIntent(role) ?: return false
+        return try {
+            activity.startActivity(intent)
+            true
+        } catch (e: Exception) {
+            // Fallback to plain ACTION_VIEW without Custom Tabs extras if launcher rejects bundle
+            try {
+                val fallbackIntent = android.content.Intent(
+                    android.content.Intent.ACTION_VIEW,
+                    intent.data
+                ).addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+                activity.startActivity(fallbackIntent)
+                true
+            } catch (e2: Exception) {
+                authManager.setAuthErrorDetail(
+                    AuthErrorKey.GOOGLE_UNAVAILABLE,
+                    com.example.auth.GoogleAuthHelper.formatDetailedAuthError(
+                        exceptionType = e2.javaClass.simpleName,
+                        errorCode = "no_browser",
+                        detail = e2.message ?: "No browser available for OAuth fallback"
+                    )
+                )
+                false
+            }
+        }
+    }
+
+    fun handleOAuthCallbackUri(rawUri: String?) {
+        if (rawUri.isNullOrBlank()) return
+        viewModelScope.launch {
+            val res = authManager.handleOAuthRedirectUri(rawUri) ?: return@launch
+            if (res.isSuccess) {
+                val user = res.getOrNull()
+                val tab = if (user?.role == "craftsman" || user?.role == "admin") 3 else 0
+                selectTab(tab)
+                navigateTo(NavRoute.Main, clearBackStack = true)
+            } else {
+                navigateTo(NavRoute.Auth)
             }
         }
     }

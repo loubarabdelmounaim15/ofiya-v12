@@ -145,7 +145,10 @@ class SupabaseClient(
             }
         }
 
-    suspend fun authSignInWithGoogleIdToken(idToken: String): SupabaseHttpResult =
+    suspend fun authSignInWithGoogleIdToken(
+        idToken: String,
+        rawNonce: String? = null
+    ): SupabaseHttpResult =
         withContext(Dispatchers.IO) {
             if (!SupabaseConfig.isConfigured) {
                 return@withContext SupabaseHttpResult(0, errorCode = "not_configured", errorMessage = "Supabase key not configured")
@@ -154,6 +157,9 @@ class SupabaseClient(
                 val payload = JSONObject().apply {
                     put("provider", "google")
                     put("id_token", idToken)
+                    if (!rawNonce.isNullOrBlank()) {
+                        put("nonce", rawNonce)
+                    }
                 }.toString()
                 val request = Request.Builder()
                     .url("${SupabaseConfig.SUPABASE_URL}/auth/v1/token?grant_type=id_token")
@@ -167,12 +173,92 @@ class SupabaseClient(
                     if (response.isSuccessful) {
                         SupabaseHttpResult(response.code, body = body)
                     } else {
-                        parseError(response.code, body, response.message)
+                        val parsed = parseError(response.code, body, response.message)
+                        Log.w(
+                            "SupabaseClient",
+                            "Google id_token exchange failed: HTTP ${parsed.statusCode} code=${parsed.errorCode} msg=${parsed.errorMessage}"
+                        )
+                        parsed
                     }
                 }
             } catch (e: Exception) {
-                Log.e("SupabaseClient", "authSignInWithGoogleIdToken failed: ${e.message}", e)
-                SupabaseHttpResult(-1, errorCode = "network", errorMessage = e.message ?: "Network error")
+                Log.e("SupabaseClient", "authSignInWithGoogleIdToken failed: ${e.javaClass.simpleName}: ${e.message}", e)
+                SupabaseHttpResult(-1, errorCode = "network", errorMessage = "${e.javaClass.simpleName}: ${e.message ?: "Network error"}")
+            }
+        }
+
+    suspend fun authExchangeCodeForSession(
+        authCode: String,
+        codeVerifier: String
+    ): SupabaseHttpResult =
+        withContext(Dispatchers.IO) {
+            if (!SupabaseConfig.isConfigured) {
+                return@withContext SupabaseHttpResult(0, errorCode = "not_configured", errorMessage = "Supabase key not configured")
+            }
+            if (authCode.isBlank() || codeVerifier.isBlank()) {
+                return@withContext SupabaseHttpResult(400, errorCode = "missing_pkce", errorMessage = "Missing authorization code or verifier")
+            }
+            try {
+                val payload = JSONObject().apply {
+                    put("auth_code", authCode)
+                    put("code_verifier", codeVerifier)
+                }.toString()
+                val request = Request.Builder()
+                    .url("${SupabaseConfig.SUPABASE_URL}/auth/v1/token?grant_type=pkce")
+                    .header("apikey", SupabaseConfig.SUPABASE_ANON_KEY)
+                    .header("Content-Type", "application/json")
+                    .post(payload.toRequestBody(jsonMedia))
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    val body = response.body?.string()
+                    if (response.isSuccessful) {
+                        SupabaseHttpResult(response.code, body = body)
+                    } else {
+                        val parsed = parseError(response.code, body, response.message)
+                        Log.w(
+                            "SupabaseClient",
+                            "PKCE code exchange failed: HTTP ${parsed.statusCode} code=${parsed.errorCode} msg=${parsed.errorMessage}"
+                        )
+                        parsed
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("SupabaseClient", "authExchangeCodeForSession failed: ${e.javaClass.simpleName}: ${e.message}", e)
+                SupabaseHttpResult(-1, errorCode = "network", errorMessage = "${e.javaClass.simpleName}: ${e.message ?: "Network error"}")
+            }
+        }
+
+    suspend fun authGetUser(accessToken: String): SupabaseHttpResult =
+        withContext(Dispatchers.IO) {
+            if (!SupabaseConfig.isConfigured || accessToken.isBlank()) {
+                return@withContext SupabaseHttpResult(401, errorCode = "unauthorized", errorMessage = "Missing access token")
+            }
+            try {
+                val request = Request.Builder()
+                    .url("${SupabaseConfig.SUPABASE_URL}/auth/v1/user")
+                    .header("apikey", SupabaseConfig.SUPABASE_ANON_KEY)
+                    .header("Authorization", "Bearer $accessToken")
+                    .header("Accept", "application/json")
+                    .get()
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    val body = response.body?.string()
+                    if (response.isSuccessful) {
+                        SupabaseHttpResult(response.code, body = body)
+                    } else {
+                        val parsed = parseError(response.code, body, response.message)
+                        Log.w(
+                            "SupabaseClient",
+                            "authGetUser failed: HTTP ${parsed.statusCode} code=${parsed.errorCode} msg=${parsed.errorMessage}"
+                        )
+                        parsed
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("SupabaseClient", "authGetUser failed: ${e.javaClass.simpleName}: ${e.message}", e)
+                SupabaseHttpResult(-1, errorCode = "network", errorMessage = "${e.javaClass.simpleName}: ${e.message ?: "Network error"}")
             }
         }
 

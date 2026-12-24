@@ -3,13 +3,21 @@ package com.example.auth
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.SharedPreferences
+import android.graphics.Color as AndroidColor
+import android.net.Uri
+import android.os.Bundle
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialCustomException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
+import com.example.auth.GoogleAuthHelper.OAuthCallbackResult
 import com.example.data.SpainData
 import com.example.localization.AppLanguage
 import com.example.model.UserAccount
@@ -20,6 +28,7 @@ import com.example.supabase.SupabaseHttpResult
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -47,6 +56,9 @@ enum class AuthErrorKey {
     GOOGLE_NO_ACCOUNT,
     GOOGLE_CLIENT_ID_MISSING,
     GOOGLE_PROVIDER_DISABLED,
+    GOOGLE_DEVELOPER_ERROR,
+    GOOGLE_CANCELLED,
+    GOOGLE_NONCE_MISMATCH,
     SUPABASE_NOT_CONFIGURED,
     CHECK_EMAIL_CONFIRMATION,
     NETWORK,
@@ -158,6 +170,37 @@ class SessionTokenStore(context: Context) {
             .apply()
     }
 
+    data class PendingOAuth(
+        val codeVerifier: String,
+        val state: String,
+        val role: String
+    )
+
+    fun savePendingOAuth(codeVerifier: String, state: String, role: String) {
+        prefs.edit()
+            .putString(KEY_PENDING_OAUTH_VERIFIER, codeVerifier)
+            .putString(KEY_PENDING_OAUTH_STATE, state)
+            .putString(KEY_PENDING_OAUTH_ROLE, if (role == "craftsman") "craftsman" else "client")
+            .apply()
+    }
+
+    fun consumePendingOAuth(): PendingOAuth? {
+        val verifier = prefs.getString(KEY_PENDING_OAUTH_VERIFIER, null).orEmpty()
+        val state = prefs.getString(KEY_PENDING_OAUTH_STATE, null).orEmpty()
+        val role = prefs.getString(KEY_PENDING_OAUTH_ROLE, "client") ?: "client"
+        prefs.edit()
+            .remove(KEY_PENDING_OAUTH_VERIFIER)
+            .remove(KEY_PENDING_OAUTH_STATE)
+            .remove(KEY_PENDING_OAUTH_ROLE)
+            .apply()
+        if (verifier.isBlank() && state.isBlank()) return null
+        return PendingOAuth(
+            codeVerifier = verifier,
+            state = state,
+            role = if (role == "craftsman") "craftsman" else "client"
+        )
+    }
+
     companion object {
         private const val KEY_ACCESS_TOKEN = "access_token"
         private const val KEY_REFRESH_TOKEN = "refresh_token"
@@ -166,6 +209,9 @@ class SessionTokenStore(context: Context) {
         private const val KEY_ONBOARDING = "has_seen_onboarding"
         private const val KEY_LANGUAGE = "language_code"
         private const val KEY_CACHED_USER = "cached_user_json"
+        private const val KEY_PENDING_OAUTH_VERIFIER = "pending_oauth_code_verifier"
+        private const val KEY_PENDING_OAUTH_STATE = "pending_oauth_state"
+        private const val KEY_PENDING_OAUTH_ROLE = "pending_oauth_role"
     }
 }
 
@@ -195,12 +241,21 @@ class AuthManager(
     private val _authError = MutableStateFlow(AuthErrorKey.NONE)
     val authError: StateFlow<AuthErrorKey> = _authError.asStateFlow()
 
+    private val _authErrorDetail = MutableStateFlow<String?>(null)
+    val authErrorDetail: StateFlow<String?> = _authErrorDetail.asStateFlow()
+
     private val _authInfoNeedsEmailCheck = MutableStateFlow(false)
     val authInfoNeedsEmailCheck: StateFlow<Boolean> = _authInfoNeedsEmailCheck.asStateFlow()
 
     fun clearAuthFeedback() {
         _authError.value = AuthErrorKey.NONE
+        _authErrorDetail.value = null
         _authInfoNeedsEmailCheck.value = false
+    }
+
+    fun setAuthErrorDetail(key: AuthErrorKey, detail: String?) {
+        _authError.value = key
+        _authErrorDetail.value = detail?.let { GoogleAuthHelper.scrubSensitiveTokens(it).take(240) }
     }
 
     fun completeOnboarding() {
@@ -374,34 +429,66 @@ class AuthManager(
         }
     }
 
-    suspend fun signInWithGoogle(activity: Activity, role: String = "client"): Result<UserAccount> {
+    suspend fun signInWithGoogle(
+        activity: Activity,
+        role: String = "client",
+        clearStateFirst: Boolean = false
+    ): Result<UserAccount> {
         clearAuthFeedback()
         if (!SupabaseConfig.isConfigured) {
-            _authError.value = AuthErrorKey.SUPABASE_NOT_CONFIGURED
+            setAuthErrorDetail(AuthErrorKey.SUPABASE_NOT_CONFIGURED, "Supabase anon key missing")
             return Result.failure(IllegalStateException("supabase_not_configured"))
         }
 
-        val serverClientId = SupabaseConfig.resolveGoogleWebClientId(context)
-        if (serverClientId.isBlank()) {
-            _authError.value = AuthErrorKey.GOOGLE_CLIENT_ID_MISSING
+        val serverClientId = SupabaseConfig.resolveGoogleWebClientId(context).trim()
+        if (!GoogleAuthHelper.isValidGoogleWebClientId(serverClientId)) {
+            setAuthErrorDetail(
+                AuthErrorKey.GOOGLE_CLIENT_ID_MISSING,
+                "Invalid GOOGLE_WEB_CLIENT_ID format"
+            )
             return Result.failure(IllegalStateException("google_client_id_missing"))
         }
 
         val safeRole = if (role == "craftsman") "craftsman" else "client"
         _isLoading.value = true
         return try {
+            if (clearStateFirst) {
+                runCatching {
+                    credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                }.onFailure { err ->
+                    Log.w("AuthManager", "clearCredentialState before retry failed: ${err.javaClass.simpleName}: ${err.message}")
+                }
+            }
+
+            // Supabase has Skip nonce checks = OFF:
+            // Credential Manager gets the SHA-256 hex digest; Supabase id_token grant gets the RAW nonce.
+            val noncePair = GoogleAuthHelper.generateNoncePair()
+            Log.i("AuthManager", "Starting Google Credential Manager sign-in (client=${serverClientId.take(18)}...)")
+
             val result = try {
                 val googleIdOption = GetGoogleIdOption.Builder()
                     .setFilterByAuthorizedAccounts(false)
                     .setAutoSelectEnabled(false)
                     .setServerClientId(serverClientId)
+                    .setNonce(noncePair.hashedNonce)
                     .build()
                 val req = GetCredentialRequest.Builder()
                     .addCredentialOption(googleIdOption)
                     .build()
                 credentialManager.getCredential(activity, req)
-            } catch (_: NoCredentialException) {
-                val signInButtonOption = GetSignInWithGoogleOption.Builder(serverClientId).build()
+            } catch (primaryErr: Exception) {
+                val shouldFallbackToSignInOption =
+                    primaryErr is NoCredentialException ||
+                        primaryErr is GetCredentialUnsupportedException ||
+                        primaryErr is GetCredentialCustomException
+                if (!shouldFallbackToSignInOption) throw primaryErr
+                Log.w(
+                    "AuthManager",
+                    "Primary GetGoogleIdOption failed (${primaryErr.javaClass.simpleName}: ${primaryErr.message}); retrying with GetSignInWithGoogleOption"
+                )
+                val signInButtonOption = GetSignInWithGoogleOption.Builder(serverClientId)
+                    .setNonce(noncePair.hashedNonce)
+                    .build()
                 val fallbackReq = GetCredentialRequest.Builder()
                     .addCredentialOption(signInButtonOption)
                     .build()
@@ -410,18 +497,26 @@ class AuthManager(
 
             val idToken = try {
                 GoogleIdTokenCredential.createFrom(result.credential.data).idToken
-            } catch (_: Exception) {
+            } catch (parseErr: Exception) {
+                Log.w("AuthManager", "GoogleIdTokenCredential.createFrom fallback: ${parseErr.javaClass.simpleName}: ${parseErr.message}")
                 result.credential.data.getString("com.google.android.libraries.identity.googleid.BUNDLE_KEY_ID_TOKEN")
                     ?: result.credential.data.getString("id_token")
                     ?: ""
             }
 
             if (idToken.isBlank()) {
-                _authError.value = AuthErrorKey.GOOGLE_UNAVAILABLE
+                setAuthErrorDetail(
+                    AuthErrorKey.GOOGLE_UNAVAILABLE,
+                    GoogleAuthHelper.formatDetailedAuthError(
+                        exceptionType = result.credential.type,
+                        errorCode = "empty_id_token",
+                        detail = "Google returned empty id_token"
+                    )
+                )
                 return Result.failure(IllegalStateException("empty_google_token"))
             }
 
-            val res = supabaseClient.authSignInWithGoogleIdToken(idToken)
+            val res = supabaseClient.authSignInWithGoogleIdToken(idToken, rawNonce = noncePair.rawNonce)
             handleAuthHttpResponse(
                 res = res,
                 fallbackRole = safeRole,
@@ -434,18 +529,195 @@ class AuthManager(
                 hourlyRate = 35.0
             )
         } catch (e: GetCredentialCancellationException) {
-            Log.i("AuthManager", "Google sign-in cancelled by user: ${e.message}")
+            val detail = GoogleAuthHelper.formatDetailedAuthError(e.javaClass.simpleName, e.type, e.message)
+            Log.i("AuthManager", "Google sign-in cancelled: $detail")
+            setAuthErrorDetail(AuthErrorKey.GOOGLE_CANCELLED, detail)
             Result.failure(e)
         } catch (e: NoCredentialException) {
-            Log.w("AuthManager", "No Google credentials found on device: ${e.message}", e)
-            _authError.value = AuthErrorKey.GOOGLE_NO_ACCOUNT
+            val detail = GoogleAuthHelper.formatDetailedAuthError(e.javaClass.simpleName, e.type, e.message)
+            Log.w("AuthManager", "No Google credentials found: $detail", e)
+            setAuthErrorDetail(AuthErrorKey.GOOGLE_NO_ACCOUNT, detail)
+            Result.failure(e)
+        } catch (e: GoogleIdTokenParsingException) {
+            val detail = GoogleAuthHelper.formatDetailedAuthError(e.javaClass.simpleName, "parse_error", e.message)
+            Log.w("AuthManager", "Google ID token parse error: $detail", e)
+            setAuthErrorDetail(AuthErrorKey.GOOGLE_UNAVAILABLE, detail)
+            Result.failure(e)
+        } catch (e: GetCredentialException) {
+            val rawMsg = e.message.orEmpty()
+            val detail = GoogleAuthHelper.formatDetailedAuthError(e.javaClass.simpleName, e.type, rawMsg)
+            Log.w("AuthManager", "Google GetCredentialException: $detail", e)
+            val key = if (GoogleAuthHelper.isDeveloperConsoleMisconfig(rawMsg) ||
+                GoogleAuthHelper.isDeveloperConsoleMisconfig(e.type)
+            ) {
+                AuthErrorKey.GOOGLE_DEVELOPER_ERROR
+            } else {
+                AuthErrorKey.GOOGLE_UNAVAILABLE
+            }
+            setAuthErrorDetail(key, detail)
             Result.failure(e)
         } catch (e: Exception) {
-            Log.w("AuthManager", "Google sign-in failed: ${e.message}", e)
-            _authError.value = AuthErrorKey.GOOGLE_UNAVAILABLE
+            val rawMsg = e.message.orEmpty()
+            val detail = GoogleAuthHelper.formatDetailedAuthError(e.javaClass.simpleName, null, rawMsg)
+            Log.w("AuthManager", "Google sign-in unexpected failure: $detail", e)
+            val key = if (GoogleAuthHelper.isDeveloperConsoleMisconfig(rawMsg)) {
+                AuthErrorKey.GOOGLE_DEVELOPER_ERROR
+            } else {
+                AuthErrorKey.GOOGLE_UNAVAILABLE
+            }
+            setAuthErrorDetail(key, detail)
             Result.failure(e)
         } finally {
             _isLoading.value = false
+        }
+    }
+
+    /**
+     * Builds a Custom Tabs / browser Intent targeting Supabase GoTrue Google OAuth
+     * with PKCE (S256) and CSRF `state`, redirecting back to `ofiya://auth`.
+     */
+    fun buildGoogleBrowserOAuthIntent(role: String = "client"): Intent? {
+        if (!SupabaseConfig.isConfigured) {
+            setAuthErrorDetail(AuthErrorKey.SUPABASE_NOT_CONFIGURED, "Supabase anon key missing")
+            return null
+        }
+        val safeRole = if (role == "craftsman") "craftsman" else "client"
+        val pkce = GoogleAuthHelper.generatePkcePair()
+        val state = GoogleAuthHelper.generateRawToken(24)
+        tokenStore.savePendingOAuth(
+            codeVerifier = pkce.codeVerifier,
+            state = state,
+            role = safeRole
+        )
+        val authUrl = GoogleAuthHelper.buildSupabaseGoogleAuthorizeUrl(
+            supabaseUrl = SupabaseConfig.SUPABASE_URL,
+            redirectTo = GoogleAuthHelper.OAUTH_REDIRECT_URI,
+            codeChallenge = pkce.codeChallenge,
+            state = state
+        )
+        Log.i("AuthManager", "Launching browser Google OAuth fallback (redirect=${GoogleAuthHelper.OAUTH_REDIRECT_URI})")
+        return Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+            putExtras(Bundle().apply {
+                putBinder("android.support.customtabs.extra.SESSION", null)
+                putInt("android.support.customtabs.extra.TOOLBAR_COLOR", AndroidColor.parseColor("#18181B"))
+                putInt("android.support.customtabs.extra.TITLE_VISIBILITY", 1)
+            })
+        }
+    }
+
+    /**
+     * Processes an incoming `ofiya://auth` redirect URI from browser OAuth (supports both
+     * PKCE `?code=...` exchange and implicit `#access_token=...` tokens plus error reporting).
+     * Returns null when the URI is not an OAuth callback for OfiYa.
+     */
+    suspend fun handleOAuthRedirectUri(rawUri: String?): Result<UserAccount>? {
+        val parsed = GoogleAuthHelper.parseOAuthCallbackUri(rawUri)
+        if (parsed is OAuthCallbackResult.Ignored) return null
+
+        clearAuthFeedback()
+        val pending = tokenStore.consumePendingOAuth()
+        val role = pending?.role ?: "client"
+
+        return when (parsed) {
+            is OAuthCallbackResult.Ignored -> null
+            is OAuthCallbackResult.Error -> {
+                val desc = parsed.errorDescription ?: parsed.error
+                val detail = GoogleAuthHelper.formatDetailedAuthError(
+                    exceptionType = "OAuth",
+                    errorCode = parsed.errorCode ?: parsed.error,
+                    detail = desc
+                )
+                Log.w("AuthManager", "OAuth callback returned error: $detail")
+                val lower = desc.lowercase(Locale.ROOT)
+                val key = when {
+                    parsed.error.equals("access_denied", ignoreCase = true) -> AuthErrorKey.GOOGLE_CANCELLED
+                    lower.contains("provider is not enabled") || lower.contains("unsupported provider") ->
+                        AuthErrorKey.GOOGLE_PROVIDER_DISABLED
+                    lower.contains("nonce") -> AuthErrorKey.GOOGLE_NONCE_MISMATCH
+                    GoogleAuthHelper.isDeveloperConsoleMisconfig(lower) -> AuthErrorKey.GOOGLE_DEVELOPER_ERROR
+                    else -> AuthErrorKey.GOOGLE_UNAVAILABLE
+                }
+                setAuthErrorDetail(key, detail)
+                Result.failure(IllegalStateException(key.name))
+            }
+
+            is OAuthCallbackResult.AuthorizationCode -> {
+                if (pending != null && !GoogleAuthHelper.isValidStateMatch(pending.state, parsed.state)) {
+                    setAuthErrorDetail(AuthErrorKey.GOOGLE_UNAVAILABLE, "OAuth [state_mismatch]: Security check failed")
+                    return Result.failure(IllegalStateException("oauth_state_mismatch"))
+                }
+                val verifier = pending?.codeVerifier.orEmpty()
+                if (verifier.isBlank()) {
+                    setAuthErrorDetail(
+                        AuthErrorKey.GOOGLE_UNAVAILABLE,
+                        "OAuth [missing_pkce_verifier]: Please retry browser sign-in"
+                    )
+                    return Result.failure(IllegalStateException("missing_pkce_verifier"))
+                }
+                _isLoading.value = true
+                try {
+                    val res = supabaseClient.authExchangeCodeForSession(parsed.code, verifier)
+                    handleAuthHttpResponse(
+                        res = res,
+                        fallbackRole = role,
+                        fallbackName = "Usuario OfiYa",
+                        fallbackEmail = "",
+                        fallbackPhone = "",
+                        fallbackCity = "Madrid",
+                        fallbackPostalCode = "28001",
+                        craft = "plumber",
+                        hourlyRate = 35.0
+                    )
+                } finally {
+                    _isLoading.value = false
+                }
+            }
+
+            is OAuthCallbackResult.ImplicitSession -> {
+                if (pending != null && !GoogleAuthHelper.isValidStateMatch(pending.state, parsed.state)) {
+                    setAuthErrorDetail(AuthErrorKey.GOOGLE_UNAVAILABLE, "OAuth [state_mismatch]: Security check failed")
+                    return Result.failure(IllegalStateException("oauth_state_mismatch"))
+                }
+                _isLoading.value = true
+                try {
+                    val userRes = supabaseClient.authGetUser(parsed.accessToken)
+                    if (!userRes.isSuccess || userRes.body.isNullOrBlank()) {
+                        val mapped = mapSupabaseError(userRes)
+                        val detail = GoogleAuthHelper.formatDetailedAuthError(
+                            exceptionType = "SupabaseUser",
+                            errorCode = "${userRes.statusCode}/${userRes.errorCode ?: "error"}",
+                            detail = userRes.errorMessage
+                        )
+                        setAuthErrorDetail(mapped, detail)
+                        return Result.failure(IllegalStateException(mapped.name))
+                    }
+                    val sessionJson = JSONObject().apply {
+                        put("access_token", parsed.accessToken)
+                        put("refresh_token", parsed.refreshToken)
+                        put("expires_in", parsed.expiresIn)
+                        put("user", JSONObject(userRes.body))
+                    }.toString()
+                    val session = parseAuthSession(sessionJson)
+                    if (session == null) {
+                        setAuthErrorDetail(AuthErrorKey.UNKNOWN, "OAuth [invalid_user_payload]: Missing user id")
+                        return Result.failure(IllegalStateException("invalid_oauth_user_payload"))
+                    }
+                    handleParsedSession(
+                        session = session,
+                        fallbackRole = role,
+                        fallbackName = session.displayName.ifBlank { "Usuario OfiYa" },
+                        fallbackEmail = session.email,
+                        fallbackPhone = session.phone,
+                        fallbackCity = session.city.ifBlank { "Madrid" },
+                        fallbackPostalCode = session.postalCode.ifBlank { "28001" },
+                        craft = session.craft.ifBlank { "plumber" },
+                        hourlyRate = session.hourlyRate ?: 35.0
+                    )
+                } finally {
+                    _isLoading.value = false
+                }
+            }
         }
     }
 
@@ -462,12 +734,18 @@ class AuthManager(
     ): Result<UserAccount> {
         if (!res.isSuccess || res.body.isNullOrBlank()) {
             val mapped = mapSupabaseError(res)
-            _authError.value = mapped
+            val detail = GoogleAuthHelper.formatDetailedAuthError(
+                exceptionType = "Supabase",
+                errorCode = "HTTP ${res.statusCode}${if (!res.errorCode.isNullOrBlank()) "/${res.errorCode}" else ""}",
+                detail = res.errorMessage
+            )
+            Log.w("AuthManager", "Auth HTTP failure mapped=$mapped detail=$detail")
+            setAuthErrorDetail(mapped, detail)
             return Result.failure(IllegalStateException(mapped.name))
         }
         val session = parseAuthSession(res.body)
         if (session == null) {
-            _authError.value = AuthErrorKey.UNKNOWN
+            setAuthErrorDetail(AuthErrorKey.UNKNOWN, "Supabase [invalid_auth_payload]: Empty session or user id")
             return Result.failure(IllegalStateException("invalid_auth_payload"))
         }
         return handleParsedSession(
@@ -857,8 +1135,11 @@ class AuthManager(
         val msg = (res.errorMessage ?: "").lowercase(Locale.ROOT)
         val code = (res.errorCode ?: "").lowercase(Locale.ROOT)
         return when {
+            msg.contains("nonce") -> AuthErrorKey.GOOGLE_NONCE_MISMATCH
             msg.contains("provider is not enabled") || msg.contains("unsupported provider") ->
                 AuthErrorKey.GOOGLE_PROVIDER_DISABLED
+            GoogleAuthHelper.isDeveloperConsoleMisconfig(msg) ->
+                AuthErrorKey.GOOGLE_DEVELOPER_ERROR
             code.contains("invalid_credentials") || msg.contains("invalid login") ->
                 AuthErrorKey.INVALID_CREDENTIALS
             code.contains("email_not_confirmed") || msg.contains("email not confirmed") ->

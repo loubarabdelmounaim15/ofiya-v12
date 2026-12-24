@@ -842,7 +842,7 @@ fun LeaveReviewDialog(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (selectedPhotoUri != null) "✓ Foto adjunta" else strings.attachReviewPhotoBtn,
+                        text = if (selectedPhotoUri != null) strings.reviewPhotoAttachedLabel else strings.attachReviewPhotoBtn,
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,

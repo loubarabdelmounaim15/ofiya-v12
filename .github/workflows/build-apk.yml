@@ -99,7 +99,12 @@ jobs:
                     "package_name": "com.aistudio.ofiya.kxmpzq"
                   }
                 },
-                "oauth_client": [],
+                "oauth_client": [
+                  {
+                    "client_id": "737874273671-vpdeg9b6jv5ehb0tujhq3u1g9n5a1l0t.apps.googleusercontent.com",
+                    "client_type": 3
+                  }
+                ],
                 "api_key": [
                   {
                     "current_key": "AIzaSyAp5M3A7c7CfMj-WcQPSPuT2sP_cyuCUVU"
@@ -107,7 +112,12 @@ jobs:
                 ],
                 "services": {
                   "appinvite_service": {
-                    "other_platform_oauth_client": []
+                    "other_platform_oauth_client": [
+                      {
+                        "client_id": "737874273671-vpdeg9b6jv5ehb0tujhq3u1g9n5a1l0t.apps.googleusercontent.com",
+                        "client_type": 3
+                      }
+                    ]
                   }
                 }
               }
@@ -153,7 +163,7 @@ jobs:
           fi
           sha256sum OfiYa.apk | tee OfiYa.apk.sha256
           {
-            echo "### OfiYa v1.10.0 APK"
+            echo "### OfiYa v1.11.0 APK"
             echo "- Verified APK SHA-1: \`$EXPECTED_SHA1\`"
             echo "- Verified APK SHA-256: \`$EXPECTED_SHA256\`"
             echo '```'
@@ -164,17 +174,17 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OfiYa-v1.10.0-APK
+          name: OfiYa-v1.11.0-APK
           path: |
             OfiYa.apk
             OfiYa.apk.sha256
 
-      - name: Publish or update GitHub Release v1.10.0
+      - name: Publish or update GitHub Release v1.11.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v1.10.0 >/dev/null 2>&1 || \
-            gh release create v1.10.0 \
-              --title "OfiYa v1.10.0" \
-              --notes "OfiYa 1.10.0 (versionCode 12). Installs over v1.9.0 with permanent keystore."
-          gh release upload v1.10.0 OfiYa.apk OfiYa.apk.sha256 --clobber
+          gh release view v1.11.0 >/dev/null 2>&1 || \
+            gh release create v1.11.0 \
+              --title "OfiYa v1.11.0" \
+              --notes "OfiYa 1.11.0 (versionCode 13). Google Sign-In nonce fix + browser OAuth PKCE fallback + R8 rules. Installs over v1.10.0 with permanent keystore."
+          gh release upload v1.11.0 OfiYa.apk OfiYa.apk.sha256 --clobber

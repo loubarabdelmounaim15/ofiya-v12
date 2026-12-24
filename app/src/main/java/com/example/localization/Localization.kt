@@ -532,6 +532,16 @@ interface TranslationStrings {
     val pushPreviewTitle: String
     val releaseNotesV1100: String
 
+    // V1.11.0 Google Sign-In nonce fix, detailed error diagnostics, browser OAuth fallback & string polish
+    val errorGoogleDeveloperConfig: String
+    val errorGoogleCancelled: String
+    val errorGoogleNonceMismatch: String
+    val googleBrowserFallbackBtn: String
+    val googleRetryBtn: String
+    val authErrorDetailPrefix: String
+    val reviewPhotoAttachedLabel: String
+    val releaseNotesV1110: String
+
     // Common
     val cancel: String
     val save: String

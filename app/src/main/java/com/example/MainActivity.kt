@@ -118,6 +118,7 @@ import com.example.ui.theme.Cream200
 import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.OfiYaTheme
 import com.example.ui.theme.StatusError
+import com.example.auth.GoogleAuthHelper
 import com.example.update.ApkUpdateState
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -125,24 +126,39 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: OfiYaViewModel by viewModels()
     private val pendingDeepLink = MutableStateFlow<PushDeepLink?>(null)
+    private val pendingOAuthUri = MutableStateFlow<String?>(null)
+
+    private fun handleIncomingIntent(incoming: Intent?) {
+        if (incoming == null) return
+        val dataStr = incoming.dataString
+        if (GoogleAuthHelper.parseOAuthCallbackUri(dataStr) !is GoogleAuthHelper.OAuthCallbackResult.Ignored) {
+            pendingOAuthUri.value = dataStr
+            incoming.data = null
+            return
+        }
+        pendingDeepLink.value = NotificationCenter.parseDeepLink(incoming)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CrashGuard.install(this)
         enableEdgeToEdge()
 
-        pendingDeepLink.value = NotificationCenter.parseDeepLink(intent)
+        handleIncomingIntent(intent)
 
         setContent {
             val currentLanguage by viewModel.currentLanguage.collectAsState()
             val deepLink by pendingDeepLink.collectAsState()
+            val oauthUri by pendingOAuthUri.collectAsState()
 
             ProvideLocalization(currentLanguage = currentLanguage) {
                 OfiYaTheme(darkTheme = isSystemInDarkTheme()) {
                     OfiYaApp(
                         viewModel = viewModel,
                         pendingDeepLink = deepLink,
-                        onDeepLinkConsumed = { pendingDeepLink.value = null }
+                        onDeepLinkConsumed = { pendingDeepLink.value = null },
+                        pendingOAuthUri = oauthUri,
+                        onOAuthUriConsumed = { pendingOAuthUri.value = null }
                     )
                 }
             }
@@ -152,7 +168,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        pendingDeepLink.value = NotificationCenter.parseDeepLink(intent)
+        handleIncomingIntent(intent)
     }
 }
 
@@ -160,7 +176,9 @@ class MainActivity : ComponentActivity() {
 fun OfiYaApp(
     viewModel: OfiYaViewModel,
     pendingDeepLink: PushDeepLink?,
-    onDeepLinkConsumed: () -> Unit
+    onDeepLinkConsumed: () -> Unit,
+    pendingOAuthUri: String? = null,
+    onOAuthUriConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val strings = LocalStrings.current
@@ -171,6 +189,7 @@ fun OfiYaApp(
     val selectedTab by viewModel.selectedTab.collectAsState()
     val authLoading by viewModel.authLoading.collectAsState()
     val authError by viewModel.authError.collectAsState()
+    val authErrorDetail by viewModel.authErrorDetail.collectAsState()
     val authNeedsEmailCheck by viewModel.authInfoNeedsEmailCheck.collectAsState()
 
     val isCatalogLoading by viewModel.isCatalogLoading.collectAsState()
@@ -260,6 +279,14 @@ fun OfiYaApp(
         }
     }
 
+    // Handle browser OAuth deep-link callback (`ofiya://auth`)
+    LaunchedEffect(pendingOAuthUri) {
+        if (!pendingOAuthUri.isNullOrBlank()) {
+            viewModel.handleOAuthCallbackUri(pendingOAuthUri)
+            onOAuthUriConsumed()
+        }
+    }
+
     // Handle FCM notification tap deep-link once authenticated
     LaunchedEffect(pendingDeepLink, currentUser?.id) {
         if (pendingDeepLink != null && currentUser != null) {
@@ -318,10 +345,14 @@ fun OfiYaApp(
                     AuthScreen(
                         isLoading = authLoading,
                         authError = authError,
+                        authErrorDetail = authErrorDetail,
                         needsEmailCheck = authNeedsEmailCheck,
                         onClearFeedback = { viewModel.authManager.clearAuthFeedback() },
-                        onGoogleSignIn = { activity, role ->
-                            viewModel.signInWithGoogle(activity, role)
+                        onGoogleSignIn = { activity, role, clearStateFirst ->
+                            viewModel.signInWithGoogle(activity, role, clearStateFirst = clearStateFirst)
+                        },
+                        onGoogleBrowserSignIn = { activity, role ->
+                            viewModel.launchGoogleBrowserOAuth(activity, role)
                         },
                         onEmailLogin = { email, password ->
                             viewModel.signInWithEmail(email, password)
