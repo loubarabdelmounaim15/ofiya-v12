@@ -5,6 +5,8 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,18 +47,21 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,6 +96,7 @@ import com.example.ui.theme.Cream100
 import com.example.ui.theme.Cream200
 import com.example.ui.theme.Cream300
 import com.example.ui.theme.Cream50
+import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
 
@@ -116,6 +122,8 @@ fun ClientRequestsScreen(
     var reviewDialogRequest by remember { mutableStateOf<ServiceRequest?>(null) }
     var disputeDialogRequest by remember { mutableStateOf<ServiceRequest?>(null) }
     var locallyReviewedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var isPullRefreshing by remember { mutableStateOf(false) }
+    val reducedMotion = LocalReducedMotion.current
 
     val filteredRequests = when (selectedStatusFilter) {
         "pending" -> requests.filter { it.status == "pending" }
@@ -255,61 +263,78 @@ fun ClientRequestsScreen(
             }
         }
 
-        // Requests List
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        // Requests List with Pull-to-Refresh
+        PullToRefreshBox(
+            isRefreshing = isPullRefreshing,
+            onRefresh = {
+                scope.launch {
+                    isPullRefreshing = true
+                    onRefresh()
+                    delay(450L)
+                    isPullRefreshing = false
+                }
+            },
+            modifier = Modifier.fillMaxSize()
         ) {
-            if (filteredRequests.isEmpty()) {
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(36.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        OfiYaBrandLogo(size = 68.dp, borderWidth = 1.5.dp)
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = strings.emptyRequests,
-                            fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (filteredRequests.isEmpty()) {
+                    item {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(36.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            OfiYaBrandLogo(
+                                size = 68.dp,
+                                animatedHalo = !reducedMotion,
+                                borderWidth = 1.5.dp
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = strings.emptyRequests,
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    items(filteredRequests, key = { it.id }, contentType = { "service_request" }) { req ->
+                        val alreadyReviewed = reviewedRequestIds.contains(req.id) || locallyReviewedIds.contains(req.id)
+                        ClientRequestCard(
+                            request = req,
+                            hasReviewed = alreadyReviewed,
+                            onOpenChat = { onOpenChat(req) },
+                            onSharePdf = {
+                                try {
+                                    val pdf = OfiYaPdfGenerator.generateRequestSummaryPdf(
+                                        context = context,
+                                        request = req,
+                                        languageCode = currentLanguage.code
+                                    )
+                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdf)
+                                    val share = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/pdf"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(share, strings.shareQuotePdfBtn))
+                                } catch (e: Exception) {
+                                    android.util.Log.w("ClientRequestsScreen", "PDF share failed: ${e.message}")
+                                    Toast.makeText(context, strings.errorGenericLoad, Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onLeaveReview = { reviewDialogRequest = req },
+                            onFileDispute = { disputeDialogRequest = req },
+                            onSendReminder = {
+                                Toast.makeText(context, strings.reminderSentMsg, Toast.LENGTH_SHORT).show()
+                            }
                         )
                     }
-                }
-            } else {
-                items(filteredRequests, key = { it.id }, contentType = { "service_request" }) { req ->
-                    val alreadyReviewed = reviewedRequestIds.contains(req.id) || locallyReviewedIds.contains(req.id)
-                    ClientRequestCard(
-                        request = req,
-                        hasReviewed = alreadyReviewed,
-                        onOpenChat = { onOpenChat(req) },
-                        onSharePdf = {
-                            try {
-                                val pdf = OfiYaPdfGenerator.generateRequestSummaryPdf(
-                                    context = context,
-                                    request = req,
-                                    languageCode = currentLanguage.code
-                                )
-                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdf)
-                                val share = Intent(Intent.ACTION_SEND).apply {
-                                    type = "application/pdf"
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                context.startActivity(Intent.createChooser(share, strings.shareQuotePdfBtn))
-                            } catch (e: Exception) {
-                                android.util.Log.w("ClientRequestsScreen", "PDF share failed: ${e.message}")
-                                Toast.makeText(context, strings.errorGenericLoad, Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        onLeaveReview = { reviewDialogRequest = req },
-                        onFileDispute = { disputeDialogRequest = req },
-                        onSendReminder = {
-                            Toast.makeText(context, strings.reminderSentMsg, Toast.LENGTH_SHORT).show()
-                        }
-                    )
                 }
             }
         }
@@ -461,6 +486,11 @@ fun ClientRequestCard(
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+
+            if (request.status != "cancelled") {
+                Spacer(modifier = Modifier.height(10.dp))
+                BookingProgressStepper(status = request.status)
             }
 
             if (request.status == "pending") {
@@ -867,3 +897,72 @@ fun LeaveReviewDialog(
         }
     )
 }
+
+@Composable
+fun BookingProgressStepper(
+    status: String,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalStrings.current
+    val reducedMotion = LocalReducedMotion.current
+    val normalized = status.lowercase().trim()
+    if (normalized == "cancelled") return
+
+    val stepIndex = when (normalized) {
+        "completed" -> 3
+        "in_progress" -> 2
+        "accepted" -> 1
+        else -> 0
+    }
+    val targetProgress = when (stepIndex) {
+        3 -> 1.0f
+        2 -> 0.78f
+        1 -> 0.50f
+        else -> 0.22f
+    }
+    val animatedProgress by animateFloatAsState(
+        targetValue = targetProgress,
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 420),
+        label = "booking_step_progress"
+    )
+    val labels = listOf(
+        strings.stepPendingLabel,
+        strings.stepAcceptedLabel,
+        strings.stepInProgressLabel,
+        strings.stepCompletedLabel
+    )
+    val activeColor = if (stepIndex == 3) StatusSuccess else AmberPrimary
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("booking_progress_stepper")
+    ) {
+        LinearProgressIndicator(
+            progress = { animatedProgress },
+            color = activeColor,
+            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            labels.forEachIndexed { idx, label ->
+                val isReached = idx <= stepIndex
+                Text(
+                    text = label,
+                    fontSize = 10.sp,
+                    fontWeight = if (idx == stepIndex) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isReached) activeColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+

@@ -17,7 +17,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -87,6 +90,7 @@ import com.example.localization.ProvideLocalization
 import com.example.model.AppVersionInfo
 import com.example.model.Craftsman
 import com.example.notifications.NotificationCenter
+import com.example.notifications.NotificationTemplateHelper
 import com.example.notifications.PushDeepLink
 import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.components.SpainInteractiveMap
@@ -102,6 +106,7 @@ import com.example.ui.screens.CraftsmanProfileScreen
 import com.example.ui.screens.CraftsmanSubscriptionScreen
 import com.example.ui.screens.CustomerV23HubScreen
 import com.example.ui.screens.FavouritesScreen
+import com.example.ui.screens.LanguagePickerScreen
 import com.example.ui.screens.NewBookingScreen
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.OnboardingScreen
@@ -119,6 +124,7 @@ import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.OfiYaTheme
 import com.example.ui.theme.StatusError
 import com.example.auth.GoogleAuthHelper
+import com.example.model.ServiceRequest
 import com.example.update.ApkUpdateState
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -148,11 +154,15 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val currentLanguage by viewModel.currentLanguage.collectAsState()
+            val reducedMotionEnabled by viewModel.reducedMotionEnabled.collectAsState()
             val deepLink by pendingDeepLink.collectAsState()
             val oauthUri by pendingOAuthUri.collectAsState()
 
             ProvideLocalization(currentLanguage = currentLanguage) {
-                OfiYaTheme(darkTheme = isSystemInDarkTheme()) {
+                OfiYaTheme(
+                    darkTheme = isSystemInDarkTheme(),
+                    userReducedMotion = reducedMotionEnabled
+                ) {
                     OfiYaApp(
                         viewModel = viewModel,
                         pendingDeepLink = deepLink,
@@ -204,6 +214,11 @@ fun OfiYaApp(
     val manualUpdateCheckStatus by viewModel.manualUpdateCheckStatus.collectAsState()
     val isRealtimeConnected by viewModel.isRealtimeConnected.collectAsState()
     val pendingTradeSearch by viewModel.pendingTradeSearch.collectAsState()
+    val reducedMotionEnabled by viewModel.reducedMotionEnabled.collectAsState()
+    val landingBaseUrl by viewModel.landingBaseUrl.collectAsState()
+    val landingSaving by viewModel.landingSaving.collectAsState()
+    val notificationPrefs by viewModel.notificationPrefs.collectAsState()
+    val testPushFeedback by viewModel.testPushFeedback.collectAsState()
 
     val recoveredCrashNotice = remember { CrashGuard.consumePendingCrashNotice(context) }
     var showCrashBanner by remember { mutableStateOf(recoveredCrashNotice != null) }
@@ -249,6 +264,9 @@ fun OfiYaApp(
                     viewModel.retryInstallIfPermitted()
                 }
                 viewModel.checkForUpdatesOnResume()
+                if (currentUser != null) {
+                    viewModel.pollNotificationsNow()
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -321,6 +339,30 @@ fun OfiYaApp(
 
     val reducedMotion = LocalReducedMotion.current
 
+    val resolveSafePeerPhone: (requestId: String, peerId: String) -> String = remember(requests, craftsmen, uid) {
+        { reqId, peerId ->
+            if (uid.isBlank()) {
+                ""
+            } else {
+                val allowedStatuses = setOf("accepted", "in_progress", "completed")
+                val matchingReq = requests.firstOrNull { it.id == reqId }
+                    ?: requests.firstOrNull { req ->
+                        req.status in allowedStatuses &&
+                            ((req.clientId == uid && (req.craftsmanId == peerId || craftsmen.any { c -> c.id == req.craftsmanId && c.userId == peerId })) ||
+                                (req.clientId == peerId && (req.craftsmanId == uid || craftsmen.any { c -> c.id == req.craftsmanId && c.userId == uid })))
+                    }
+                if (matchingReq == null || matchingReq.status !in allowedStatuses) {
+                    ""
+                } else if (matchingReq.clientId == uid) {
+                    craftsmen.firstOrNull { it.id == matchingReq.craftsmanId || it.userId == matchingReq.craftsmanId }
+                        ?.phone.orEmpty()
+                } else {
+                    matchingReq.clientPhone
+                }
+            }
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = currentRoute,
@@ -328,7 +370,8 @@ fun OfiYaApp(
                 if (reducedMotion) {
                     fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                 } else {
-                    fadeIn(tween(240)) togetherWith fadeOut(tween(180))
+                    (fadeIn(tween(240)) + slideInHorizontally(tween(240)) { it / 12 }) togetherWith
+                        (fadeOut(tween(180)) + slideOutHorizontally(tween(180)) { -it / 16 })
                 }
             },
             label = "screen_transition"
@@ -337,6 +380,14 @@ fun OfiYaApp(
                 is NavRoute.Splash -> {
                     SplashScreen(
                         onContinue = { viewModel.onSplashFinished() }
+                    )
+                }
+
+                is NavRoute.LanguagePicker -> {
+                    LanguagePickerScreen(
+                        initialLanguage = currentLanguage,
+                        onPreviewLanguage = { lang -> viewModel.setLanguage(lang) },
+                        onConfirmLanguage = { lang -> viewModel.completeLanguagePicker(lang) }
                     )
                 }
 
@@ -376,7 +427,7 @@ fun OfiYaApp(
                             )
                         },
                         onLanguageChange = { lang ->
-                            viewModel.authManager.setLanguage(lang)
+                            viewModel.setLanguage(lang)
                         },
                         onCancelAuth = {
                             viewModel.cancelActiveAuth()
@@ -606,20 +657,34 @@ fun OfiYaApp(
                                     .weight(1f)
                                     .fillMaxWidth()
                             ) {
-                                when (selectedTab) {
-                                0 -> {
-                                    ClientHomeScreen(
-                                        craftsmen = craftsmen,
-                                        userCity = currentUser?.city ?: "Madrid",
-                                        unreadNotificationCount = unreadNotificationsCount,
-                                        unreadMessageCount = unreadMessagesCount,
-                                        isLoading = isCatalogLoading,
-                                        hasError = hasCatalogError,
-                                        isShowingCachedData = isShowingCachedData,
-                                        onRefresh = { viewModel.refreshAll() },
-                                        onCraftsmanClick = { craftsman ->
-                                            viewModel.navigateTo(NavRoute.CraftsmanDetail(craftsman.id))
-                                        },
+                                AnimatedContent(
+                                    targetState = selectedTab,
+                                    transitionSpec = {
+                                        if (reducedMotion) {
+                                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                        } else {
+                                            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                                        }
+                                    },
+                                    label = "main_tab_transition"
+                                ) { activeTab ->
+                                    when (activeTab) {
+                                        0 -> {
+                                            ClientHomeScreen(
+                                                craftsmen = craftsmen,
+                                                userCity = currentUser?.city ?: "Madrid",
+                                                isGuest = isGuestMode || currentUser == null,
+                                                unreadNotificationCount = unreadNotificationsCount,
+                                                unreadMessageCount = unreadMessagesCount,
+                                                isLoading = isCatalogLoading,
+                                                hasError = hasCatalogError,
+                                                isShowingCachedData = isShowingCachedData,
+                                                onRefresh = { viewModel.refreshAll() },
+                                                onLanguageChange = { lang -> viewModel.setLanguage(lang) },
+                                                onSignInClick = { viewModel.exitGuestModeToAuth() },
+                                                onCraftsmanClick = { craftsman ->
+                                                    viewModel.navigateTo(NavRoute.CraftsmanDetail(craftsman.id))
+                                                },
                                         onBookServiceClick = { craftsman ->
                                             if (isGuestMode || currentUser == null) {
                                                 viewModel.exitGuestModeToAuth()
@@ -683,45 +748,53 @@ fun OfiYaApp(
                                 }
 
                                 2 -> {
-                                    val uid = currentUser?.id.orEmpty()
-                                    val myCraftsmanId = craftsmen.firstOrNull {
-                                        it.userId == uid || it.id == uid
-                                    }?.id ?: uid
-
-                                    val userRequests = if (isCraftsman) {
-                                        requests.filter { it.craftsmanId == myCraftsmanId || it.clientId == uid }
+                                    if (isGuestMode || currentUser == null) {
+                                        GuestRequestsGateCard(
+                                            title = strings.guestRequestsTitle,
+                                            description = strings.guestRequestsDesc,
+                                            ctaLabel = strings.guestSignInCta,
+                                            onSignInClick = { viewModel.exitGuestModeToAuth() }
+                                        )
                                     } else {
-                                        requests.filter { it.clientId == uid }
-                                    }
+                                        val myCraftsmanId = craftsmen.firstOrNull {
+                                            it.userId == uid || it.id == uid
+                                        }?.id ?: uid
 
-                                    ClientRequestsScreen(
-                                        requests = userRequests,
-                                        reviewedRequestIds = reviewedRequestIds,
-                                        unreadMessageCount = unreadMessagesCount,
-                                        isShowingCachedData = isShowingCachedData,
-                                        onRefresh = { viewModel.refreshAll() },
-                                        onOpenMessages = {
-                                            viewModel.navigateTo(NavRoute.Conversations)
-                                        },
-                                        onOpenChat = { req ->
-                                            val peerTitle = if (req.clientId == uid) req.craftsmanName else req.clientName
-                                            val peerId = if (req.clientId == uid) req.craftsmanId else req.clientId
-                                            viewModel.navigateTo(
-                                                NavRoute.Chat(
-                                                    reqId = req.id,
-                                                    title = peerTitle,
-                                                    phone = req.clientPhone,
-                                                    peerId = peerId
-                                                )
-                                            )
-                                        },
-                                        onSubmitReview = { rev ->
-                                            viewModel.addReview(rev)
-                                        },
-                                        onSubmitDispute = { reqId, reason, details ->
-                                            viewModel.submitDispute(reqId, reason, details)
+                                        val userRequests = if (isCraftsman) {
+                                            requests.filter { it.craftsmanId == myCraftsmanId || it.clientId == uid }
+                                        } else {
+                                            requests.filter { it.clientId == uid }
                                         }
-                                    )
+
+                                        ClientRequestsScreen(
+                                            requests = userRequests,
+                                            reviewedRequestIds = reviewedRequestIds,
+                                            unreadMessageCount = unreadMessagesCount,
+                                            isShowingCachedData = isShowingCachedData,
+                                            onRefresh = { viewModel.refreshAll() },
+                                            onOpenMessages = {
+                                                viewModel.navigateTo(NavRoute.Conversations)
+                                            },
+                                            onOpenChat = { req ->
+                                                val peerTitle = if (req.clientId == uid) req.craftsmanName else req.clientName
+                                                val peerId = if (req.clientId == uid) req.craftsmanId else req.clientId
+                                                viewModel.navigateTo(
+                                                    NavRoute.Chat(
+                                                        reqId = req.id,
+                                                        title = peerTitle,
+                                                        phone = resolveSafePeerPhone(req.id, peerId),
+                                                        peerId = peerId
+                                                    )
+                                                )
+                                            },
+                                            onSubmitReview = { rev ->
+                                                viewModel.addReview(rev)
+                                            },
+                                            onSubmitDispute = { reqId, reason, details ->
+                                                viewModel.submitDispute(reqId, reason, details)
+                                            }
+                                        )
+                                    }
                                 }
 
                                 3 -> {
@@ -810,6 +883,12 @@ fun OfiYaApp(
                                             moderationReports = moderationReports,
                                             allRequests = requests,
                                             openDisputesCount = adminOpenDisputesCount,
+                                            landingBaseUrl = landingBaseUrl,
+                                            landingSaving = landingSaving,
+                                            onRefreshLandingConfig = { viewModel.loadLandingBaseUrl() },
+                                            onSaveLandingBaseUrl = { url, onDone ->
+                                                viewModel.saveLandingBaseUrl(url, onDone)
+                                            },
                                             onVerifyCraftsman = { id, verified ->
                                                 viewModel.verifyCraftsman(id, verified)
                                             },
@@ -836,7 +915,16 @@ fun OfiYaApp(
                                                     is com.example.data.V23Result.Ok -> Result.success(Unit)
                                                     is com.example.data.V23Result.Err -> Result.failure(IllegalStateException(res.message))
                                                 }
-                                            }
+                                            },
+                                            v23Client = viewModel.v23Client,
+                                            currentUserId = uid,
+                                            testPushFeedback = testPushFeedback,
+                                            onSendTestPush = { viewModel.sendTestNotification() },
+                                            onFetchAdminSubscriptions = { viewModel.fetchAdminSubscriptionsForAdmin() },
+                                            onUpdateAdminSubscription = { entry, newStatus ->
+                                                viewModel.updateAdminSubscriptionForAdmin(entry, newStatus)
+                                            },
+                                            onFetchAdminAppVersions = { viewModel.fetchAdminAppVersionsForAdmin() }
                                         )
                                     } else {
                                         SpainInteractiveMap(
@@ -849,7 +937,6 @@ fun OfiYaApp(
                                 }
 
                                 4 -> {
-                                    val uid = currentUser?.id.orEmpty()
                                     val userRequests = requests.filter { it.clientId == uid || it.craftsmanId == uid }
                                     SupportAndSettingsScreen(
                                         currentUser = currentUser,
@@ -859,16 +946,34 @@ fun OfiYaApp(
                                         isSupportLoading = supportLoading,
                                         hasSupportLoadError = supportLoadError,
                                         manualUpdateStatus = manualUpdateCheckStatus,
+                                        reducedMotionEnabled = reducedMotionEnabled,
+                                        onToggleReducedMotion = { enabled ->
+                                            viewModel.setReducedMotion(enabled)
+                                        },
+                                        onSignInClick = { viewModel.exitGuestModeToAuth() },
                                         onCheckUpdates = { viewModel.checkUpdatesManually() },
                                         onLanguageChange = { lang ->
-                                            viewModel.authManager.setLanguage(lang)
+                                            viewModel.setLanguage(lang)
                                         },
                                         onUpdateUserProfile = { name, city, cp, phone ->
                                             viewModel.authManager.updateUserProfile(name, city, cp, phone)
                                         },
                                         onToggleNotifications = { enabled ->
                                             viewModel.authManager.toggleNotifications(enabled)
+                                            viewModel.updateNotificationPreferences(notificationPrefs.copy(globalEnabled = enabled))
                                             if (enabled) requestPushPermissionIfNeeded()
+                                        },
+                                        notificationPrefs = notificationPrefs,
+                                        onUpdateNotificationPrefs = { newPrefs ->
+                                            viewModel.updateNotificationPreferences(newPrefs)
+                                            if (currentUser?.notificationsEnabled != newPrefs.globalEnabled) {
+                                                viewModel.authManager.toggleNotifications(newPrefs.globalEnabled)
+                                            }
+                                            if (newPrefs.globalEnabled) requestPushPermissionIfNeeded()
+                                        },
+                                        testPushFeedback = testPushFeedback,
+                                        onSendTestNotification = {
+                                            viewModel.sendTestNotification()
                                         },
                                         onSubmitTicket = { ticket ->
                                             viewModel.submitSupportTicket(ticket)
@@ -896,10 +1001,11 @@ fun OfiYaApp(
                                         }
                                     )
                                 }
+                                    }
+                                }
                             }
                         }
                     }
-                }
                 }
 
                 is NavRoute.CraftsmanDetail -> {
@@ -1075,7 +1181,7 @@ fun OfiYaApp(
                                 NavRoute.Chat(
                                     reqId = conv.requestId,
                                     title = conv.peerName,
-                                    phone = conv.peerPhone,
+                                    phone = resolveSafePeerPhone(conv.requestId, conv.peerId),
                                     peerId = conv.peerId
                                 )
                             )
@@ -1120,40 +1226,38 @@ fun OfiYaApp(
                         notifications = notifications,
                         onNotificationClick = { notif ->
                             viewModel.markSingleNotificationRead(notif.id)
-                            when (notif.type) {
-                                "message" -> {
-                                    if (notif.requestId.isNotBlank()) {
-                                        val matchConv = conversations.firstOrNull { it.requestId == notif.requestId }
-                                        viewModel.navigateTo(
-                                            NavRoute.Chat(
-                                                reqId = notif.requestId,
-                                                title = matchConv?.peerName ?: notif.title.ifBlank { strings.navChat },
-                                                phone = matchConv?.peerPhone.orEmpty(),
-                                                peerId = matchConv?.peerId.orEmpty()
-                                            )
-                                        )
-                                    } else {
-                                        viewModel.navigateTo(NavRoute.Conversations)
-                                    }
-                                }
-                                "request" -> {
-                                    val isPro = currentUser?.role == "craftsman"
-                                    viewModel.selectTab(if (isPro) 3 else 2)
-                                    viewModel.navigateTo(NavRoute.Main)
-                                }
-                                "subscription" -> {
-                                    viewModel.navigateTo(NavRoute.CraftsmanSubscription)
-                                }
-                                "support" -> {
-                                    viewModel.selectTab(4)
-                                    viewModel.navigateTo(NavRoute.Main)
-                                }
-                                else -> Unit
+                            val dest = NotificationTemplateHelper.resolveDestination(
+                                type = notif.type,
+                                userRole = currentUser?.role ?: "client",
+                                requestId = notif.requestId
+                            )
+                            if (dest.routeKey == "chat" && notif.requestId.isNotBlank()) {
+                                val matchConv = conversations.firstOrNull { it.requestId == notif.requestId }
+                                val peerId = matchConv?.peerId.orEmpty()
+                                viewModel.navigateTo(
+                                    NavRoute.Chat(
+                                        reqId = notif.requestId,
+                                        title = matchConv?.peerName ?: notif.title.ifBlank { strings.navChat },
+                                        phone = resolveSafePeerPhone(notif.requestId, peerId),
+                                        peerId = peerId
+                                    )
+                                )
+                            } else {
+                                viewModel.navigateToNotificationDestination(
+                                    dest = dest,
+                                    fallbackName = notif.title
+                                )
                             }
                         },
                         onMarkAllRead = { viewModel.markAllNotificationsRead() },
                         onRequestPushPermission = requestPushPermissionIfNeeded,
                         onRetryFcm = { viewModel.retryFcmTokenFetch() },
+                        notificationPreferences = notificationPrefs,
+                        onUpdateNotificationPreferences = { newPrefs ->
+                            viewModel.updateNotificationPreferences(newPrefs)
+                        },
+                        testPushFeedback = testPushFeedback,
+                        onSendTestPush = { viewModel.sendTestNotification() },
                         onBackClick = { viewModel.navigateBack() }
                     )
                 }
@@ -1264,6 +1368,72 @@ fun OfiYaApp(
                 onCancelDownload = { viewModel.cancelUpdateDownload() },
                 onDismissOptional = { viewModel.dismissOptionalUpdate() }
             )
+        }
+    }
+}
+
+@Composable
+private fun GuestRequestsGateCard(
+    title: String,
+    description: String,
+    ctaLabel: String,
+    onSignInClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("guest_requests_gate_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OfiYaBrandLogo(size = 64.dp, borderWidth = 1.5.dp)
+                    Text(
+                        text = title,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = description,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 19.sp
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Button(
+                        onClick = onSignInClick,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("guest_requests_signin_button")
+                    ) {
+                        Text(
+                            text = ctaLabel,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
+                        )
+                    }
+                }
+            }
         }
     }
 }

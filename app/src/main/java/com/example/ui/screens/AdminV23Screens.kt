@@ -416,116 +416,15 @@ fun AdminV23QueuesScreen(
                     }
                     "push" -> {
                         item {
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                            ) {
-                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(value = pushTitle, onValueChange = { pushTitle = it }, label = { Text(strings.subjectLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                                    OutlinedTextField(value = pushBody, onValueChange = { pushBody = it }, label = { Text(strings.messageLabel) }, modifier = Modifier.fillMaxWidth())
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        listOf(
-                                            "all" to strings.audienceAllLabel,
-                                            "clients" to strings.audienceClientsLabel,
-                                            "craftsmen" to strings.audienceCraftsmenLabel
-                                        ).forEach { (aud, label) ->
-                                            FilterChip(
-                                                selected = pushAudience == aud,
-                                                onClick = { pushAudience = aud },
-                                                label = { Text(label, maxLines = 1, softWrap = false) }
-                                            )
-                                        }
-                                    }
-
-                                    Text(
-                                        text = strings.pushScheduleLabel,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        listOf(
-                                            "now" to strings.pushScheduleNow,
-                                            "1h" to strings.pushSchedule1h,
-                                            "tomorrow" to strings.pushScheduleTomorrow
-                                        ).forEach { (sched, label) ->
-                                            FilterChip(
-                                                selected = pushSchedule == sched,
-                                                onClick = { pushSchedule = sched },
-                                                label = { Text(label, maxLines = 1, softWrap = false) }
-                                            )
-                                        }
-                                    }
-
-                                    if (pushTitle.isNotBlank() || pushBody.isNotBlank()) {
-                                        Surface(
-                                            color = MaterialTheme.colorScheme.surfaceVariant,
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 4.dp)
-                                                .testTag("push_campaign_preview_card")
-                                        ) {
-                                            Column(modifier = Modifier.padding(12.dp)) {
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Notifications,
-                                                        contentDescription = null,
-                                                        tint = AmberPrimary,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                    Spacer(modifier = Modifier.width(6.dp))
-                                                    Text(
-                                                        text = "${strings.pushPreviewTitle} • OfiYa",
-                                                        fontSize = 10.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                                Spacer(modifier = Modifier.height(4.dp))
-                                                Text(
-                                                    text = pushTitle.ifBlank { "..." },
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                                )
-                                                Text(
-                                                    text = pushBody.ifBlank { "..." },
-                                                    fontSize = 11.sp,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    Button(
-                                        onClick = {
-                                            if (pushTitle.isBlank() || pushBody.isBlank()) return@Button
-                                            scope.launch {
-                                                val scheduledBody = if (pushSchedule != "now") "$pushBody [$pushSchedule]" else pushBody
-                                                when (val r = v23Client.createPushCampaign(pushTitle, scheduledBody, pushAudience)) {
-                                                    is V23Result.Ok -> { pushTitle = ""; pushBody = ""; feedbackMsg = strings.savedSuccessLabel; loadTab("push") }
-                                                    is V23Result.Err -> errorMsg = r.message
-                                                }
-                                            }
-                                        },
-                                        colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
-                                        modifier = Modifier.height(48.dp)
-                                    ) {
-                                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null)
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(strings.save, color = Color.White, maxLines = 1, softWrap = false)
-                                    }
+                            AdminMarketingComposerCard(
+                                v23Client = v23Client,
+                                actorId = currentUserId,
+                                strings = strings,
+                                onCampaignCreated = {
+                                    feedbackMsg = strings.savedSuccessLabel
+                                    loadTab("push")
                                 }
-                            }
+                            )
                         }
                         if (pushCampaigns.isEmpty()) item { EmptyStateText(strings.emptyCampaigns) }
                         else items(pushCampaigns, key = { it.id }) { c ->
@@ -535,6 +434,10 @@ fun AdminV23QueuesScreen(
                                 else -> strings.audienceAllLabel
                             }
                             val isDraft = c.status.equals("draft", ignoreCase = true)
+                            val filterExtra = listOfNotNull(
+                                c.targetCity.takeIf { it.isNotBlank() },
+                                c.targetTrade.takeIf { it.isNotBlank() }
+                            ).joinToString(" · ")
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -542,7 +445,11 @@ fun AdminV23QueuesScreen(
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(c.title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                     Text(c.body, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
-                                    Text("$audLabel · ${if (isDraft) strings.statusDraftLabel else strings.statusSentLabel}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        text = "$audLabel${if (filterExtra.isNotBlank()) " · $filterExtra" else ""} · ${if (isDraft) strings.statusDraftLabel else c.status}",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                     if (isDraft) {
                                         Button(
                                             onClick = {

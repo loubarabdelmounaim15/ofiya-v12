@@ -424,6 +424,22 @@ class SupabaseClient(
             .build()
     }
 
+    suspend fun invokeEdgeFunctionResult(
+        functionName: String,
+        jsonPayload: String = "{}",
+        requireAuth: Boolean = true
+    ): SupabaseHttpResult = executeWithRetry(requireAuth) { headers ->
+        val cleanFn = functionName.trim().trim('/')
+        val url = "${SupabaseConfig.SUPABASE_URL}/functions/v1/$cleanFn"
+        Request.Builder()
+            .url(url)
+            .apply { headers.forEach { (k, v) -> header(k, v) } }
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json")
+            .post(jsonPayload.toRequestBody(jsonMedia))
+            .build()
+    }
+
     suspend fun storageCreateSignedUrl(
         bucket: String,
         objectPath: String,

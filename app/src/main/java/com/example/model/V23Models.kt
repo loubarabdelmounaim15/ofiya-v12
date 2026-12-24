@@ -119,7 +119,45 @@ data class PushCampaign(
     val body: String = "",
     val audience: String = "all",
     val status: String = "draft",
+    val createdAt: String = "",
+    val titleEs: String = "",
+    val titleCa: String = "",
+    val titleEn: String = "",
+    val titleFr: String = "",
+    val bodyEs: String = "",
+    val bodyCa: String = "",
+    val bodyEn: String = "",
+    val bodyFr: String = "",
+    val targetCity: String = "",
+    val targetTrade: String = "",
+    val scheduledAt: String = "",
+    val deepLink: String = "",
+    val notificationType: String = "marketing"
+)
+
+@Keep
+data class AdminSubscriptionEntry(
+    val id: String = "",
+    val craftsmanId: String = "",
+    val craftsmanName: String = "",
+    val status: String = "pending",
+    val planPriceEur: Double = 3.0,
+    val hasActiveSubscription: Boolean = false,
+    val trialEndsAt: String = "",
+    val paymentReference: String = "",
+    val sourceTable: String = "subscriptions",
     val createdAt: String = ""
+)
+
+@Keep
+data class AdminAppVersionEntry(
+    val versionCode: Int = 0,
+    val versionName: String = "",
+    val apkUrl: String = "",
+    val forceUpdate: Boolean = false,
+    val apkSha256: String = "",
+    val apkSizeBytes: Long = 0L,
+    val releaseNotesEs: String = ""
 )
 
 @Keep

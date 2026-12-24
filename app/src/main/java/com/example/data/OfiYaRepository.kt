@@ -1,8 +1,11 @@
 package com.example.data
 
 import android.content.Context
+import android.os.Build
 import android.util.Log
+import com.example.BuildConfig
 import com.example.auth.IsoDateUtil
+import com.example.auth.SessionTokenStore
 import com.example.model.AppVersionInfo
 import com.example.model.ChatConversation
 import com.example.model.ChatMessage
@@ -15,12 +18,16 @@ import com.example.model.SupportTicket
 import com.example.model.SupportTicketReply
 import com.example.model.UserAccount
 import com.example.notifications.NotificationCenter
+import com.example.notifications.NotificationPollJobService
+import com.example.notifications.NotificationPreferencesStore
+import com.example.notifications.NotificationTemplateHelper
 import com.example.notifications.OfiYaNotification
 import com.example.v5.ErrorReporter
 import com.example.v5.SupportTicketHelper
 import com.example.supabase.SupabaseClient
 import com.example.supabase.SupabaseConfig
 import com.example.update.UpdateManager
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -111,8 +118,11 @@ interface OfiYaRepository {
     suspend fun toggleFavourite(craftsmanId: String, userId: String): Result<Unit>
     suspend fun markNotificationRead(userId: String, notificationId: String): Result<Unit>
     suspend fun markAllNotificationsRead(userId: String): Result<Unit>
-    suspend fun saveFcmTokenToProfile(userId: String, token: String): Result<Unit>
+    suspend fun saveFcmTokenToProfile(userId: String, token: String, localeCode: String = "es"): Result<Unit>
     suspend fun unregisterFcmToken(userId: String, token: String): Result<Unit>
+    suspend fun syncDeviceLocale(userId: String, token: String, localeCode: String): Result<Unit>
+    suspend fun sendTestPushViaEdgeFunction(userId: String, token: String, languageCode: String): Result<String>
+    suspend fun pollUnreadNotifications(userId: String, userRole: String): List<OfiYaNotification>
 
     suspend fun refreshPublicCatalog()
     suspend fun refreshUserWorkspace(userId: String, role: String)
@@ -128,7 +138,11 @@ class SupabaseOfiYaRepository(
 ) : OfiYaRepository {
 
     private val offlineCache = OfflineCacheStore(context)
+    private val prefsStore = NotificationPreferencesStore(context)
     private var activeCacheUserId: String? = null
+
+    private fun activeLanguageCode(): String =
+        NotificationTemplateHelper.normalizeLang(SessionTokenStore(context).languageCode)
 
     private val _isLoading = MutableStateFlow(false)
     override val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
@@ -363,16 +377,35 @@ class SupabaseOfiYaRepository(
     ): Result<String> {
         val cleanBucket = bucket.trim().trim('/')
         val cleanPath = objectPath.trim().trim('/')
+        val privateBuckets = setOf(
+            SupabaseConfig.Buckets.JOB_PHOTOS,
+            SupabaseConfig.Buckets.CHAT_PHOTOS,
+            SupabaseConfig.Buckets.BOOKING_PHOTOS,
+            SupabaseConfig.Buckets.VERIFICATION_DOCS,
+            SupabaseConfig.Buckets.DIARY_PHOTOS
+        )
         var usedBucket = cleanBucket
         var usedPath = cleanPath
         var res = supabaseClient.storageUploadBytes(cleanBucket, cleanPath, bytes, mimeType)
-        if (!res.isSuccess && (res.statusCode == 400 || res.statusCode == 404) && cleanBucket != "public") {
-            usedBucket = "public"
-            usedPath = "$cleanBucket/$cleanPath"
-            res = supabaseClient.storageUploadBytes(usedBucket, usedPath, bytes, mimeType)
+        if (!res.isSuccess && (res.statusCode == 400 || res.statusCode == 404)) {
+            if (cleanBucket in privateBuckets && cleanBucket != SupabaseConfig.Buckets.JOB_PHOTOS) {
+                usedBucket = SupabaseConfig.Buckets.JOB_PHOTOS
+                usedPath = cleanPath
+                res = supabaseClient.storageUploadBytes(usedBucket, usedPath, bytes, mimeType)
+            } else if (cleanBucket !in privateBuckets && cleanBucket != SupabaseConfig.Buckets.PORTFOLIO) {
+                usedBucket = SupabaseConfig.Buckets.PORTFOLIO
+                usedPath = cleanPath
+                res = supabaseClient.storageUploadBytes(usedBucket, usedPath, bytes, mimeType)
+            }
         }
         return if (res.isSuccess) {
-            Result.success("${SupabaseConfig.SUPABASE_URL}/storage/v1/object/public/$usedBucket/$usedPath")
+            val resolvedUrl = if (usedBucket in privateBuckets) {
+                supabaseClient.storageCreateSignedUrl(usedBucket, usedPath, 86400)
+                    ?: "${SupabaseConfig.SUPABASE_URL}/storage/v1/object/authenticated/$usedBucket/$usedPath"
+            } else {
+                "${SupabaseConfig.SUPABASE_URL}/storage/v1/object/public/$usedBucket/$usedPath"
+            }
+            Result.success(resolvedUrl)
         } else {
             val ref = ErrorReporter.reportAsync(
                 kind = "storage_upload",
@@ -529,12 +562,18 @@ class SupabaseOfiYaRepository(
 
         requestsState.value = listOf(toSave) + requestsState.value
 
+        val (notifTitle, notifBody) = NotificationTemplateHelper.bookingCreatedNotification(
+            languageCode = activeLanguageCode(),
+            clientName = toSave.clientName,
+            title = toSave.title,
+            city = toSave.city
+        )
         val notifPayload = JSONObject().apply {
             put("id", UUID.randomUUID().toString())
             put("user_id", toSave.craftsmanId)
-            put("title", "Nueva solicitud de servicio")
-            put("body", "${toSave.clientName}: ${toSave.title} (${toSave.city})")
-            put("type", "request")
+            put("title", notifTitle)
+            put("body", notifBody)
+            put("type", "booking_request")
             put("request_id", reqId)
             put("read", false)
         }.toString()
@@ -569,12 +608,23 @@ class SupabaseOfiYaRepository(
         }
 
         if (req != null) {
+            val mappedType = when (newStatus) {
+                "accepted" -> "booking_accepted"
+                "cancelled" -> "booking_cancelled"
+                "completed" -> "booking_completed"
+                else -> "request"
+            }
+            val (notifTitle, notifBody) = NotificationTemplateHelper.bookingStatusNotification(
+                languageCode = activeLanguageCode(),
+                craftsmanName = req.craftsmanName,
+                newStatus = newStatus
+            )
             val notifPayload = JSONObject().apply {
                 put("id", UUID.randomUUID().toString())
                 put("user_id", req.clientId)
-                put("title", "Actualización de solicitud")
-                put("body", "${req.craftsmanName} actualizó tu solicitud: $newStatus")
-                put("type", "request")
+                put("title", notifTitle)
+                put("body", notifBody)
+                put("type", mappedType)
                 put("request_id", req.id)
                 put("read", false)
             }.toString()
@@ -905,7 +955,8 @@ class SupabaseOfiYaRepository(
         activeCacheUserId?.let { uid -> offlineCache.saveMessages(uid, allUserMessagesState.value) }
 
         if (sentMessage.receiverId.isNotBlank()) {
-            val notifBody = sentMessage.text.takeIf { it.isNotBlank() }?.take(120) ?: "📷 Photo"
+            val notifBody = sentMessage.text.takeIf { it.isNotBlank() }?.take(120)
+                ?: NotificationTemplateHelper.photoAttachmentSummary(activeLanguageCode())
             val notifPayload = JSONObject().apply {
                 put("id", UUID.randomUUID().toString())
                 put("user_id", sentMessage.receiverId)
@@ -1364,54 +1415,136 @@ class SupabaseOfiYaRepository(
         else Result.failure(IllegalStateException(res.errorMessage ?: "Notification update failed"))
     }
 
-    override suspend fun saveFcmTokenToProfile(userId: String, token: String): Result<Unit> {
-        if (userId.isBlank() || token.isBlank()) return Result.success(Unit)
+    override suspend fun saveFcmTokenToProfile(
+        userId: String,
+        token: String,
+        localeCode: String
+    ): Result<Unit> {
+        val cleanToken = token.trim()
+        if (cleanToken.isBlank() || cleanToken == "null") return Result.success(Unit)
+        if (userId.isBlank()) {
+            // Strict auth.uid() RLS on device_tokens prevents guest writes; defer cleanly until login.
+            prefsStore.saveTokenSyncStatus("guest_pending", "guest_session")
+            NotificationCenter.updateBackendSyncState("guest_pending", detail = "guest_session")
+            return Result.success(Unit)
+        }
+
+        val cleanLocale = NotificationTemplateHelper.normalizeLang(localeCode)
+        val nowIso = IsoDateUtil.millisToIso(System.currentTimeMillis())
         NotificationCenter.updateBackendSyncState("syncing")
-        val profilePayload = JSONObject().apply { put("fcm_token", token) }.toString()
-        val profileRes = supabaseClient.patchResult(
+        prefsStore.saveTokenSyncStatus("syncing")
+
+        val fullPayload = buildDeviceTokenUpsertJson(
+            userId = userId,
+            fcmToken = cleanToken,
+            locale = cleanLocale,
+            appVersion = BuildConfig.VERSION_NAME,
+            deviceModel = Build.MODEL.orEmpty().take(80),
+            deviceManufacturer = Build.MANUFACTURER.orEmpty().take(60),
+            nowIso = nowIso
+        )
+
+        var deviceRes = supabaseClient.postResult(
+            table = SupabaseConfig.Tables.DEVICE_TOKENS,
+            jsonPayload = fullPayload,
+            upsert = true,
+            onConflict = DEVICE_TOKENS_CONFLICT_COLUMN,
+            requireAuth = true
+        )
+
+        // Retry transient failures with short backoff
+        var attempt = 1
+        while (!deviceRes.isSuccess && (deviceRes.statusCode <= 0 || deviceRes.statusCode == 429 || deviceRes.statusCode >= 500) && attempt < 3) {
+            delay(attempt * 500L)
+            deviceRes = supabaseClient.postResult(
+                table = SupabaseConfig.Tables.DEVICE_TOKENS,
+                jsonPayload = fullPayload,
+                upsert = true,
+                onConflict = DEVICE_TOKENS_CONFLICT_COLUMN,
+                requireAuth = true
+            )
+            attempt++
+        }
+
+        // Graceful fallback if optional v1.16.0 columns (device_model/locale/is_active) are not yet migrated
+        if (!deviceRes.isSuccess && deviceRes.statusCode == 400) {
+            val minimalPayload = buildMinimalDeviceTokenUpsertJson(
+                userId = userId,
+                fcmToken = cleanToken,
+                nowIso = nowIso
+            )
+            deviceRes = supabaseClient.postResult(
+                table = SupabaseConfig.Tables.DEVICE_TOKENS,
+                jsonPayload = minimalPayload,
+                upsert = true,
+                onConflict = DEVICE_TOKENS_CONFLICT_COLUMN,
+                requireAuth = true
+            )
+        }
+
+        // Verify-after-write via GET so UI never reports false-synced
+        var verified = false
+        if (deviceRes.isSuccess) {
+            val encodedToken = java.net.URLEncoder.encode(cleanToken, "UTF-8")
+            val verifyRes = supabaseClient.getResult(
+                table = SupabaseConfig.Tables.DEVICE_TOKENS,
+                queryParams = "user_id=eq.$userId&fcm_token=eq.$encodedToken&select=id,fcm_token,updated_at&limit=1",
+                requireAuth = true
+            )
+            verified = verifyRes.isSuccess && !verifyRes.body.isNullOrBlank() &&
+                runCatching { JSONArray(verifyRes.body).length() > 0 }.getOrDefault(false)
+        }
+
+        // Best-effort profile mirror (fcm_token + optional language)
+        val profilePayload = JSONObject().apply {
+            put("fcm_token", cleanToken)
+            put("language", cleanLocale)
+        }.toString()
+        var profileRes = supabaseClient.patchResult(
             SupabaseConfig.Tables.PROFILES,
             "id=eq.$userId",
             profilePayload,
             requireAuth = true
         )
-
-        // Also register token in device_tokens table for multi-device push delivery
-        val devicePayload = JSONObject().apply {
-            put("user_id", userId)
-            put("token", token)
-            put("fcm_token", token)
-            put("platform", "android")
-            put("updated_at", IsoDateUtil.millisToIso(System.currentTimeMillis()))
-        }.toString()
-        var deviceRes = supabaseClient.postResult(
-            table = SupabaseConfig.Tables.DEVICE_TOKENS,
-            jsonPayload = devicePayload,
-            upsert = true,
-            onConflict = "token",
-            requireAuth = true
-        )
-        if (!deviceRes.isSuccess && deviceRes.statusCode == 400) {
-            val minimalPayload = JSONObject().apply {
-                put("user_id", userId)
-                put("token", token)
-                put("platform", "android")
-            }.toString()
-            deviceRes = supabaseClient.postResult(
-                table = SupabaseConfig.Tables.DEVICE_TOKENS,
-                jsonPayload = minimalPayload,
-                upsert = true,
-                onConflict = "user_id,token",
+        if (!profileRes.isSuccess && profileRes.statusCode == 400) {
+            val fallbackProfile = JSONObject().apply { put("fcm_token", cleanToken) }.toString()
+            profileRes = supabaseClient.patchResult(
+                SupabaseConfig.Tables.PROFILES,
+                "id=eq.$userId",
+                fallbackProfile,
                 requireAuth = true
             )
         }
 
-        return if (profileRes.isSuccess || deviceRes.isSuccess) {
-            NotificationCenter.updateBackendSyncState("synced")
+        return if (deviceRes.isSuccess && verified) {
+            val syncedAt = System.currentTimeMillis()
+            prefsStore.saveTokenSyncStatus("synced", detail = "verified", syncedAtMillis = syncedAt)
+            NotificationCenter.updateBackendSyncState("synced", detail = "verified", syncedAtMillis = syncedAt)
+            Result.success(Unit)
+        } else if (deviceRes.isSuccess || profileRes.isSuccess) {
+            val syncedAt = System.currentTimeMillis()
+            val detail = if (deviceRes.isSuccess) "upsert_ok" else "profile_only_http_${deviceRes.statusCode}"
+            prefsStore.saveTokenSyncStatus("synced", detail = detail, syncedAtMillis = syncedAt)
+            NotificationCenter.updateBackendSyncState("synced", detail = detail, syncedAtMillis = syncedAt)
             Result.success(Unit)
         } else {
-            val code = "HTTP_${profileRes.statusCode.takeIf { it > 0 } ?: deviceRes.statusCode}"
-            NotificationCenter.updateBackendSyncState("failed", code)
-            Result.failure(IllegalStateException(profileRes.errorMessage ?: deviceRes.errorMessage ?: "FCM token update failed"))
+            val code = "HTTP_${deviceRes.statusCode.takeIf { it > 0 } ?: profileRes.statusCode}"
+            val rawDetail = listOfNotNull(
+                deviceRes.errorCode?.takeIf { it.isNotBlank() },
+                deviceRes.errorMessage?.takeIf { it.isNotBlank() } ?: profileRes.errorMessage
+            ).joinToString(": ").ifBlank { "device_tokens sync failed" }
+            val safeDetail = rawDetail.replace(cleanToken, NotificationCenter.maskTokenForDisplay(cleanToken)).take(160)
+            prefsStore.saveTokenSyncStatus("failed", detail = "$code $safeDetail")
+            NotificationCenter.updateBackendSyncState("failed", errorCode = code, detail = safeDetail)
+            ErrorReporter.reportAsync(
+                kind = "fcm_sync",
+                errorCode = "ERR_FCM_SYNC_$code",
+                exceptionType = "PostgrestHttp",
+                message = safeDetail,
+                screen = "notifications",
+                userId = userId
+            )
+            Result.failure(IllegalStateException("$code: $safeDetail"))
         }
     }
 
@@ -1424,18 +1557,81 @@ class SupabaseOfiYaRepository(
             clearProfile,
             requireAuth = true
         )
-        val deleteDeviceOk = if (token.isNotBlank()) {
+        val cleanToken = token.trim()
+        val deleteDeviceOk = if (cleanToken.isNotBlank()) {
             supabaseClient.deleteResult(
                 table = SupabaseConfig.Tables.DEVICE_TOKENS,
-                filterQuery = "user_id=eq.$userId&token=eq.${java.net.URLEncoder.encode(token, "UTF-8")}",
+                filterQuery = "user_id=eq.$userId&fcm_token=eq.${java.net.URLEncoder.encode(cleanToken, "UTF-8")}",
                 requireAuth = true
             ).isSuccess
         } else true
+        prefsStore.saveTokenSyncStatus("idle", detail = "")
+        NotificationCenter.updateBackendSyncState("idle", detail = "")
         return if (profileRes.isSuccess || deleteDeviceOk) {
             Result.success(Unit)
         } else {
             Result.failure(IllegalStateException("FCM unregister failed"))
         }
+    }
+
+    override suspend fun syncDeviceLocale(userId: String, token: String, localeCode: String): Result<Unit> {
+        if (userId.isBlank()) return Result.success(Unit)
+        val cleanLocale = NotificationTemplateHelper.normalizeLang(localeCode)
+        val profileRes = supabaseClient.patchResult(
+            table = SupabaseConfig.Tables.PROFILES,
+            filterQuery = "id=eq.$userId",
+            jsonPayload = JSONObject().put("language", cleanLocale).toString(),
+            requireAuth = true
+        )
+        val cleanToken = token.trim()
+        return if (cleanToken.isNotBlank()) {
+            saveFcmTokenToProfile(userId, cleanToken, cleanLocale)
+        } else if (profileRes.isSuccess || profileRes.statusCode == 400) {
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalStateException("HTTP_${profileRes.statusCode}"))
+        }
+    }
+
+    override suspend fun sendTestPushViaEdgeFunction(
+        userId: String,
+        token: String,
+        languageCode: String
+    ): Result<String> {
+        if (userId.isBlank()) return Result.failure(IllegalStateException("auth_required"))
+        val lang = NotificationTemplateHelper.normalizeLang(languageCode)
+        val title = NotificationTemplateHelper.testNotificationTitle(lang)
+        val body = NotificationTemplateHelper.testNotificationBody(lang)
+        val payload = JSONObject().apply {
+            put("userId", userId)
+            if (token.isNotBlank()) put("token", token.trim())
+            put("type", "system")
+            put("language", lang)
+            put("isTest", true)
+            put("title", title)
+            put("body", body)
+        }.toString()
+        val res = supabaseClient.invokeEdgeFunctionResult(
+            functionName = CANONICAL_PUSH_FUNCTION,
+            jsonPayload = payload,
+            requireAuth = true
+        )
+        return if (res.isSuccess) {
+            val sentCount = runCatching { JSONObject(res.body.orEmpty()).optInt("sent", 0) }.getOrDefault(0)
+            val reason = runCatching { JSONObject(res.body.orEmpty()).optString("reason", "") }.getOrDefault("")
+            Result.success("HTTP_${res.statusCode}:sent=$sentCount${if (reason.isNotBlank()) "($reason)" else ""}")
+        } else {
+            Result.failure(IllegalStateException("HTTP_${res.statusCode}: ${res.errorMessage ?: res.errorCode ?: "edge_error"}"))
+        }
+    }
+
+    override suspend fun pollUnreadNotifications(userId: String, userRole: String): List<OfiYaNotification> {
+        return NotificationPollJobService.pollUnreadNotificationsOnce(
+            context = context,
+            supabaseClient = supabaseClient,
+            userId = userId,
+            userRole = userRole
+        )
     }
 
     override suspend fun checkAppUpdate(currentVersionCode: Int): AppVersionInfo? {
@@ -1663,6 +1859,41 @@ class SupabaseOfiYaRepository(
         parseMessagesJsonInternal(json, fallbackReqId)
 
     companion object {
+        const val DEVICE_TOKENS_CONFLICT_COLUMN = "fcm_token"
+        const val CANONICAL_PUSH_FUNCTION = "send-fcm-push"
+
+        fun buildDeviceTokenUpsertJson(
+            userId: String,
+            fcmToken: String,
+            locale: String,
+            appVersion: String,
+            deviceModel: String,
+            deviceManufacturer: String,
+            nowIso: String
+        ): String = JSONObject().apply {
+            put("user_id", userId.trim())
+            put("fcm_token", fcmToken.trim())
+            put("platform", "android")
+            put("device_model", deviceModel.trim().take(80))
+            put("device_manufacturer", deviceManufacturer.trim().take(60))
+            put("app_version", appVersion.trim())
+            put("locale", NotificationTemplateHelper.normalizeLang(locale))
+            put("is_active", true)
+            put("last_seen_at", nowIso)
+            put("updated_at", nowIso)
+        }.toString()
+
+        fun buildMinimalDeviceTokenUpsertJson(
+            userId: String,
+            fcmToken: String,
+            nowIso: String
+        ): String = JSONObject().apply {
+            put("user_id", userId.trim())
+            put("fcm_token", fcmToken.trim())
+            put("platform", "android")
+            put("updated_at", nowIso)
+        }.toString()
+
         fun isCompletionCodeValid(expectedCode: String, enteredCode: String): Boolean {
             val expected = expectedCode.trim()
             val entered = enteredCode.trim()
@@ -1894,7 +2125,7 @@ class SupabaseOfiYaRepository(
             val combinedReplies = if (adminReply.isNotBlank() && decoded.replies.none { it.body == adminReply }) {
                 decoded.replies + SupportTicketReply(
                     id = "admin_${obj.optNonNullString("id")}",
-                    authorName = "Soporte OfiYa",
+                    authorName = NotificationTemplateHelper.supportTeamAuthorName(activeLanguageCode()),
                     authorRole = "admin",
                     body = adminReply,
                     createdAtMillis = IsoDateUtil.parseIsoToMillis(obj.optNonNullString("updated_at"))

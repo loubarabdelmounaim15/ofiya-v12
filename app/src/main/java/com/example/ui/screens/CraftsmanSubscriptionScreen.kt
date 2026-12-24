@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.localization.LocalLanguage
 import com.example.localization.LocalStrings
 import com.example.model.Craftsman
 import com.example.ui.components.OfiYaBrandLogo
@@ -90,6 +91,7 @@ fun CraftsmanSubscriptionScreen(
 ) {
     val context = LocalContext.current
     val strings = LocalStrings.current
+    val currentLang = LocalLanguage.current
     val scope = rememberCoroutineScope()
 
     // IBAN field intentionally starts empty unless user explicitly saves draft
@@ -597,12 +599,19 @@ fun CraftsmanSubscriptionScreen(
                         OutlinedButton(
                             onClick = {
                                 runCatching {
+                                    val periodLocalized = when (currentLang.code) {
+                                        "ca" -> "Mensual"
+                                        "en" -> "Monthly"
+                                        "fr" -> "Mensuel"
+                                        else -> "Mensual"
+                                    }
                                     val pdfFile = OfiYaPdfGenerator.generateSubscriptionInvoicePdf(
                                         context = context,
                                         sequenceNumber = 1,
                                         subscriberName = craftsman.name,
-                                        periodLabel = "Mensual",
-                                        paymentReference = first100Code.ifBlank { craftsman.subscriptionStatus }
+                                        periodLabel = periodLocalized,
+                                        paymentReference = first100Code.ifBlank { craftsman.subscriptionStatus },
+                                        languageCode = currentLang.code
                                     )
                                     val uri = FileProvider.getUriForFile(
                                         context,

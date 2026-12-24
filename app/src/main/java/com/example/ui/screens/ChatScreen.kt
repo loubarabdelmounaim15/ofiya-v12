@@ -42,6 +42,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -84,10 +85,13 @@ import com.example.ui.theme.Charcoal850
 import com.example.ui.theme.Charcoal900
 import com.example.ui.theme.Cream200
 import com.example.ui.theme.Cream50
+import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.StatusError
 import com.example.v5.ChatAttachmentHelper
 import com.example.v5.PreparedPhotoAttachment
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -116,8 +120,10 @@ fun ChatScreen(
     val language = LocalLanguage.current
     val timeLocale = remember(language.code) { Locale.forLanguageTag(language.code) }
     val scope = rememberCoroutineScope()
+    val reducedMotion = LocalReducedMotion.current
     var textInput by remember { mutableStateOf("") }
     var pendingPhoto by remember { mutableStateOf<PreparedPhotoAttachment?>(null) }
+    var isPreparingPhoto by remember { mutableStateOf(false) }
     var isUploadingPhoto by remember { mutableStateOf(false) }
     var photoErrorMsg by remember { mutableStateOf<String?>(null) }
     var enlargedPhotoUrl by remember { mutableStateOf<String?>(null) }
@@ -127,19 +133,25 @@ fun ChatScreen(
         contract = PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            val prepared = ChatAttachmentHelper.preparePickedPhoto(context, uri)
-            if (prepared.isSuccess) {
-                pendingPhoto = prepared.getOrNull()
-                photoErrorMsg = null
-            } else {
-                val reason = prepared.exceptionOrNull()?.message
-                val msg = when (reason) {
-                    "too_large" -> strings.photoTooLargeError
-                    "unsupported_mime" -> strings.photoUnsupportedFormatError
-                    else -> strings.photoUploadError
+            scope.launch {
+                isPreparingPhoto = true
+                val prepared = withContext(Dispatchers.IO) {
+                    ChatAttachmentHelper.preparePickedPhoto(context, uri)
                 }
-                photoErrorMsg = msg
-                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                isPreparingPhoto = false
+                if (prepared.isSuccess) {
+                    pendingPhoto = prepared.getOrNull()
+                    photoErrorMsg = null
+                } else {
+                    val reason = prepared.exceptionOrNull()?.message
+                    val msg = when (reason) {
+                        "too_large" -> strings.photoTooLargeError
+                        "unsupported_mime" -> strings.photoUnsupportedFormatError
+                        else -> strings.photoUploadError
+                    }
+                    photoErrorMsg = msg
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -228,6 +240,14 @@ fun ChatScreen(
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
+                    if (isPreparingPhoto) {
+                        LinearProgressIndicator(
+                            color = AmberPrimary,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                        )
+                    }
                     photoErrorMsg?.let { err ->
                         Text(
                             text = err,
@@ -298,7 +318,7 @@ fun ChatScreen(
                                 onClick = {
                                     photoPickerLauncher.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
                                 },
-                                enabled = !isUploadingPhoto,
+                                enabled = !isUploadingPhoto && !isPreparingPhoto,
                                 modifier = Modifier.testTag("chat_attach_photo_button")
                             ) {
                                 Icon(
@@ -357,7 +377,7 @@ fun ChatScreen(
                                     textInput = ""
                                 }
                             },
-                            enabled = !isUploadingPhoto && (textInput.isNotBlank() || pendingPhoto != null),
+                            enabled = !isUploadingPhoto && !isPreparingPhoto && (textInput.isNotBlank() || pendingPhoto != null),
                             modifier = Modifier
                                 .size(48.dp)
                                 .background(AmberPrimary, CircleShape)
@@ -479,7 +499,9 @@ fun ChatScreen(
                     }
 
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (!reducedMotion) Modifier.animateItem() else Modifier),
                         horizontalAlignment = if (isMe) Alignment.End else Alignment.Start
                     ) {
                         Surface(

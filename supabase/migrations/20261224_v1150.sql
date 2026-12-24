@@ -603,15 +603,15 @@ END
 $$;
 
 -- -----------------------------------------------------------------------------
--- 11. Optional pg_net webhook helper notes for FCM Edge Function `send-push`
+-- 11. Optional pg_net webhook helper notes for FCM Edge Function `send-fcm-push`
 --     Uncomment & set your service role secret inside Supabase Vault after
---     deploying `supabase/functions/send-push` and setting FCM_SERVICE_ACCOUNT_JSON.
+--     deploying `supabase/functions/send-fcm-push` and setting FCM_SERVICE_ACCOUNT_JSON.
 -- -----------------------------------------------------------------------------
 -- DO $$
 -- BEGIN
 --     IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_net') THEN
 --         -- Example: trigger net.http_post to
---         -- https://knmbcwufwrbholirzlxa.supabase.co/functions/v1/send-push
+--         -- https://knmbcwufwrbholirzlxa.supabase.co/functions/v1/send-fcm-push
 --         -- with Authorization: Bearer <VAULT_SECRET>
 --         NULL;
 --     END IF;

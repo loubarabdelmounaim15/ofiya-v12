@@ -4,6 +4,10 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +62,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -76,6 +84,7 @@ import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.theme.AmberPrimary
 import com.example.ui.theme.Charcoal800
 import com.example.ui.theme.Charcoal900
+import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
 
@@ -179,12 +188,48 @@ fun NewBookingScreen(
                         modifier = Modifier.padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            tint = StatusSuccess,
-                            modifier = Modifier.size(64.dp)
+                        val reducedMotion = LocalReducedMotion.current
+                        val checkProgress by animateFloatAsState(
+                            targetValue = if (isSubmitted) 1f else 0f,
+                            animationSpec = tween(if (reducedMotion) 0 else 560, easing = FastOutSlowInEasing),
+                            label = "booking_success_check"
                         )
+                        Canvas(modifier = Modifier.size(68.dp)) {
+                            val strokeW = 5.dp.toPx()
+                            drawArc(
+                                color = StatusSuccess,
+                                startAngle = -90f,
+                                sweepAngle = 360f * checkProgress,
+                                useCenter = false,
+                                style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                            )
+                            if (checkProgress > 0.35f) {
+                                val t = ((checkProgress - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                                val p1 = androidx.compose.ui.geometry.Offset(size.width * 0.28f, size.height * 0.52f)
+                                val p2 = androidx.compose.ui.geometry.Offset(size.width * 0.44f, size.height * 0.67f)
+                                val p3 = androidx.compose.ui.geometry.Offset(size.width * 0.74f, size.height * 0.35f)
+                                val path = Path().apply {
+                                    moveTo(p1.x, p1.y)
+                                    val firstLeg = (t * 2f).coerceIn(0f, 1f)
+                                    lineTo(
+                                        p1.x + (p2.x - p1.x) * firstLeg,
+                                        p1.y + (p2.y - p1.y) * firstLeg
+                                    )
+                                    if (t > 0.5f) {
+                                        val secondLeg = ((t - 0.5f) * 2f).coerceIn(0f, 1f)
+                                        lineTo(
+                                            p2.x + (p3.x - p2.x) * secondLeg,
+                                            p2.y + (p3.y - p2.y) * secondLeg
+                                        )
+                                    }
+                                }
+                                drawPath(
+                                    path = path,
+                                    color = StatusSuccess,
+                                    style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                )
+                            }
+                        }
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
                             text = strings.requestSentSuccess,

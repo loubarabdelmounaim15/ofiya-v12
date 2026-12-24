@@ -66,10 +66,11 @@ private val OfiYaDarkColorScheme = darkColorScheme(
 @Composable
 fun OfiYaTheme(
     darkTheme: Boolean = false,
+    userReducedMotion: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val isReducedMotion = remember(context) {
+    val systemReducedMotion = remember(context) {
         try {
             Settings.Global.getFloat(
                 context.contentResolver,
@@ -80,6 +81,7 @@ fun OfiYaTheme(
             false
         }
     }
+    val isReducedMotion = systemReducedMotion || userReducedMotion
 
     val colorScheme = if (darkTheme) OfiYaDarkColorScheme else OfiYaLightColorScheme
 

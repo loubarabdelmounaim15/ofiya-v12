@@ -15,6 +15,8 @@ import com.example.data.SupabaseOfiYaRepository
 import com.example.data.SupabaseV23Client
 import com.example.data.V23Result
 import com.example.localization.AppLanguage
+import com.example.model.AdminAppVersionEntry
+import com.example.model.AdminSubscriptionEntry
 import com.example.model.AppVersionInfo
 import com.example.model.ChatMessage
 import com.example.model.Review
@@ -22,18 +24,30 @@ import com.example.model.ServiceRequest
 import com.example.model.SupportTicket
 import com.example.model.SupportTicketReply
 import com.example.model.UserAccount
+import com.example.notifications.NotificationCategory
 import com.example.notifications.NotificationCenter
+import com.example.notifications.NotificationDestination
+import com.example.notifications.NotificationPollJobService
+import com.example.notifications.NotificationPolicyEngine
+import com.example.notifications.NotificationPreferences
+import com.example.notifications.NotificationPreferencesStore
+import com.example.notifications.NotificationTemplateHelper
+import com.example.notifications.OfiYaNotification
+import com.example.notifications.OfiYaNotificationTypes
 import com.example.notifications.PushDeepLink
 import com.example.supabase.SupabaseClient
+import com.example.supabase.SupabaseConfig
 import com.example.supabase.SupabaseRealtimeClient
 import com.example.update.ApkUpdateState
 import com.example.update.ManualUpdateCheckStatus
 import com.example.update.UpdateManager
 import com.example.v5.ChatAttachmentHelper
 import com.example.v5.ErrorReporter
+import com.example.v5.OfiYaV116LandingHelper
 import com.example.v5.PreparedPhotoAttachment
 import android.net.Uri
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -43,9 +57,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed class NavRoute {
     object Splash : NavRoute()
+    object LanguagePicker : NavRoute()
     object Onboarding : NavRoute()
     object Auth : NavRoute()
     object Main : NavRoute()
@@ -105,6 +121,7 @@ class OfiYaViewModel(
     val currentUser: StateFlow<UserAccount?> = authManager.currentUser
     val currentLanguage: StateFlow<AppLanguage> = authManager.currentLanguage
     val hasSeenOnboarding: StateFlow<Boolean> = authManager.hasSeenOnboarding
+    val reducedMotionEnabled: StateFlow<Boolean> = authManager.reducedMotionEnabled
     val authLoading: StateFlow<Boolean> = authManager.isLoading
     val authError: StateFlow<AuthErrorKey> = authManager.authError
     val authErrorDetail: StateFlow<String?> = authManager.authErrorDetail
@@ -139,6 +156,19 @@ class OfiYaViewModel(
     private val _isGuestMode = MutableStateFlow(false)
     val isGuestMode: StateFlow<Boolean> = _isGuestMode.asStateFlow()
 
+    private val _landingBaseUrl = MutableStateFlow(OfiYaV116LandingHelper.DEFAULT_PLACEHOLDER_URL)
+    val landingBaseUrl: StateFlow<String> = _landingBaseUrl.asStateFlow()
+
+    private val _landingSaving = MutableStateFlow(false)
+    val landingSaving: StateFlow<Boolean> = _landingSaving.asStateFlow()
+
+    private val notifPrefsStore = NotificationPreferencesStore(application)
+    private val _notificationPrefs = MutableStateFlow(notifPrefsStore.load())
+    val notificationPrefs: StateFlow<NotificationPreferences> = _notificationPrefs.asStateFlow()
+
+    private val _testPushFeedback = MutableStateFlow<String?>(null)
+    val testPushFeedback: StateFlow<String?> = _testPushFeedback.asStateFlow()
+
     private var chatPollingJob: Job? = null
     private var activeAuthJob: Job? = null
     @Volatile
@@ -146,6 +176,7 @@ class OfiYaViewModel(
     private var lastSyncedUserId: String? = null
     private var lastSyncedFcmToken: String? = null
     private var lastUpdateCheckMs: Long = 0L
+    private var lastNotificationPollMs: Long = 0L
     private val routeBackStack = ArrayDeque<NavRoute>()
     private val globalExceptionHandler = ErrorReporter.createCoroutineExceptionHandler(
         screen = "viewmodel",
@@ -154,6 +185,14 @@ class OfiYaViewModel(
 
     init {
         ErrorReporter.init(application)
+        val savedSyncStatus = notifPrefsStore.getLastTokenSyncStatus()
+        if (savedSyncStatus != "idle") {
+            NotificationCenter.updateBackendSyncState(
+                syncState = savedSyncStatus,
+                detail = notifPrefsStore.getLastTokenSyncDetail(),
+                syncedAtMillis = notifPrefsStore.getLastTokenSyncMillis().takeIf { it > 0L }
+            )
+        }
         NotificationCenter.initFcm(application)
         val initialRoute = _currentRoute.value
         if (initialRoute is NavRoute.Chat) {
@@ -181,10 +220,16 @@ class OfiYaViewModel(
             currentUser.collect { user ->
                 if (user != null) {
                     realtimeClient.connect()
+                    NotificationPollJobService.scheduleIfNeeded(getApplication())
                     if (lastSyncedUserId != user.id) {
                         lastSyncedUserId = user.id
                         repository.refreshPublicCatalog()
                         repository.refreshUserWorkspace(user.id, user.role)
+                        pollNotificationsNow(force = true)
+                        val activeToken = NotificationCenter.fcmToken.value
+                        if (activeToken.isNotBlank()) {
+                            syncFcmTokenIfNeeded(activeToken)
+                        }
                         launch {
                             runCatching {
                                 ErrorReporter.uploadPendingErrors(supabaseClient, user.id, user.role)
@@ -194,7 +239,12 @@ class OfiYaViewModel(
                 } else {
                     lastSyncedUserId = null
                     realtimeClient.disconnect()
+                    NotificationPollJobService.cancel(getApplication())
                     repository.clearUserWorkspaceData()
+                    val activeToken = NotificationCenter.fcmToken.value
+                    if (activeToken.isNotBlank()) {
+                        syncFcmTokenIfNeeded(activeToken)
+                    }
                 }
             }
         }
@@ -325,7 +375,10 @@ class OfiYaViewModel(
     }
 
     private fun isAuthenticatedRoute(route: NavRoute): Boolean =
-        route !is NavRoute.Splash && route !is NavRoute.Onboarding && route !is NavRoute.Auth
+        route !is NavRoute.Splash &&
+            route !is NavRoute.LanguagePicker &&
+            route !is NavRoute.Onboarding &&
+            route !is NavRoute.Auth
 
     fun navigateTo(route: NavRoute, clearBackStack: Boolean = false) {
         val current = _currentRoute.value
@@ -367,10 +420,71 @@ class OfiYaViewModel(
         if (_currentRoute.value !is NavRoute.Splash) return
         val next = when {
             currentUser.value != null -> NavRoute.Main
+            !authManager.hasSavedLanguage() -> NavRoute.LanguagePicker
             !hasSeenOnboarding.value -> NavRoute.Onboarding
             else -> NavRoute.Auth
         }
         navigateTo(next)
+    }
+
+    fun completeLanguagePicker(language: AppLanguage) {
+        setLanguage(language)
+        val next = when {
+            currentUser.value != null -> NavRoute.Main
+            !hasSeenOnboarding.value -> NavRoute.Onboarding
+            else -> NavRoute.Auth
+        }
+        navigateTo(next, clearBackStack = true)
+    }
+
+    fun setLanguage(language: AppLanguage) {
+        authManager.setLanguage(language)
+        val user = currentUser.value
+        val activeToken = NotificationCenter.fcmToken.value
+        if (user != null) {
+            viewModelScope.launch(globalExceptionHandler) {
+                repository.syncDeviceLocale(user.id, activeToken, language.code)
+            }
+        }
+    }
+
+    fun setReducedMotion(enabled: Boolean) {
+        authManager.setReducedMotion(enabled)
+    }
+
+    fun loadLandingBaseUrl() {
+        viewModelScope.launch(globalExceptionHandler) {
+            when (val res = v23Client.fetchLandingBaseUrl()) {
+                is V23Result.Ok -> {
+                    _landingBaseUrl.value = res.data.ifBlank { OfiYaV116LandingHelper.DEFAULT_PLACEHOLDER_URL }
+                }
+                is V23Result.Err -> Unit
+            }
+        }
+    }
+
+    fun saveLandingBaseUrl(rawUrl: String, onDone: (Result<String>) -> Unit = {}) {
+        val normalized = OfiYaV116LandingHelper.normalizeBaseUrl(rawUrl)
+        if (!OfiYaV116LandingHelper.isValidLandingBaseUrl(normalized)) {
+            onDone(Result.failure(IllegalArgumentException("invalid_landing_url")))
+            return
+        }
+        viewModelScope.launch(globalExceptionHandler) {
+            _landingSaving.value = true
+            try {
+                when (val res = v23Client.saveLandingBaseUrl(normalized, currentUser.value?.id)) {
+                    is V23Result.Ok -> {
+                        _landingBaseUrl.value = normalized
+                        onDone(Result.success(normalized))
+                    }
+                    is V23Result.Err -> {
+                        onDone(Result.failure(IllegalStateException(res.message)))
+                    }
+                }
+            } finally {
+                _landingSaving.value = false
+            }
+        }
     }
 
     fun onOnboardingFinished() {
@@ -573,15 +687,21 @@ class OfiYaViewModel(
     }
 
     fun syncFcmTokenIfNeeded(token: String) {
-        val user = currentUser.value ?: return
         val clean = token.trim()
         if (clean.isBlank() || clean == "null") return
-        val tokenKey = "${user.id}:$clean"
-        if (user.fcmToken == clean && lastSyncedFcmToken == tokenKey) return
+        val user = currentUser.value
+        val langCode = currentLanguage.value.code
+        if (user == null) {
+            viewModelScope.launch(globalExceptionHandler) {
+                repository.saveFcmTokenToProfile("", clean, langCode)
+            }
+            return
+        }
+        val tokenKey = "${user.id}:$clean:$langCode"
         if (lastSyncedFcmToken == tokenKey) return
         lastSyncedFcmToken = tokenKey
         viewModelScope.launch {
-            val res = repository.saveFcmTokenToProfile(user.id, clean)
+            val res = repository.saveFcmTokenToProfile(user.id, clean, langCode)
             if (res.isSuccess) {
                 authManager.updateFcmToken(clean)
             } else {
@@ -600,41 +720,153 @@ class OfiYaViewModel(
         }
     }
 
+    fun updateNotificationPreferences(newPrefs: NotificationPreferences) {
+        notifPrefsStore.save(newPrefs)
+        _notificationPrefs.value = newPrefs
+        val user = currentUser.value ?: return
+        authManager.toggleNotifications(newPrefs.globalEnabled)
+        viewModelScope.launch(globalExceptionHandler) {
+            val payload = org.json.JSONObject()
+                .put("notifications_opt_out", !newPrefs.globalEnabled)
+                .put("notification_prefs", org.json.JSONObject(notifPrefsStore.toOptOutPayloadJson()))
+                .toString()
+            val res = supabaseClient.patchResult(
+                table = SupabaseConfig.Tables.PROFILES,
+                filterQuery = "id=eq.${user.id}",
+                jsonPayload = payload,
+                requireAuth = true
+            )
+            if (!res.isSuccess && res.statusCode == 400) {
+                supabaseClient.patchResult(
+                    table = SupabaseConfig.Tables.PROFILES,
+                    filterQuery = "id=eq.${user.id}",
+                    jsonPayload = org.json.JSONObject().put("notifications_opt_out", !newPrefs.globalEnabled).toString(),
+                    requireAuth = true
+                )
+            }
+        }
+    }
+
+    fun sendTestNotification() {
+        val lang = currentLanguage.value.code
+        val title = NotificationTemplateHelper.testNotificationTitle(lang)
+        val body = NotificationTemplateHelper.testNotificationBody(lang)
+        val localNotif = OfiYaNotification(
+            userId = currentUser.value?.id.orEmpty(),
+            title = title,
+            body = body,
+            type = OfiYaNotificationTypes.UPDATE_AVAILABLE,
+            category = NotificationCategory.ALERTS.id,
+            locale = lang
+        )
+        NotificationCenter.addNotification(localNotif)
+        NotificationCenter.showLocalNotification(
+            context = getApplication(),
+            title = title,
+            message = body,
+            channelId = NotificationCenter.CHANNEL_ALERTS,
+            type = OfiYaNotificationTypes.SYSTEM
+        )
+
+        val user = currentUser.value
+        if (user == null) {
+            _testPushFeedback.value = "local_only"
+            return
+        }
+        viewModelScope.launch(globalExceptionHandler) {
+            _testPushFeedback.value = "sending"
+            val edgeRes = repository.sendTestPushViaEdgeFunction(
+                userId = user.id,
+                token = NotificationCenter.fcmToken.value,
+                languageCode = lang
+            )
+            _testPushFeedback.value = if (edgeRes.isSuccess) {
+                "edge_ok|${edgeRes.getOrDefault("ok")}"
+            } else {
+                "edge_err|${edgeRes.exceptionOrNull()?.message ?: "error"}"
+            }
+        }
+    }
+
+    fun pollNotificationsNow(force: Boolean = false) {
+        val user = currentUser.value ?: return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastNotificationPollMs < 20_000L) return
+        lastNotificationPollMs = now
+        viewModelScope.launch(globalExceptionHandler) {
+            repository.pollUnreadNotifications(user.id, user.role)
+        }
+    }
+
     fun handleDeepLink(deepLink: PushDeepLink?) {
         if (deepLink == null || currentUser.value == null) return
         viewModelScope.launch {
             currentUser.value?.let { repository.refreshUserWorkspace(it.id, it.role) }
-            when (deepLink.type) {
-                "message" -> {
-                    if (deepLink.requestId.isNotBlank()) {
-                        navigateTo(
-                            NavRoute.Chat(
-                                reqId = deepLink.requestId,
-                                title = deepLink.senderName.ifBlank { "OfiYa" },
-                                phone = deepLink.senderPhone,
-                                peerId = deepLink.craftsmanId
-                            )
+            val role = currentUser.value?.role ?: "client"
+            val dest = NotificationTemplateHelper.resolveDestination(
+                type = deepLink.type,
+                userRole = role,
+                requestId = deepLink.requestId,
+                craftsmanId = deepLink.craftsmanId,
+                searchQuery = deepLink.searchQuery
+            )
+            navigateToNotificationDestination(dest, deepLink.senderName, deepLink.senderPhone)
+        }
+    }
+
+    fun navigateToNotificationDestination(
+        dest: NotificationDestination,
+        fallbackName: String = "",
+        fallbackPhone: String = ""
+    ) {
+        when (dest.routeKey) {
+            "chat" -> {
+                if (dest.requestId.isNotBlank()) {
+                    navigateTo(
+                        NavRoute.Chat(
+                            reqId = dest.requestId,
+                            title = fallbackName.ifBlank { "OfiYa" },
+                            phone = fallbackPhone,
+                            peerId = dest.craftsmanId
                         )
-                    } else {
-                        navigateTo(NavRoute.Conversations)
-                    }
+                    )
+                } else {
+                    navigateTo(NavRoute.Conversations)
                 }
-                "request" -> {
-                    val isPro = currentUser.value?.role == "craftsman"
-                    selectTab(if (isPro) 3 else 2)
+            }
+            "conversations" -> navigateTo(NavRoute.Conversations)
+            "requests" -> {
+                selectTab(if (dest.tabIndex >= 0) dest.tabIndex else if (currentUser.value?.role == "craftsman") 3 else 2)
+                navigateTo(NavRoute.Main)
+            }
+            "craftsman_detail" -> {
+                if (dest.craftsmanId.isNotBlank()) {
+                    navigateTo(NavRoute.CraftsmanDetail(dest.craftsmanId))
+                } else {
+                    selectTab(0)
                     navigateTo(NavRoute.Main)
                 }
-                "subscription" -> {
-                    navigateTo(NavRoute.CraftsmanSubscription)
-                }
-                "support" -> {
-                    selectTab(4)
+            }
+            "search" -> openTradeSearch(dest.searchQuery)
+            "subscription" -> navigateTo(NavRoute.CraftsmanSubscription)
+            "support" -> {
+                selectTab(4)
+                navigateTo(NavRoute.Main)
+            }
+            "admin" -> {
+                if (currentUser.value?.role == "admin") {
+                    selectTab(3)
                     navigateTo(NavRoute.Main)
-                }
-                else -> {
+                } else {
                     navigateTo(NavRoute.Notifications)
                 }
             }
+            "update" -> {
+                checkUpdatesManually()
+                selectTab(4)
+                navigateTo(NavRoute.Main)
+            }
+            else -> navigateTo(NavRoute.Notifications)
         }
     }
 
@@ -666,14 +898,16 @@ class OfiYaViewModel(
         val reqId = request.id.ifBlank { UUID.randomUUID().toString() }
         for (rawUri in localPhotoUris) {
             val uri = runCatching { Uri.parse(rawUri) }.getOrNull() ?: continue
-            val preparedRes = ChatAttachmentHelper.preparePickedPhoto(appCtx, uri)
+            val preparedRes = withContext(Dispatchers.IO) {
+                ChatAttachmentHelper.preparePickedPhoto(appCtx, uri)
+            }
             val prepared = preparedRes.getOrNull()
             if (prepared == null || prepared.bytes.isEmpty()) {
                 return Result.failure(IllegalStateException("ERR_PHOTO_PREPARE_FAILED"))
             }
-            val path = "bookings/$reqId/${UUID.randomUUID()}.jpg"
+            val path = "$reqId/${UUID.randomUUID()}.jpg"
             val upRes = repository.uploadImageAttachment(
-                bucket = "chat-attachments",
+                bucket = SupabaseConfig.Buckets.BOOKING_PHOTOS,
                 objectPath = path,
                 bytes = prepared.bytes,
                 mimeType = prepared.mimeType
@@ -763,7 +997,7 @@ class OfiYaViewModel(
         val user = currentUser.value ?: return Result.failure(IllegalStateException("not_authenticated"))
         val objectPath = "$requestId/${UUID.randomUUID()}.jpg"
         val uploadRes = repository.uploadImageAttachment(
-            bucket = "chat-attachments",
+            bucket = SupabaseConfig.Buckets.CHAT_PHOTOS,
             objectPath = objectPath,
             bytes = photo.bytes,
             mimeType = photo.mimeType
@@ -788,7 +1022,7 @@ class OfiYaViewModel(
     suspend fun uploadPortfolioPhoto(craftsmanId: String, photo: PreparedPhotoAttachment): Result<Unit> {
         val objectPath = "$craftsmanId/${UUID.randomUUID()}.jpg"
         val uploadRes = repository.uploadImageAttachment(
-            bucket = "portfolio-images",
+            bucket = SupabaseConfig.Buckets.PORTFOLIO,
             objectPath = objectPath,
             bytes = photo.bytes,
             mimeType = photo.mimeType
@@ -930,8 +1164,14 @@ class OfiYaViewModel(
 
     suspend fun replyToSupportTicket(ticketId: String, body: String): Result<Unit> {
         val user = currentUser.value ?: return Result.failure(IllegalStateException("not_authenticated"))
+        val localizedFallback = when (currentLanguage.value) {
+            AppLanguage.CA -> "Usuari"
+            AppLanguage.EN -> "User"
+            AppLanguage.FR -> "Utilisateur"
+            AppLanguage.ES -> "Usuario"
+        }
         val reply = SupportTicketReply(
-            authorName = user.displayName.ifBlank { user.email.substringBefore("@").ifBlank { "Usuario" } },
+            authorName = user.displayName.ifBlank { user.email.substringBefore("@").ifBlank { localizedFallback } },
             authorRole = if (user.role == "admin") "admin" else "user",
             body = body.trim()
         )
@@ -943,9 +1183,9 @@ class OfiYaViewModel(
     suspend fun uploadSupportPhoto(photo: PreparedPhotoAttachment): Result<String> {
         val uid = currentUser.value?.id.orEmpty()
         if (uid.isBlank()) return Result.failure(IllegalStateException("not_authenticated"))
-        val objectPath = "support/$uid/${UUID.randomUUID()}.jpg"
+        val objectPath = "$uid/support/${UUID.randomUUID()}.jpg"
         return repository.uploadImageAttachment(
-            bucket = "chat-attachments",
+            bucket = SupabaseConfig.Buckets.CHAT_PHOTOS,
             objectPath = objectPath,
             bytes = photo.bytes,
             mimeType = photo.mimeType
@@ -992,6 +1232,31 @@ class OfiYaViewModel(
         }
     }
 
+    suspend fun fetchAdminSubscriptionsForAdmin(): Result<List<AdminSubscriptionEntry>> {
+        return when (val res = v23Client.fetchAdminSubscriptions()) {
+            is V23Result.Ok -> Result.success(res.data)
+            is V23Result.Err -> Result.failure(IllegalStateException("${res.statusCode}:${res.message}"))
+        }
+    }
+
+    suspend fun updateAdminSubscriptionForAdmin(entry: AdminSubscriptionEntry, newStatus: String): Result<Unit> {
+        val actorId = currentUser.value?.id.orEmpty()
+        return when (val res = v23Client.updateSubscriptionAdminStatus(entry, newStatus, actorId)) {
+            is V23Result.Ok -> {
+                refreshAll()
+                Result.success(Unit)
+            }
+            is V23Result.Err -> Result.failure(IllegalStateException("${res.statusCode}:${res.message}"))
+        }
+    }
+
+    suspend fun fetchAdminAppVersionsForAdmin(): Result<List<AdminAppVersionEntry>> {
+        return when (val res = v23Client.fetchAdminAppVersions()) {
+            is V23Result.Ok -> Result.success(res.data)
+            is V23Result.Err -> Result.failure(IllegalStateException("${res.statusCode}:${res.message}"))
+        }
+    }
+
     fun resolveSupportTicket(ticketId: String) {
         viewModelScope.launch {
             val res = repository.resolveSupportTicket(ticketId)
@@ -1024,6 +1289,7 @@ class OfiYaViewModel(
     private fun persistRoute(route: NavRoute) {
         when (route) {
             is NavRoute.Splash -> savedStateHandle[KEY_ROUTE_TYPE] = "splash"
+            is NavRoute.LanguagePicker -> savedStateHandle[KEY_ROUTE_TYPE] = "language_picker"
             is NavRoute.Onboarding -> savedStateHandle[KEY_ROUTE_TYPE] = "onboarding"
             is NavRoute.Auth -> savedStateHandle[KEY_ROUTE_TYPE] = "auth"
             is NavRoute.Main -> savedStateHandle[KEY_ROUTE_TYPE] = "main"
@@ -1058,6 +1324,7 @@ class OfiYaViewModel(
 
     private fun restoreSavedRoute(): NavRoute {
         return when (savedStateHandle.get<String>(KEY_ROUTE_TYPE)) {
+            "language_picker" -> NavRoute.LanguagePicker
             "onboarding" -> NavRoute.Onboarding
             "auth" -> NavRoute.Auth
             "main" -> NavRoute.Main

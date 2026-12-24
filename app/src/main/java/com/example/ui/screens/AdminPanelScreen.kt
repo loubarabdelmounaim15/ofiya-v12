@@ -1,8 +1,16 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,10 +25,16 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -35,7 +49,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,27 +60,34 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.EuCountries
+import com.example.data.SupabaseV23Client
 import com.example.data.TradeCatalog
+import com.example.data.V23Result
 import com.example.localization.LocalLanguage
 import com.example.localization.LocalStrings
-import androidx.compose.runtime.LaunchedEffect
+import com.example.model.AdminAppVersionEntry
+import com.example.model.AdminSubscriptionEntry
 import com.example.model.CraftType
 import com.example.model.Craftsman
 import com.example.model.ErrorReportEntry
 import com.example.model.ModerationReport
+import com.example.model.PushCampaign
 import com.example.model.ServiceRequest
 import com.example.model.SupportTicket
 import com.example.model.UserAccount
 import com.example.ui.components.AnimatedCraftIcon
 import com.example.ui.components.CsvExportActionCard
 import com.example.ui.components.OfiYaBrandLogo
+import com.example.ui.components.QrCodeImage
 import com.example.v5.AdminAnalyticsAggregator
+import com.example.v5.OfiYaV116LandingHelper
 import com.example.v5.SupportTicketHelper
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
@@ -81,9 +104,10 @@ import com.example.ui.theme.Cream50
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusWarning
+import java.util.Locale
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AdminPanelScreen(
     craftsmen: List<Craftsman>,
@@ -92,6 +116,10 @@ fun AdminPanelScreen(
     moderationReports: List<ModerationReport> = emptyList(),
     allRequests: List<ServiceRequest> = emptyList(),
     openDisputesCount: Int = 0,
+    landingBaseUrl: String = OfiYaV116LandingHelper.DEFAULT_PLACEHOLDER_URL,
+    landingSaving: Boolean = false,
+    onRefreshLandingConfig: () -> Unit = {},
+    onSaveLandingBaseUrl: (String, (Result<String>) -> Unit) -> Unit = { _, _ -> },
     onVerifyCraftsman: (craftsmanId: String, verified: Boolean) -> Unit,
     onResolveTicket: (ticketId: String) -> Unit = {},
     onReplyToTicket: suspend (ticketId: String, body: String) -> Result<Unit> = { _, _ -> Result.success(Unit) },
@@ -99,8 +127,16 @@ fun AdminPanelScreen(
     onOpenAdminQueues: () -> Unit = {},
     onFetchErrorReports: (suspend () -> Result<List<ErrorReportEntry>>)? = null,
     onUpdateErrorStatus: (suspend (fingerprint: String, newStatus: String) -> Result<Unit>)? = null,
+    v23Client: SupabaseV23Client? = null,
+    currentUserId: String = "",
+    testPushFeedback: String? = null,
+    onSendTestPush: () -> Unit = {},
+    onFetchAdminSubscriptions: (suspend () -> Result<List<AdminSubscriptionEntry>>)? = null,
+    onUpdateAdminSubscription: (suspend (AdminSubscriptionEntry, String) -> Result<Unit>)? = null,
+    onFetchAdminAppVersions: (suspend () -> Result<List<AdminAppVersionEntry>>)? = null,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val strings = LocalStrings.current
     val currentLanguage = LocalLanguage.current
     val scope = rememberCoroutineScope()
@@ -112,14 +148,66 @@ fun AdminPanelScreen(
     var errorReportsFailed by remember { mutableStateOf(false) }
     var errorStatusUpdatingFp by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(selectedTab, onFetchErrorReports) {
-        if (selectedTab == "errors" && onFetchErrorReports != null) {
-            errorReportsLoading = true
-            errorReportsFailed = false
-            val res = onFetchErrorReports()
-            errorReportsLoading = false
-            res.onSuccess { errorReports = it }
-                .onFailure { errorReportsFailed = true }
+    var userSearchQuery by remember { mutableStateOf("") }
+    var userRoleFilter by remember { mutableStateOf("all") }
+    var selectedUserDetail by remember { mutableStateOf<UserAccount?>(null) }
+    var bookingStatusFilter by remember { mutableStateOf("all") }
+    var selectedBookingDetail by remember { mutableStateOf<ServiceRequest?>(null) }
+
+    var adminSubscriptions by remember { mutableStateOf<List<AdminSubscriptionEntry>>(emptyList()) }
+    var adminSubLoading by remember { mutableStateOf(false) }
+    var adminSubError by remember { mutableStateOf<String?>(null) }
+    var updatingSubId by remember { mutableStateOf<String?>(null) }
+
+    var marketingCampaigns by remember { mutableStateOf<List<PushCampaign>>(emptyList()) }
+    var adminAppVersions by remember { mutableStateOf<List<AdminAppVersionEntry>>(emptyList()) }
+    var appVersionsLoading by remember { mutableStateOf(false) }
+    var appVersionsError by remember { mutableStateOf<String?>(null) }
+
+    var landingUrlDraft by remember(landingBaseUrl) {
+        mutableStateOf(
+            if (OfiYaV116LandingHelper.isValidLandingBaseUrl(landingBaseUrl)) landingBaseUrl else ""
+        )
+    }
+    var landingCityDraft by remember { mutableStateOf("") }
+    var landingTradeDraft by remember { mutableStateOf("") }
+    var landingFeedback by remember { mutableStateOf<String?>(null) }
+    var landingFeedbackIsError by remember { mutableStateOf(false) }
+    var activeQrVariant by remember { mutableStateOf<OfiYaV116LandingHelper.LandingVariant?>(null) }
+
+    LaunchedEffect(selectedTab, onFetchErrorReports, onFetchAdminSubscriptions, onFetchAdminAppVersions, v23Client) {
+        when (selectedTab) {
+            "errors" -> if (onFetchErrorReports != null) {
+                errorReportsLoading = true
+                errorReportsFailed = false
+                val res = onFetchErrorReports()
+                errorReportsLoading = false
+                res.onSuccess { errorReports = it }
+                    .onFailure { errorReportsFailed = true }
+            }
+            "landing_pages" -> onRefreshLandingConfig()
+            "subscriptions" -> if (onFetchAdminSubscriptions != null) {
+                adminSubLoading = true
+                adminSubError = null
+                val res = onFetchAdminSubscriptions()
+                adminSubLoading = false
+                res.onSuccess { adminSubscriptions = it }
+                    .onFailure { adminSubError = it.message }
+            }
+            "marketing" -> if (v23Client != null) {
+                when (val r = v23Client.fetchPushCampaigns()) {
+                    is V23Result.Ok -> marketingCampaigns = r.data
+                    is V23Result.Err -> Unit
+                }
+            }
+            "config" -> if (onFetchAdminAppVersions != null) {
+                appVersionsLoading = true
+                appVersionsError = null
+                val res = onFetchAdminAppVersions()
+                appVersionsLoading = false
+                res.onSuccess { adminAppVersions = it }
+                    .onFailure { appVersionsError = it.message }
+            }
         }
     }
     val analytics = remember(users, craftsmen, allRequests, supportTickets, moderationReports, openDisputesCount) {
@@ -369,6 +457,56 @@ fun AdminPanelScreen(
                     )
                 )
             }
+            item {
+                FilterChip(
+                    selected = selectedTab == "bookings",
+                    onClick = { selectedTab = "bookings" },
+                    label = { Text("${strings.adminTabBookings} (${allRequests.size})", fontSize = 12.sp, maxLines = 1, softWrap = false) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = AmberPrimary,
+                        selectedLabelColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("admin_tab_bookings")
+                )
+            }
+            if (v23Client != null) {
+                item {
+                    FilterChip(
+                        selected = selectedTab == "marketing",
+                        onClick = { selectedTab = "marketing" },
+                        label = { Text(strings.adminTabMarketing, fontSize = 12.sp, maxLines = 1, softWrap = false) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = AmberPrimary,
+                            selectedLabelColor = Color.White
+                        ),
+                        modifier = Modifier.testTag("admin_tab_marketing")
+                    )
+                }
+            }
+            item {
+                FilterChip(
+                    selected = selectedTab == "config",
+                    onClick = { selectedTab = "config" },
+                    label = { Text(strings.adminTabConfig, fontSize = 12.sp, maxLines = 1, softWrap = false) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = AmberPrimary,
+                        selectedLabelColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("admin_tab_config")
+                )
+            }
+            item {
+                FilterChip(
+                    selected = selectedTab == "landing_pages",
+                    onClick = { selectedTab = "landing_pages" },
+                    label = { Text(strings.adminTabLandingPages, fontSize = 12.sp, maxLines = 1, softWrap = false) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = AmberPrimary,
+                        selectedLabelColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("admin_tab_landing_pages")
+                )
+            }
             if (onFetchErrorReports != null) {
                 item {
                     FilterChip(
@@ -471,115 +609,138 @@ fun AdminPanelScreen(
                     }
                 }
                 "users" -> {
-                    if (users.isEmpty()) {
-                        item { EmptyStateText(strings.emptyUsersLabel) }
+                    adminUsersTabContent(
+                        users = users,
+                        searchQuery = userSearchQuery,
+                        roleFilter = userRoleFilter,
+                        strings = strings,
+                        onSearchChange = { userSearchQuery = it },
+                        onRoleFilterChange = { userRoleFilter = it },
+                        onUserClick = { selectedUserDetail = it }
+                    )
+                }
+                "bookings" -> {
+                    adminBookingsTabContent(
+                        requests = allRequests,
+                        statusFilter = bookingStatusFilter,
+                        strings = strings,
+                        onStatusFilterChange = { bookingStatusFilter = it },
+                        onBookingClick = { selectedBookingDetail = it }
+                    )
+                }
+                "subscriptions" -> {
+                    adminSubscriptionsTabContent(
+                        craftsmen = craftsmen,
+                        queueEntries = adminSubscriptions,
+                        isLoading = adminSubLoading,
+                        errorMessage = adminSubError,
+                        updatingId = updatingSubId,
+                        strings = strings,
+                        onRetry = {
+                            val fetcher = onFetchAdminSubscriptions ?: return@adminSubscriptionsTabContent
+                            scope.launch {
+                                adminSubLoading = true
+                                adminSubError = null
+                                val res = fetcher()
+                                adminSubLoading = false
+                                res.onSuccess { adminSubscriptions = it }
+                                    .onFailure { adminSubError = it.message }
+                            }
+                        },
+                        onApprove = { entry ->
+                            val updater = onUpdateAdminSubscription ?: return@adminSubscriptionsTabContent
+                            scope.launch {
+                                updatingSubId = entry.id
+                                val res = updater(entry, "active")
+                                updatingSubId = null
+                                if (res.isSuccess) {
+                                    adminSubscriptions = adminSubscriptions.map {
+                                        if (it.id == entry.id) it.copy(status = "active", hasActiveSubscription = true) else it
+                                    }
+                                } else {
+                                    adminSubError = res.exceptionOrNull()?.message
+                                }
+                            }
+                        },
+                        onReject = { entry ->
+                            val updater = onUpdateAdminSubscription ?: return@adminSubscriptionsTabContent
+                            scope.launch {
+                                updatingSubId = entry.id
+                                val res = updater(entry, "rejected")
+                                updatingSubId = null
+                                if (res.isSuccess) {
+                                    adminSubscriptions = adminSubscriptions.map {
+                                        if (it.id == entry.id) it.copy(status = "rejected", hasActiveSubscription = false) else it
+                                    }
+                                } else {
+                                    adminSubError = res.exceptionOrNull()?.message
+                                }
+                            }
+                        }
+                    )
+                }
+                "marketing" -> if (v23Client != null) {
+                    item(key = "admin_marketing_composer") {
+                        AdminMarketingComposerCard(
+                            v23Client = v23Client,
+                            actorId = currentUserId,
+                            strings = strings,
+                            onCampaignCreated = {
+                                scope.launch {
+                                    when (val r = v23Client.fetchPushCampaigns()) {
+                                        is V23Result.Ok -> marketingCampaigns = r.data
+                                        is V23Result.Err -> Unit
+                                    }
+                                }
+                            }
+                        )
+                    }
+                    if (marketingCampaigns.isEmpty()) {
+                        item(key = "admin_marketing_empty") { EmptyStateText(strings.emptyCampaigns) }
                     } else {
-                        items(users, key = { it.id }) { user ->
+                        items(marketingCampaigns, key = { "mkt_${it.id}" }) { c ->
                             Card(
                                 shape = RoundedCornerShape(14.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Person,
-                                        contentDescription = null,
-                                        tint = AmberPrimary,
-                                        modifier = Modifier.size(28.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = user.displayName,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "${user.email} • ${user.city} (${user.postalCode})",
-                                            fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = AmberContainer
-                                    ) {
-                                        Text(
-                                            text = user.role.uppercase(),
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = AmberDark,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                        )
-                                    }
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(c.title, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(c.body, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    val filterSummary = listOfNotNull(
+                                        c.audience.uppercase(Locale.ROOT),
+                                        c.targetCity.takeIf { it.isNotBlank() },
+                                        c.targetTrade.takeIf { it.isNotBlank() },
+                                        c.status.uppercase(Locale.ROOT)
+                                    ).joinToString(" · ")
+                                    Text(filterSummary, fontSize = 11.sp, color = AmberDark, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
                     }
                 }
-                "subscriptions" -> {
-                    if (craftsmen.isEmpty()) {
-                        item { EmptyStateText(strings.emptyQueueLabel) }
-                    } else {
-                        items(craftsmen, key = { it.id }) { craftsman ->
-                            Card(
-                                shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
-                                    Text(
-                                        text = craftsman.name,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    val isProActive = craftsman.isProAccessAllowed()
-                                    val subBadgeText = when {
-                                        craftsman.subscriptionStatus == "active" && isProActive -> strings.paidPlanActiveStatus
-                                        craftsman.subscriptionStatus == "trial" && isProActive ->
-                                            "${strings.trialDaysLeftPrefix}${craftsman.trialDaysRemaining}${strings.trialDaysLeftSuffix}"
-                                        craftsman.subscriptionStatus == "expired" -> strings.trialExpiredStatus
-                                        else -> strings.subscriptionPausedStatus
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (isProActive) AmberContainer else MaterialTheme.colorScheme.surfaceVariant
-                                    ) {
-                                        Text(
-                                            text = subBadgeText,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isProActive) AmberDark else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = "${strings.ibanLabel}: ${if (craftsman.iban.isNotBlank()) craftsman.iban else strings.ibanPlaceholder}",
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                "config" -> {
+                    adminConfigTabContent(
+                        versions = adminAppVersions,
+                        isLoading = appVersionsLoading,
+                        errorMessage = appVersionsError,
+                        testPushFeedback = testPushFeedback,
+                        strings = strings,
+                        onRefreshVersions = {
+                            val fetcher = onFetchAdminAppVersions ?: return@adminConfigTabContent
+                            scope.launch {
+                                appVersionsLoading = true
+                                appVersionsError = null
+                                val res = fetcher()
+                                appVersionsLoading = false
+                                res.onSuccess { adminAppVersions = it }
+                                    .onFailure { appVersionsError = it.message }
                             }
-                        }
-                    }
+                        },
+                        onSendTestPush = onSendTestPush,
+                        onOpenAdminQueues = onOpenAdminQueues
+                    )
                 }
                 "tickets" -> {
                     item(key = "tickets_status_filter") {
@@ -1114,7 +1275,373 @@ fun AdminPanelScreen(
                         }
                     }
                 }
+                "landing_pages" -> {
+                    val isBaseConfigured = OfiYaV116LandingHelper.isValidLandingBaseUrl(landingBaseUrl)
+                    val variants = OfiYaV116LandingHelper.generateVariants(
+                        baseUrl = landingBaseUrl,
+                        cityInput = landingCityDraft,
+                        tradeInput = landingTradeDraft
+                    )
+                    item(key = "landing_config_card") {
+                        Card(
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = strings.landingSectionTitle,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                OutlinedTextField(
+                                    value = landingUrlDraft,
+                                    onValueChange = {
+                                        landingUrlDraft = it
+                                        landingFeedback = null
+                                    },
+                                    label = { Text(strings.landingBaseUrlLabel, fontSize = 12.sp) },
+                                    placeholder = { Text(strings.landingBaseUrlPlaceholder, fontSize = 12.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("landing_base_url_input")
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = landingCityDraft,
+                                        onValueChange = { landingCityDraft = it },
+                                        label = { Text(strings.landingCityFilterLabel, fontSize = 11.sp) },
+                                        placeholder = { Text(strings.landingCityFilterHint, fontSize = 11.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("landing_city_input")
+                                    )
+                                    OutlinedTextField(
+                                        value = landingTradeDraft,
+                                        onValueChange = { landingTradeDraft = it },
+                                        label = { Text(strings.landingTradeFilterLabel, fontSize = 11.sp) },
+                                        placeholder = { Text(strings.landingTradeFilterHint, fontSize = 11.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("landing_trade_input")
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        val norm = OfiYaV116LandingHelper.normalizeBaseUrl(landingUrlDraft)
+                                        if (!OfiYaV116LandingHelper.isValidLandingBaseUrl(norm)) {
+                                            landingFeedback = strings.landingUrlInvalidError
+                                            landingFeedbackIsError = true
+                                        } else {
+                                            onSaveLandingBaseUrl(norm) { res ->
+                                                res.onSuccess {
+                                                    landingFeedback = strings.landingUrlSavedMsg
+                                                    landingFeedbackIsError = false
+                                                }.onFailure {
+                                                    landingFeedback = strings.errorSaveFailed
+                                                    landingFeedbackIsError = true
+                                                }
+                                            }
+                                        }
+                                    },
+                                    enabled = !landingSaving,
+                                    colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("landing_save_url_btn")
+                                ) {
+                                    if (landingSaving) {
+                                        CircularProgressIndicator(
+                                            color = Color.White,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    } else {
+                                        Text(
+                                            text = strings.landingSaveUrlBtn,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                if (!landingFeedback.isNullOrBlank()) {
+                                    Text(
+                                        text = landingFeedback.orEmpty(),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (landingFeedbackIsError) StatusError else StatusSuccess
+                                    )
+                                }
+                                if (!isBaseConfigured) {
+                                    Surface(
+                                        color = StatusWarning.copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, StatusWarning),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("landing_placeholder_warning")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Warning,
+                                                contentDescription = null,
+                                                tint = StatusWarning,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = strings.landingConfigWarningBanner,
+                                                fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    items(
+                        variants,
+                        key = { "${it.langCode}_${it.audience}" }
+                    ) { variant ->
+                        Card(
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("landing_variant_${variant.langCode}_${variant.audience}")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(shape = RoundedCornerShape(6.dp), color = AmberContainer) {
+                                        Text(
+                                            text = variant.languageChipLabel,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AmberDark,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                                        Text(
+                                            text = variant.audienceChipLabel,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = variant.craftedTitle,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = variant.qrCaption,
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = variant.url,
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(8.dp)
+                                    )
+                                }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            cm?.setPrimaryClip(ClipData.newPlainText(variant.craftedTitle, variant.url))
+                                            Toast.makeText(context, strings.landingCopiedMsg, Toast.LENGTH_SHORT).show()
+                                        },
+                                        enabled = isBaseConfigured,
+                                        modifier = Modifier.height(48.dp)
+                                    ) {
+                                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(strings.landingCopyBtn, fontSize = 12.sp)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val waUri = Uri.parse("https://wa.me/?text=${Uri.encode(variant.shareMessage)}")
+                                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, waUri)) }
+                                        },
+                                        enabled = isBaseConfigured,
+                                        modifier = Modifier.height(48.dp)
+                                    ) {
+                                        Text(strings.landingWhatsappBtn, fontSize = 12.sp, color = StatusSuccess, fontWeight = FontWeight.Bold)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_SUBJECT, variant.craftedTitle)
+                                                putExtra(Intent.EXTRA_TEXT, variant.shareMessage)
+                                            }
+                                            runCatching {
+                                                context.startActivity(Intent.createChooser(sendIntent, strings.landingShareSheetTitle))
+                                            }
+                                        },
+                                        enabled = isBaseConfigured,
+                                        modifier = Modifier.height(48.dp)
+                                    ) {
+                                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(strings.landingShareBtn, fontSize = 12.sp)
+                                    }
+                                    Button(
+                                        onClick = { activeQrVariant = variant },
+                                        enabled = isBaseConfigured,
+                                        colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("landing_qr_btn_${variant.langCode}_${variant.audience}")
+                                    ) {
+                                        Icon(Icons.Default.QrCode2, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(strings.landingQrBtn, fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(variant.url)))
+                                            }
+                                        },
+                                        enabled = isBaseConfigured,
+                                        modifier = Modifier.height(48.dp)
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(strings.landingPreviewBtn, fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
+        }
+
+        val qrVariant = activeQrVariant
+        if (qrVariant != null) {
+            AlertDialog(
+                onDismissRequest = { activeQrVariant = null },
+                title = {
+                    Text(
+                        text = "${strings.landingQrDialogTitle} · ${qrVariant.langCode.uppercase()}",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                },
+                text = {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = qrVariant.craftedTitle,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        QrCodeImage(
+                            payload = qrVariant.url,
+                            contentDescriptionText = qrVariant.craftedTitle,
+                            size = 220.dp,
+                            modifier = Modifier.testTag("landing_qr_dialog_image")
+                        )
+                        Text(
+                            text = qrVariant.qrCaption,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = qrVariant.url,
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, qrVariant.craftedTitle)
+                                putExtra(Intent.EXTRA_TEXT, qrVariant.shareMessage)
+                            }
+                            runCatching {
+                                context.startActivity(Intent.createChooser(sendIntent, strings.landingShareSheetTitle))
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary)
+                    ) {
+                        Text(strings.landingShareBtn, color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { activeQrVariant = null }) {
+                        Text(strings.close)
+                    }
+                }
+            )
+        }
+
+        val userForDialog = selectedUserDetail
+        if (userForDialog != null) {
+            val linkedCraftsman = craftsmen.firstOrNull { it.userId == userForDialog.id || it.id == userForDialog.id }
+            AdminUserDetailDialog(
+                user = userForDialog,
+                linkedCraftsman = linkedCraftsman,
+                strings = strings,
+                onVerifyCraftsman = onVerifyCraftsman,
+                onDismiss = { selectedUserDetail = null }
+            )
+        }
+
+        val bookingForDialog = selectedBookingDetail
+        if (bookingForDialog != null) {
+            AdminBookingDetailDialog(
+                request = bookingForDialog,
+                strings = strings,
+                onDismiss = { selectedBookingDetail = null }
+            )
         }
     }
 }

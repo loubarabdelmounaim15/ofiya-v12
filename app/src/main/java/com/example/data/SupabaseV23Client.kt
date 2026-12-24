@@ -1,6 +1,8 @@
 package com.example.data
 
+import com.example.model.AdminAppVersionEntry
 import com.example.model.AdminAuditLog
+import com.example.model.AdminSubscriptionEntry
 import com.example.model.DisputeItem
 import com.example.model.ErrorReportEntry
 import com.example.model.MaintenanceReminder
@@ -413,30 +415,130 @@ class SupabaseV23Client(
     }
 
     suspend fun fetchPushCampaigns(): V23Result<List<PushCampaign>> {
-        val res = client.getResult(SupabaseConfig.Tables.PUSH_CAMPAIGNS, "select=*&limit=30", requireAuth = true)
+        val res = client.getResult(SupabaseConfig.Tables.PUSH_CAMPAIGNS, "select=*&order=created_at.desc&limit=50", requireAuth = true)
         if (!res.isSuccess) return reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
         return V23Result.Ok(mapRows(res.body) { o ->
             PushCampaign(
                 id = o.optClean("id"),
-                title = o.optClean("title"),
-                body = o.optClean("body"),
+                title = o.optClean("title").ifBlank { o.optClean("title_es") },
+                body = o.optClean("body").ifBlank { o.optClean("body_es") },
                 audience = o.optClean("audience", "all"),
                 status = o.optClean("status", "draft"),
-                createdAt = o.optClean("created_at")
+                createdAt = o.optClean("created_at"),
+                titleEs = o.optClean("title_es").ifBlank { o.optClean("title") },
+                titleCa = o.optClean("title_ca"),
+                titleEn = o.optClean("title_en"),
+                titleFr = o.optClean("title_fr"),
+                bodyEs = o.optClean("body_es").ifBlank { o.optClean("body") },
+                bodyCa = o.optClean("body_ca"),
+                bodyEn = o.optClean("body_en"),
+                bodyFr = o.optClean("body_fr"),
+                targetCity = o.optClean("target_city"),
+                targetTrade = o.optClean("target_trade"),
+                scheduledAt = o.optClean("scheduled_at"),
+                deepLink = o.optClean("deep_link"),
+                notificationType = o.optClean("notification_type", "marketing")
             )
         })
     }
 
-    suspend fun createPushCampaign(title: String, body: String, audience: String): V23Result<Unit> {
-        val payload = JSONObject().apply {
+    suspend fun createPushCampaign(
+        title: String,
+        body: String,
+        audience: String,
+        titleEs: String = title,
+        titleCa: String = "",
+        titleEn: String = "",
+        titleFr: String = "",
+        bodyEs: String = body,
+        bodyCa: String = "",
+        bodyEn: String = "",
+        bodyFr: String = "",
+        targetCity: String = "",
+        targetTrade: String = "",
+        scheduledAt: String = "",
+        deepLink: String = "",
+        notificationType: String = "marketing",
+        sendNow: Boolean = false,
+        actorId: String = ""
+    ): V23Result<String> {
+        val status = when {
+            sendNow -> "sending"
+            scheduledAt.isNotBlank() -> "scheduled"
+            else -> "draft"
+        }
+        val richPayload = JSONObject().apply {
             put("title", title.trim())
             put("body", body.trim())
             put("audience", audience)
-            put("status", "draft")
+            put("status", status)
+            put("title_es", titleEs.trim().ifBlank { title.trim() })
+            if (titleCa.isNotBlank()) put("title_ca", titleCa.trim())
+            if (titleEn.isNotBlank()) put("title_en", titleEn.trim())
+            if (titleFr.isNotBlank()) put("title_fr", titleFr.trim())
+            put("body_es", bodyEs.trim().ifBlank { body.trim() })
+            if (bodyCa.isNotBlank()) put("body_ca", bodyCa.trim())
+            if (bodyEn.isNotBlank()) put("body_en", bodyEn.trim())
+            if (bodyFr.isNotBlank()) put("body_fr", bodyFr.trim())
+            if (targetCity.isNotBlank()) put("target_city", targetCity.trim())
+            if (targetTrade.isNotBlank()) put("target_trade", targetTrade.trim())
+            if (scheduledAt.isNotBlank()) put("scheduled_at", scheduledAt.trim())
+            if (deepLink.isNotBlank()) put("deep_link", deepLink.trim())
+            if (notificationType.isNotBlank()) put("notification_type", notificationType.trim())
         }.toString()
-        val res = client.postResult(SupabaseConfig.Tables.PUSH_CAMPAIGNS, payload, requireAuth = true)
-        return if (res.isSuccess) V23Result.Ok(Unit)
-        else reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
+
+        var res = client.postResult(SupabaseConfig.Tables.PUSH_CAMPAIGNS, richPayload, requireAuth = true)
+        if (!res.isSuccess && res.statusCode == 400) {
+            val minimalPayload = JSONObject().apply {
+                put("title", title.trim())
+                put("body", body.trim())
+                put("audience", audience)
+                put("status", if (sendNow) "queued" else "draft")
+            }.toString()
+            res = client.postResult(SupabaseConfig.Tables.PUSH_CAMPAIGNS, minimalPayload, requireAuth = true)
+        }
+        if (!res.isSuccess) {
+            return reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
+        }
+
+        val createdId = runCatching { JSONArray(res.body.orEmpty()).optJSONObject(0)?.optString("id") }.getOrNull().orEmpty()
+        if (sendNow) {
+            val pushPayload = JSONObject().apply {
+                put("type", notificationType.ifBlank { "marketing" })
+                put("audience", audience)
+                if (targetCity.isNotBlank()) put("city", targetCity.trim())
+                if (targetTrade.isNotBlank()) put("trade", targetTrade.trim())
+                put("title", title.trim())
+                put("body", body.trim())
+                put("title_es", titleEs.trim().ifBlank { title.trim() })
+                if (titleCa.isNotBlank()) put("title_ca", titleCa.trim())
+                if (titleEn.isNotBlank()) put("title_en", titleEn.trim())
+                if (titleFr.isNotBlank()) put("title_fr", titleFr.trim())
+                put("body_es", bodyEs.trim().ifBlank { body.trim() })
+                if (bodyCa.isNotBlank()) put("body_ca", bodyCa.trim())
+                if (bodyEn.isNotBlank()) put("body_en", bodyEn.trim())
+                if (bodyFr.isNotBlank()) put("body_fr", bodyFr.trim())
+                if (deepLink.isNotBlank()) put("deepLink", deepLink.trim())
+            }.toString()
+            val edgeRes = client.invokeEdgeFunctionResult(SupabaseOfiYaRepository.CANONICAL_PUSH_FUNCTION, pushPayload, requireAuth = true)
+            val nextStatus = if (edgeRes.isSuccess) "sent" else "queued"
+            if (createdId.isNotBlank()) {
+                updatePushCampaignStatus(createdId, nextStatus)
+            }
+            if (actorId.isNotBlank()) {
+                createAuditLog(actorId, "dispatch_push_campaign", SupabaseConfig.Tables.PUSH_CAMPAIGNS, "$audience:$nextStatus")
+            }
+            return if (edgeRes.isSuccess) {
+                val sent = runCatching { JSONObject(edgeRes.body.orEmpty()).optInt("sent", 0) }.getOrDefault(0)
+                V23Result.Ok("sent:$sent")
+            } else {
+                V23Result.Ok("queued:${edgeRes.statusCode}")
+            }
+        }
+        if (actorId.isNotBlank()) {
+            createAuditLog(actorId, "create_push_campaign", SupabaseConfig.Tables.PUSH_CAMPAIGNS, "$audience:$status")
+        }
+        return V23Result.Ok(status)
     }
 
     suspend fun updateVerificationSubmissionStatus(id: String, status: String): V23Result<Unit> {
@@ -568,5 +670,146 @@ class SupabaseV23Client(
         )
         return if (res.isSuccess) V23Result.Ok(Unit)
         else reportErr(res, "ERR_ERROR_STATUS_${res.statusCode}")
+    }
+
+    suspend fun fetchLandingBaseUrl(): V23Result<String> {
+        val res = client.getResult(
+            SupabaseConfig.Tables.APP_CONFIG,
+            "key=eq.landing_base_url&select=value&limit=1",
+            requireAuth = false
+        )
+        if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        val first = mapRows(res.body) { o -> o.optClean("value") }.firstOrNull().orEmpty()
+        return V23Result.Ok(first)
+    }
+
+    suspend fun saveLandingBaseUrl(baseUrl: String, actorId: String? = null): V23Result<Unit> {
+        val clean = com.example.v5.OfiYaV116LandingHelper.normalizeBaseUrl(baseUrl)
+        if (!com.example.v5.OfiYaV116LandingHelper.isValidLandingBaseUrl(clean)) {
+            return V23Result.Err("Invalid landing base URL", 400)
+        }
+        val payload = JSONObject().apply {
+            put("key", "landing_base_url")
+            put("value", clean)
+            if (!actorId.isNullOrBlank()) put("updated_by", actorId)
+        }.toString()
+        val res = client.postResult(
+            table = SupabaseConfig.Tables.APP_CONFIG,
+            jsonPayload = payload,
+            upsert = true,
+            onConflict = "key",
+            requireAuth = true
+        )
+        return if (res.isSuccess) {
+            if (!actorId.isNullOrBlank()) {
+                createAuditLog(actorId, "update_landing_base_url", SupabaseConfig.Tables.APP_CONFIG, clean)
+            }
+            V23Result.Ok(Unit)
+        } else {
+            reportErr(res, "ERR_APP_CONFIG_SAVE_${res.statusCode}")
+        }
+    }
+
+    suspend fun fetchAdminSubscriptions(): V23Result<List<AdminSubscriptionEntry>> {
+        val subsRes = client.getResult(
+            SupabaseConfig.Tables.SUBSCRIPTIONS,
+            "select=*&order=updated_at.desc&limit=100",
+            requireAuth = true
+        )
+        val payRes = client.getResult(
+            SupabaseConfig.Tables.PAYMENT_REQUESTS,
+            "select=*&order=created_at.desc&limit=100",
+            requireAuth = true
+        )
+        if (!subsRes.isSuccess && !payRes.isSuccess) {
+            return reportErr(subsRes, "ERR_ADMIN_SUBS_${subsRes.statusCode}")
+        }
+        val out = mutableListOf<AdminSubscriptionEntry>()
+        if (subsRes.isSuccess) {
+            out += mapRows(subsRes.body) { o ->
+                AdminSubscriptionEntry(
+                    id = o.optClean("id").ifBlank { o.optClean("craftsman_id") },
+                    craftsmanId = o.optClean("craftsman_id").ifBlank { o.optClean("user_id") },
+                    craftsmanName = o.optClean("craftsman_name"),
+                    status = o.optClean("status", "pending").ifBlank { "pending" },
+                    planPriceEur = o.optFiniteDouble("plan_price_eur", 3.0),
+                    hasActiveSubscription = o.optBoolean("has_active_subscription", false),
+                    trialEndsAt = o.optClean("trial_ends_at").ifBlank { o.optClean("current_period_end") },
+                    paymentReference = o.optClean("payment_reference"),
+                    sourceTable = SupabaseConfig.Tables.SUBSCRIPTIONS,
+                    createdAt = o.optClean("created_at").ifBlank { o.optClean("updated_at") }
+                )
+            }
+        }
+        if (payRes.isSuccess) {
+            out += mapRows(payRes.body) { o ->
+                AdminSubscriptionEntry(
+                    id = o.optClean("id"),
+                    craftsmanId = o.optClean("craftsman_id").ifBlank { o.optClean("user_id") },
+                    craftsmanName = o.optClean("craftsman_name"),
+                    status = o.optClean("status", "pending").ifBlank { "pending" },
+                    planPriceEur = o.optFiniteDouble("amount_eur", 3.0),
+                    hasActiveSubscription = o.optClean("status") == "approved",
+                    trialEndsAt = "",
+                    paymentReference = o.optClean("reference").ifBlank { o.optClean("code") },
+                    sourceTable = SupabaseConfig.Tables.PAYMENT_REQUESTS,
+                    createdAt = o.optClean("created_at")
+                )
+            }
+        }
+        return V23Result.Ok(out)
+    }
+
+    suspend fun updateSubscriptionAdminStatus(
+        entry: AdminSubscriptionEntry,
+        newStatus: String,
+        actorId: String
+    ): V23Result<Unit> {
+        val isPayReq = entry.sourceTable == SupabaseConfig.Tables.PAYMENT_REQUESTS
+        val filter = if (isPayReq && entry.id.isNotBlank()) {
+            "id=eq.${entry.id}"
+        } else {
+            "craftsman_id=eq.${entry.craftsmanId}"
+        }
+        val payload = JSONObject().apply {
+            put("status", newStatus)
+            if (!isPayReq) {
+                put("has_active_subscription", newStatus == "active")
+            }
+        }.toString()
+        val res = client.patchResult(entry.sourceTable, filter, payload, requireAuth = true)
+        if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        if (isPayReq && newStatus == "approved" && entry.craftsmanId.isNotBlank()) {
+            client.patchResult(
+                SupabaseConfig.Tables.SUBSCRIPTIONS,
+                "craftsman_id=eq.${entry.craftsmanId}",
+                JSONObject().put("status", "active").put("has_active_subscription", true).toString(),
+                requireAuth = true
+            )
+        }
+        if (actorId.isNotBlank()) {
+            createAuditLog(actorId, "subscription_$newStatus", entry.sourceTable, "${entry.craftsmanId}:$newStatus")
+        }
+        return V23Result.Ok(Unit)
+    }
+
+    suspend fun fetchAdminAppVersions(): V23Result<List<AdminAppVersionEntry>> {
+        val res = client.getResult(
+            SupabaseConfig.Tables.APP_VERSIONS,
+            "order=version_code.desc&limit=20&select=*",
+            requireAuth = false
+        )
+        if (!res.isSuccess) return reportErr(res, "ERR_APP_VERSIONS_${res.statusCode}")
+        return V23Result.Ok(mapRows(res.body) { o ->
+            AdminAppVersionEntry(
+                versionCode = o.optInt("version_code", 0),
+                versionName = o.optClean("version_name"),
+                apkUrl = o.optClean("apk_url").ifBlank { o.optClean("download_url") },
+                forceUpdate = o.optBoolean("force_update", false),
+                apkSha256 = o.optClean("apk_sha256"),
+                apkSizeBytes = o.optLong("apk_size", 0L),
+                releaseNotesEs = o.optClean("release_notes_es").ifBlank { o.optClean("release_notes") }
+            )
+        })
     }
 }

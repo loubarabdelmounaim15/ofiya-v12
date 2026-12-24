@@ -62,7 +62,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -1088,25 +1090,27 @@ fun EditCraftsmanProfileDialog(
         contract = PickVisualMedia()
     ) { uri ->
         if (uri != null && onUploadPortfolioPhoto != null) {
-            val prepared = ChatAttachmentHelper.preparePickedPhoto(context, uri)
-            if (prepared.isSuccess) {
-                val photo = prepared.getOrThrow()
-                scope.launch {
-                    isUploadingPhoto = true
-                    photoErrorMsg = null
+            scope.launch {
+                isUploadingPhoto = true
+                photoErrorMsg = null
+                val prepared = withContext(Dispatchers.IO) {
+                    ChatAttachmentHelper.preparePickedPhoto(context, uri)
+                }
+                if (prepared.isSuccess) {
+                    val photo = prepared.getOrThrow()
                     val res = onUploadPortfolioPhoto(photo)
-                    isUploadingPhoto = false
                     if (res.isFailure) {
                         photoErrorMsg = strings.photoUploadError
                     }
+                } else {
+                    val reason = prepared.exceptionOrNull()?.message
+                    photoErrorMsg = when (reason) {
+                        "too_large" -> strings.photoTooLargeError
+                        "unsupported_mime" -> strings.photoUnsupportedFormatError
+                        else -> strings.photoUploadError
+                    }
                 }
-            } else {
-                val reason = prepared.exceptionOrNull()?.message
-                photoErrorMsg = when (reason) {
-                    "too_large" -> strings.photoTooLargeError
-                    "unsupported_mime" -> strings.photoUnsupportedFormatError
-                    else -> strings.photoUploadError
-                }
+                isUploadingPhoto = false
             }
         }
     }

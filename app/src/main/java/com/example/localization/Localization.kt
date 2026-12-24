@@ -651,6 +651,96 @@ interface TranslationStrings {
     val passwordStrengthStrong: String
     val releaseNotesV1150: String
 
+    // V1.16.0 Language Picker, Splash/Motion, Reduced Motion, Guest Polish & Admin Landing-Share
+    val langPickerTitle: String
+    val langPickerSubtitle: String
+    val langPickerContinueBtn: String
+    val splashSkipBtn: String
+    val splashTagline: String
+    val guestRequestsTitle: String
+    val guestRequestsDesc: String
+    val guestSignInCta: String
+    val guestModeBadge: String
+    val headerLanguageChipDesc: String
+    val reducedMotionTitle: String
+    val reducedMotionDesc: String
+    val stepPendingLabel: String
+    val stepAcceptedLabel: String
+    val stepInProgressLabel: String
+    val stepCompletedLabel: String
+    val adminTabLandingPages: String
+    val landingSectionTitle: String
+    val landingBaseUrlLabel: String
+    val landingBaseUrlPlaceholder: String
+    val landingSaveUrlBtn: String
+    val landingUrlSavedMsg: String
+    val landingUrlInvalidError: String
+    val landingConfigWarningBanner: String
+    val landingCityFilterLabel: String
+    val landingTradeFilterLabel: String
+    val landingCityFilterHint: String
+    val landingTradeFilterHint: String
+    val landingCopyBtn: String
+    val landingCopiedMsg: String
+    val landingWhatsappBtn: String
+    val landingShareBtn: String
+    val landingQrBtn: String
+    val landingPreviewBtn: String
+    val landingQrDialogTitle: String
+    val landingShareSheetTitle: String
+    val releaseNotesV1160: String
+
+    // V1.16.0 Owner Additions: Push Test, Preferences, Channels, Diagnostics & Admin Expanded
+    val testPushBtn: String
+    val testPushCardTitle: String
+    val testPushTriggeredLocal: String
+    val testPushEdgeResultPrefix: String
+    val notifPrefsTitle: String
+    val notifCatMessages: String
+    val notifCatBookings: String
+    val notifCatSubscriptions: String
+    val notifCatSupport: String
+    val notifCatAlerts: String
+    val notifCatMarketing: String
+    val notifQuietHoursTitle: String
+    val notifQuietHoursDesc: String
+    val notifMarketingCapNote: String
+    val fcmSyncGuestPending: String
+    val fcmLastSyncedPrefix: String
+    val gmsAvailableLabel: String
+    val gmsMissingFallbackLabel: String
+    val adminTabBookings: String
+    val adminTabMarketing: String
+    val adminTabConfig: String
+    val adminSearchHint: String
+    val adminFilterAllRoles: String
+    val adminFilterClients: String
+    val adminFilterCraftsmen: String
+    val adminFilterAdmins: String
+    val adminRoleReadOnlyNote: String
+    val adminBookingsEmpty: String
+    val adminSubQueueTitle: String
+    val adminSubApproveBtn: String
+    val adminSubRejectBtn: String
+    val adminSubRlsReadOnlyNote: String
+    val adminAppVersionsTitle: String
+    val adminAppVersionsEmpty: String
+    val adminComposerTitle: String
+    val adminComposerPreparedNotice: String
+    val adminComposerCityPlaceholder: String
+    val adminComposerTradePlaceholder: String
+    val adminComposerDeepLinkLabel: String
+    val adminComposerSendNowBtn: String
+    val adminComposerScheduleBtn: String
+    val adminComposerQueuedMsg: String
+    val adminComposerScheduledMsg: String
+    val adminDetailTitle: String
+    val langPickerSubEs: String
+    val langPickerSubCa: String
+    val langPickerSubEn: String
+    val langPickerSubFr: String
+    val genericUserFallback: String
+
     // Common
     val cancel: String
     val save: String

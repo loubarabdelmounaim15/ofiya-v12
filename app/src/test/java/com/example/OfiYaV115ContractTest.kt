@@ -56,12 +56,14 @@ class OfiYaV115ContractTest {
 
     @Test
     fun testEdgeFunctionUsesEnvSecretOnly() {
-        val fn = readRepoFile("supabase/functions/send-push/index.ts")
+        val fn = readRepoFile("supabase/functions/send-fcm-push/index.ts")
         assertTrue(fn.contains("FCM_SERVICE_ACCOUNT_JSON"))
         assertTrue(fn.contains("Deno.env.get"))
         assertTrue(fn.contains("PRIVATE"))
         assertFalse(fn.contains("MIIEv"))
         assertFalse(fn.contains("\"private_key\""))
+        val legacyCopy = listOf(File("supabase/functions/send-push/index.ts"), File("..", "supabase/functions/send-push/index.ts"))
+        assertTrue(legacyCopy.none { it.exists() })
     }
 
     @Test
@@ -192,8 +194,8 @@ class OfiYaV115ContractTest {
     @Test
     fun testReleaseBuildAbiFiltersAndWorkflowContract() {
         val gradle = readRepoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 17"))
-        assertTrue(gradle.contains("""versionName = "1.15.0""""))
+        assertTrue(gradle.contains("versionCode = 18"))
+        assertTrue(gradle.contains("""versionName = "1.16.0""""))
         assertTrue(gradle.contains("arm64-v8a"))
         assertTrue(gradle.contains("armeabi-v7a"))
         assertTrue(gradle.contains("isMinifyEnabled = true"))

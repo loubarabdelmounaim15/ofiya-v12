@@ -128,6 +128,14 @@ class SessionTokenStore(context: Context) {
 
     fun getSavedLanguageCode(): String? = prefs.getString(KEY_LANGUAGE, null)
 
+    fun hasSavedLanguage(): Boolean = !getSavedLanguageCode().isNullOrBlank()
+
+    var reducedMotionEnabled: Boolean
+        get() = prefs.getBoolean(KEY_REDUCED_MOTION, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_REDUCED_MOTION, value).apply()
+        }
+
     var languageCode: String
         get() = resolveAppLanguage(getSavedLanguageCode()).code
         set(value) {
@@ -262,6 +270,7 @@ class SessionTokenStore(context: Context) {
         private const val KEY_PENDING_OAUTH_STATE = "pending_oauth_state"
         private const val KEY_PENDING_OAUTH_ROLE = "pending_oauth_role"
         private const val KEY_LAST_OAUTH_URI_HASH = "last_oauth_uri_hash"
+        private const val KEY_REDUCED_MOTION = "reduced_motion_enabled"
     }
 }
 
@@ -284,6 +293,9 @@ class AuthManager(
 
     private val _hasSeenOnboarding = MutableStateFlow(tokenStore.hasSeenOnboarding)
     val hasSeenOnboarding: StateFlow<Boolean> = _hasSeenOnboarding.asStateFlow()
+
+    private val _reducedMotionEnabled = MutableStateFlow(tokenStore.reducedMotionEnabled)
+    val reducedMotionEnabled: StateFlow<Boolean> = _reducedMotionEnabled.asStateFlow()
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
@@ -335,9 +347,16 @@ class AuthManager(
         _hasSeenOnboarding.value = true
     }
 
+    fun hasSavedLanguage(): Boolean = tokenStore.hasSavedLanguage()
+
     fun setLanguage(language: AppLanguage) {
         tokenStore.languageCode = language.code
         _currentLanguage.value = language
+    }
+
+    fun setReducedMotion(enabled: Boolean) {
+        tokenStore.reducedMotionEnabled = enabled
+        _reducedMotionEnabled.value = enabled
     }
 
     suspend fun restoreSession(): UserAccount? {

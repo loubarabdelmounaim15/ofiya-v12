@@ -28,12 +28,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SupportAgent
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -51,6 +61,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -64,7 +77,11 @@ import androidx.core.content.ContextCompat
 import com.example.localization.LocalStrings
 import com.example.notifications.FcmTokenState
 import com.example.notifications.NotificationCenter
+import com.example.notifications.NotificationPreferences
 import com.example.notifications.OfiYaNotification
+import com.example.notifications.OfiYaNotificationTypes
+import com.example.ui.components.NotificationPreferencesCard
+import com.example.ui.components.NotificationTestActionCard
 import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
@@ -72,6 +89,9 @@ import com.example.ui.theme.AmberPrimary
 import com.example.ui.theme.Charcoal900
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -81,6 +101,10 @@ fun NotificationsScreen(
     onMarkAllRead: () -> Unit = { NotificationCenter.markAllAsRead() },
     onRequestPushPermission: () -> Unit = {},
     onRetryFcm: () -> Unit = {},
+    notificationPreferences: NotificationPreferences = NotificationPreferences(),
+    onUpdateNotificationPreferences: (NotificationPreferences) -> Unit = {},
+    testPushFeedback: String? = null,
+    onSendTestPush: () -> Unit = {},
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -154,8 +178,16 @@ fun NotificationsScreen(
                 val syncLabel = when (fcmDiagnostics.backendSyncState) {
                     "synced" -> strings.fcmSyncSynced
                     "syncing" -> strings.fcmSyncSyncing
+                    "guest_pending" -> strings.fcmSyncGuestPending
                     "failed" -> strings.fcmSyncFailed
                     else -> strings.fcmSyncIdle
+                }
+                val gmsAvailable = remember(context) { NotificationCenter.isPlayServicesAvailable(context) }
+                val lastSyncFormatted = remember(fcmDiagnostics.lastSyncedAtMillis) {
+                    if (fcmDiagnostics.lastSyncedAtMillis > 0L) {
+                        SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault())
+                            .format(Date(fcmDiagnostics.lastSyncedAtMillis))
+                    } else ""
                 }
                 val maskedToken = NotificationCenter.maskTokenForDisplay(fcmToken)
                 val statusColor = when (fcmDiagnostics.state) {
@@ -243,6 +275,11 @@ fun NotificationsScreen(
                                     )
                                 }
                                 Text(
+                                    text = "• ${if (gmsAvailable) strings.gmsAvailableLabel else strings.gmsMissingFallbackLabel}",
+                                    fontSize = 11.sp,
+                                    color = if (gmsAvailable) StatusSuccess else AmberDark
+                                )
+                                Text(
                                     text = "• $syncLabel",
                                     fontSize = 11.sp,
                                     color = when (fcmDiagnostics.backendSyncState) {
@@ -251,6 +288,20 @@ fun NotificationsScreen(
                                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                                     }
                                 )
+                                if (lastSyncFormatted.isNotBlank()) {
+                                    Text(
+                                        text = "• ${strings.fcmLastSyncedPrefix}: $lastSyncFormatted",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (fcmDiagnostics.backendSyncDetail.isNotBlank() && fcmDiagnostics.backendSyncState == "failed") {
+                                    Text(
+                                        text = "• ${fcmDiagnostics.backendSyncDetail}",
+                                        fontSize = 10.sp,
+                                        color = StatusError
+                                    )
+                                }
                             }
                         }
 
@@ -331,6 +382,20 @@ fun NotificationsScreen(
                 }
             }
 
+            item {
+                NotificationTestActionCard(
+                    testFeedback = testPushFeedback,
+                    onSendTestPush = onSendTestPush
+                )
+            }
+
+            item {
+                NotificationPreferencesCard(
+                    preferences = notificationPreferences,
+                    onPreferencesChange = onUpdateNotificationPreferences
+                )
+            }
+
             if (notifications.isEmpty()) {
                 item {
                     Column(
@@ -366,11 +431,32 @@ fun NotificationCard(
     notification: OfiYaNotification,
     onClick: () -> Unit = {}
 ) {
-    val (icon, tint) = when (notification.type) {
-        "message" -> Icons.AutoMirrored.Filled.Chat to AmberPrimary
-        "subscription" -> Icons.Default.Star to AmberDark
-        "request" -> Icons.AutoMirrored.Filled.Assignment to AmberPrimary
-        "support" -> Icons.Default.SupportAgent to AmberDark
+    val normalizedType = notification.type.trim().lowercase(Locale.ROOT)
+    val (icon, tint) = when (normalizedType) {
+        OfiYaNotificationTypes.MESSAGE -> Icons.AutoMirrored.Filled.Chat to AmberPrimary
+        OfiYaNotificationTypes.BOOKING_REQUEST,
+        OfiYaNotificationTypes.BOOKING_OFFER,
+        OfiYaNotificationTypes.REQUEST -> Icons.AutoMirrored.Filled.Assignment to AmberPrimary
+        OfiYaNotificationTypes.BOOKING_ACCEPTED,
+        OfiYaNotificationTypes.BOOKING_COMPLETED -> Icons.Default.CheckCircle to StatusSuccess
+        OfiYaNotificationTypes.BOOKING_CANCELLED -> Icons.Default.Warning to StatusError
+        OfiYaNotificationTypes.REVIEW -> Icons.Default.Star to AmberDark
+        OfiYaNotificationTypes.PAYMENT_APPROVED -> Icons.Default.Payment to StatusSuccess
+        OfiYaNotificationTypes.PAYMENT_PENDING,
+        OfiYaNotificationTypes.TRIAL_REMINDER,
+        OfiYaNotificationTypes.SUBSCRIPTION,
+        OfiYaNotificationTypes.FIRST_100_SEATS_REMAINING -> Icons.Default.CardGiftcard to AmberDark
+        OfiYaNotificationTypes.SUPPORT_REPLY,
+        OfiYaNotificationTypes.SUPPORT -> Icons.Default.SupportAgent to AmberDark
+        OfiYaNotificationTypes.DISPUTE -> Icons.Default.Gavel to StatusError
+        OfiYaNotificationTypes.ERROR_ADMIN_ALERT -> Icons.Default.Warning to StatusError
+        OfiYaNotificationTypes.UPDATE_AVAILABLE -> Icons.Default.SystemUpdate to AmberPrimary
+        OfiYaNotificationTypes.NEW_CRAFTSMAN_NEARBY -> Icons.Default.Build to AmberPrimary
+        OfiYaNotificationTypes.SAVED_SEARCH_MATCH -> Icons.Default.Search to AmberPrimary
+        OfiYaNotificationTypes.PRICE_DROP_OFFER -> Icons.Default.LocalOffer to AmberDark
+        OfiYaNotificationTypes.MARKETING,
+        OfiYaNotificationTypes.LAUNCH_COUNTDOWN,
+        OfiYaNotificationTypes.RE_ENGAGEMENT -> Icons.Default.Campaign to AmberPrimary
         else -> Icons.Default.Info to MaterialTheme.colorScheme.onSurfaceVariant
     }
 

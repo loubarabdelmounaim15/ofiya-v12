@@ -273,11 +273,85 @@ object OfiYaPdfGenerator {
         subscriberName: String,
         periodLabel: String,
         paymentReference: String,
-        grossEur: Double = OfiYaV115Features.SUBSCRIPTION_GROSS_EUR
+        grossEur: Double = OfiYaV115Features.SUBSCRIPTION_GROSS_EUR,
+        languageCode: String = "es"
     ): File {
+        val lang = languageCode.trim().lowercase(Locale.ROOT)
         val year = SimpleDateFormat("yyyy", Locale.ROOT).format(Date()).toIntOrNull() ?: 2026
         val invoiceNo = OfiYaV115Features.formatSequentialInvoiceNumber(sequenceNumber, year)
         val totals = OfiYaV115Features.computeSubscriptionInvoiceTotals(grossEur, 21)
+
+        val subtitleText = when (lang) {
+            "ca" -> "Factura simplificada de subscripció"
+            "en" -> "Simplified subscription invoice"
+            "fr" -> "Facture d'abonnement simplifiée"
+            else -> "Factura simplificada de suscripción"
+        }
+        val datePrefix = when (lang) {
+            "ca" -> "Data"
+            "en" -> "Date"
+            "fr" -> "Date"
+            else -> "Fecha"
+        }
+        val issuerPrefix = when (lang) {
+            "ca" -> "Emissor"
+            "en" -> "Issuer"
+            "fr" -> "Émetteur"
+            else -> "Emisor"
+        }
+        val contactPrefix = when (lang) {
+            "ca" -> "Contacte"
+            "en" -> "Contact"
+            "fr" -> "Contact"
+            else -> "Contacto"
+        }
+        val proPrefix = when (lang) {
+            "ca" -> "Professional"
+            "en" -> "Professional"
+            "fr" -> "Professionnel"
+            else -> "Profesional"
+        }
+        val conceptPrefix = when (lang) {
+            "ca" -> "Concepte: Pla Professional OfiYa"
+            "en" -> "Concept: OfiYa Professional Plan"
+            "fr" -> "Objet : Offre Professionnelle OfiYa"
+            else -> "Concepto: Plan Profesional OfiYa"
+        }
+        val refPrefix = when (lang) {
+            "ca" -> "Referència de pagament"
+            "en" -> "Payment reference"
+            "fr" -> "Référence de paiement"
+            else -> "Referencia de pago"
+        }
+        val pendingText = when (lang) {
+            "ca" -> "Pendent de validació"
+            "en" -> "Pending validation"
+            "fr" -> "En attente de validation"
+            else -> "Pendiente de validación"
+        }
+        val baseLabel = when (lang) {
+            "ca" -> "Base imposable"
+            "en" -> "Taxable base"
+            "fr" -> "Base HT"
+            else -> "Base imponible"
+        }
+        val vatLabel = when (lang) {
+            "fr" -> "TVA"
+            "en" -> "VAT"
+            else -> "IVA"
+        }
+        val totalLabel = when (lang) {
+            "ca" -> "TOTAL (IVA inclòs)"
+            "en" -> "TOTAL (VAT incl.)"
+            "fr" -> "TOTAL (TTC)"
+            else -> "TOTAL (IVA incluido)"
+        }
+        val footerText = when (lang) {
+            "ca" -> "Document generat sense càrrec automàtic ni dades bancàries completes (IBAN no mostrat)."
+            "en" -> "Document generated with no automatic charge and no complete bank details (IBAN omitted)."
+            "fr" -> "Document généré sans prélèvement automatique ni coordonnées bancaires complètes (IBAN omis)."
+            else -> "Documento generado sin cobro automático ni datos bancarios completos (IBAN no mostrado)."
+        }
 
         val doc = PdfDocument()
         val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
@@ -311,26 +385,26 @@ object OfiYaPdfGenerator {
         canvas.drawRect(0f, 0f, 595f, 110f, headerBg)
         canvas.drawRect(0f, 106f, 595f, 112f, accentPaint)
         canvas.drawText(OfiYaV115Features.LEGAL_OWNER_NAME, 42f, 58f, titlePaint)
-        canvas.drawText("Factura simplificada de suscripción", 42f, 80f, subtitlePaint)
+        canvas.drawText(subtitleText, 42f, 80f, subtitlePaint)
         canvas.drawText(invoiceNo, 380f, 58f, subtitlePaint)
-        canvas.drawText("Fecha: ${SimpleDateFormat("dd/MM/yyyy", Locale.ROOT).format(Date())}", 380f, 80f, subtitlePaint)
+        canvas.drawText("$datePrefix: ${SimpleDateFormat("dd/MM/yyyy", Locale.ROOT).format(Date())}", 380f, 80f, subtitlePaint)
 
         var y = 160f
-        canvas.drawText("Emisor: ${OfiYaV115Features.LEGAL_OWNER_NAME}", 42f, y, headingPaint); y += 22f
-        canvas.drawText("Contacto: ${OfiYaV115Features.SUPPORT_EMAIL} · WhatsApp ${OfiYaV115Features.SUPPORT_WHATSAPP_DISPLAY}", 42f, y, bodyPaint); y += 28f
-        canvas.drawText("Profesional: ${subscriberName.ifBlank { "-" }}", 42f, y, bodyPaint); y += 22f
-        canvas.drawText("Concepto: Plan Profesional OfiYa ($periodLabel)", 42f, y, bodyPaint); y += 22f
-        canvas.drawText("Referencia de pago: ${paymentReference.ifBlank { "Pendiente de validación" }}", 42f, y, bodyPaint); y += 36f
+        canvas.drawText("$issuerPrefix: ${OfiYaV115Features.LEGAL_OWNER_NAME}", 42f, y, headingPaint); y += 22f
+        canvas.drawText("$contactPrefix: ${OfiYaV115Features.SUPPORT_EMAIL} · WhatsApp ${OfiYaV115Features.SUPPORT_WHATSAPP_DISPLAY}", 42f, y, bodyPaint); y += 28f
+        canvas.drawText("$proPrefix: ${subscriberName.ifBlank { "-" }}", 42f, y, bodyPaint); y += 22f
+        canvas.drawText("$conceptPrefix ($periodLabel)", 42f, y, bodyPaint); y += 22f
+        canvas.drawText("$refPrefix: ${paymentReference.ifBlank { pendingText }}", 42f, y, bodyPaint); y += 36f
 
         val boxPaint = Paint().apply { color = Color.parseColor("#FAF6EE") }
         canvas.drawRect(42f, y, 553f, y + 96f, boxPaint)
         canvas.drawRect(42f, y, 48f, y + 96f, accentPaint)
-        canvas.drawText(String.format(Locale.ROOT, "Base imponible: %.2f EUR", totals.netEur), 64f, y + 28f, bodyPaint)
-        canvas.drawText(String.format(Locale.ROOT, "IVA (%d%%): %.2f EUR", totals.vatPercent, totals.vatEur), 64f, y + 52f, bodyPaint)
-        canvas.drawText(String.format(Locale.ROOT, "TOTAL (IVA incluido): %.2f EUR", totals.grossEur), 64f, y + 78f, headingPaint)
+        canvas.drawText(String.format(Locale.ROOT, "$baseLabel: %.2f EUR", totals.netEur), 64f, y + 28f, bodyPaint)
+        canvas.drawText(String.format(Locale.ROOT, "$vatLabel (%d%%): %.2f EUR", totals.vatPercent, totals.vatEur), 64f, y + 52f, bodyPaint)
+        canvas.drawText(String.format(Locale.ROOT, "$totalLabel: %.2f EUR", totals.grossEur), 64f, y + 78f, headingPaint)
 
         val footerPaint = Paint().apply { color = Color.GRAY; textSize = 9f; isAntiAlias = true }
-        canvas.drawText("Documento generado sin cobro automático ni datos bancarios completos (IBAN no mostrado).", 42f, 796f, footerPaint)
+        canvas.drawText(footerText, 42f, 796f, footerPaint)
 
         val dir = File(context.cacheDir, "reports").apply { mkdirs() }
         val file = File(dir, "ofiya_factura_${invoiceNo}.pdf")

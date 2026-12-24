@@ -114,6 +114,7 @@ object SupabaseConfig {
         const val INVOICES = "invoices"
         const val BLOCKED_USERS = "blocked_users"
         const val USER_REPORTS = "user_reports"
+        const val APP_CONFIG = "app_config"
     }
 
     object Buckets {

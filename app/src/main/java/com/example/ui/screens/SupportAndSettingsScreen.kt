@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -91,6 +92,9 @@ import com.example.localization.LocalStrings
 import com.example.model.ServiceRequest
 import com.example.model.SupportTicket
 import com.example.model.UserAccount
+import com.example.notifications.NotificationPreferences
+import com.example.ui.components.NotificationPreferencesCard
+import com.example.ui.components.NotificationTestActionCard
 import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
@@ -116,7 +120,9 @@ import com.example.v5.SupportTicketHelper
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -132,6 +138,10 @@ fun SupportAndSettingsScreen(
     onLanguageChange: (AppLanguage) -> Unit,
     onUpdateUserProfile: (displayName: String, city: String, postalCode: String, phone: String) -> Unit = { _, _, _, _ -> },
     onToggleNotifications: (Boolean) -> Unit = {},
+    notificationPrefs: NotificationPreferences = NotificationPreferences(),
+    onUpdateNotificationPrefs: (NotificationPreferences) -> Unit = {},
+    testPushFeedback: String? = null,
+    onSendTestNotification: () -> Unit = {},
     onSubmitTicket: suspend (SupportTicket) -> Result<Unit>,
     onRefreshSupportTickets: () -> Unit = {},
     onRetryPendingTickets: () -> Unit = {},
@@ -142,6 +152,9 @@ fun SupportAndSettingsScreen(
     onRequestAccountDeletion: suspend (String) -> Result<Unit> = { Result.success(Unit) },
     onSignOut: () -> Unit,
     onSignOutAllSessions: () -> Unit = {},
+    reducedMotionEnabled: Boolean = false,
+    onToggleReducedMotion: (Boolean) -> Unit = {},
+    onSignInClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -153,6 +166,7 @@ fun SupportAndSettingsScreen(
     var supportSubject by remember { mutableStateOf("") }
     var supportMessage by remember { mutableStateOf("") }
     var pickedSupportPhoto by remember { mutableStateOf<PreparedPhotoAttachment?>(null) }
+    var isPreparingSupportPhoto by remember { mutableStateOf(false) }
     var isSendingTicket by remember { mutableStateOf(false) }
     var ticketSentSuccess by remember { mutableStateOf(false) }
     var ticketQueuedOffline by remember { mutableStateOf(false) }
@@ -165,16 +179,22 @@ fun SupportAndSettingsScreen(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            val prepared = ChatAttachmentHelper.preparePickedPhoto(context, uri)
-            if (prepared.isSuccess) {
-                pickedSupportPhoto = prepared.getOrNull()
-                ticketErrorMsg = null
-            } else {
-                val reason = prepared.exceptionOrNull()?.message.orEmpty()
-                ticketErrorMsg = when (reason) {
-                    "too_large" -> strings.photoTooLargeError
-                    "unsupported_mime" -> strings.photoUnsupportedFormatError
-                    else -> strings.photoUploadError
+            scope.launch {
+                isPreparingSupportPhoto = true
+                val prepared = withContext(Dispatchers.IO) {
+                    ChatAttachmentHelper.preparePickedPhoto(context, uri)
+                }
+                isPreparingSupportPhoto = false
+                if (prepared.isSuccess) {
+                    pickedSupportPhoto = prepared.getOrNull()
+                    ticketErrorMsg = null
+                } else {
+                    val reason = prepared.exceptionOrNull()?.message.orEmpty()
+                    ticketErrorMsg = when (reason) {
+                        "too_large" -> strings.photoTooLargeError
+                        "unsupported_mime" -> strings.photoUnsupportedFormatError
+                        else -> strings.photoUploadError
+                    }
                 }
             }
         }
@@ -229,51 +249,97 @@ fun SupportAndSettingsScreen(
                             borderWidth = 1.5.dp
                         )
                         Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = currentUser?.displayName ?: strings.appName,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "${currentUser?.email ?: ""} • ${currentUser?.city ?: "Madrid"} (${currentUser?.postalCode ?: "28001"})",
-                                fontSize = 12.sp,
-                                color = Cream200
-                            )
-                        }
-                        IconButton(
-                            onClick = { showEditProfileDialog = true },
-                            modifier = Modifier.testTag("settings_edit_profile_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = strings.editMyProfileBtn,
-                                tint = AmberLight
-                            )
+                        if (currentUser != null) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = currentUser.displayName.ifBlank { strings.appName },
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                val cityPart = listOfNotNull(
+                                    currentUser.city.takeIf { it.isNotBlank() },
+                                    currentUser.postalCode.takeIf { it.isNotBlank() }?.let { "($it)" }
+                                ).joinToString(" ")
+                                val subtitle = listOfNotNull(
+                                    currentUser.email.takeIf { it.isNotBlank() },
+                                    cityPart.takeIf { it.isNotBlank() }
+                                ).joinToString(" • ")
+                                if (subtitle.isNotBlank()) {
+                                    Text(
+                                        text = subtitle,
+                                        fontSize = 12.sp,
+                                        color = Cream200
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { showEditProfileDialog = true },
+                                modifier = Modifier.testTag("settings_edit_profile_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = strings.editMyProfileBtn,
+                                    tint = AmberLight
+                                )
+                            }
+                        } else {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.guestModeBadge,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = strings.guestLoginRequiredMsg,
+                                    fontSize = 12.sp,
+                                    color = Cream200,
+                                    lineHeight = 16.sp
+                                )
+                            }
                         }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    val roleBadgeText = when (currentUser?.role) {
-                        "craftsman" -> strings.navProPanel
-                        "admin" -> strings.navAdmin
-                        else -> strings.roleClientTitle
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = AmberPrimary.copy(alpha = 0.2f)
-                    ) {
-                        Text(
-                            text = "${strings.signedInAs}: $roleBadgeText",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = AmberLight,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
+                    if (currentUser != null) {
+                        val roleBadgeText = when (currentUser.role) {
+                            "craftsman" -> strings.navProPanel
+                            "admin" -> strings.navAdmin
+                            else -> strings.roleClientTitle
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = AmberPrimary.copy(alpha = 0.2f)
+                        ) {
+                            Text(
+                                text = "${strings.signedInAs}: $roleBadgeText",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AmberLight,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = onSignInClick,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("settings_guest_signin_button")
+                        ) {
+                            Text(
+                                text = strings.guestSignInCta,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
                     }
                 }
             }
@@ -345,7 +411,7 @@ fun SupportAndSettingsScreen(
             }
         }
 
-        // Notifications & Privacy Settings
+        // Notifications, Reduced Motion & Privacy Settings
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -354,33 +420,87 @@ fun SupportAndSettingsScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
+                    if (currentUser != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Notifications,
+                                    contentDescription = null,
+                                    tint = AmberPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = strings.notificationsToggle,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Switch(
+                                checked = currentUser.notificationsEnabled && notificationPrefs.globalEnabled,
+                                onCheckedChange = { enabled ->
+                                    onToggleNotifications(enabled)
+                                    onUpdateNotificationPrefs(notificationPrefs.copy(globalEnabled = enabled))
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = AmberPrimary
+                                ),
+                                modifier = Modifier.testTag("settings_notifications_master_switch")
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Icon(
-                                imageVector = Icons.Default.Notifications,
+                                imageVector = Icons.Default.Tune,
                                 contentDescription = null,
                                 tint = AmberPrimary,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = strings.notificationsToggle,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.reducedMotionTitle,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = strings.reducedMotionDesc,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    lineHeight = 15.sp
+                                )
+                            }
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
                         Switch(
-                            checked = currentUser?.notificationsEnabled ?: true,
-                            onCheckedChange = onToggleNotifications,
+                            checked = reducedMotionEnabled,
+                            onCheckedChange = onToggleReducedMotion,
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
                                 checkedTrackColor = AmberPrimary
-                            )
+                            ),
+                            modifier = Modifier.testTag("settings_reduced_motion_switch")
                         )
                     }
 
@@ -408,103 +528,118 @@ fun SupportAndSettingsScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                try {
-                                    val json = OfiYaPrivacyExporter.buildUserDataJson(currentUser, userRequests, favouriteIds)
-                                    val file = OfiYaPrivacyExporter.writePrivacyExportFile(context, json, "json")
-                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                                    val share = Intent(Intent.ACTION_SEND).apply {
-                                        type = "application/json"
-                                        putExtra(Intent.EXTRA_STREAM, uri)
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    context.startActivity(Intent.createChooser(share, strings.exportDataJsonBtn))
-                                } catch (_: Exception) {
-                                    Toast.makeText(context, strings.privacyExportError, Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            enabled = currentUser != null,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("settings_export_json_button")
-                        ) {
-                            Icon(Icons.Default.Download, contentDescription = null, tint = AmberPrimary, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.exportDataJsonBtn, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                try {
-                                    val csv = OfiYaPrivacyExporter.buildUserDataCsv(currentUser, userRequests, favouriteIds)
-                                    val file = OfiYaPrivacyExporter.writePrivacyExportFile(context, csv, "csv")
-                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                                    val share = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/csv"
-                                        putExtra(Intent.EXTRA_STREAM, uri)
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    context.startActivity(Intent.createChooser(share, strings.exportDataCsvBtn))
-                                } catch (_: Exception) {
-                                    Toast.makeText(context, strings.privacyExportError, Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            enabled = currentUser != null,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("settings_export_csv_button")
-                        ) {
-                            Icon(Icons.Default.Download, contentDescription = null, tint = AmberPrimary, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.exportDataCsvBtn, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    OutlinedButton(
-                        onClick = {
-                            gdprDeleteError = null
-                            showGdprDeleteDialog = true
-                        },
-                        enabled = currentUser != null,
-                        shape = RoundedCornerShape(10.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, StatusError.copy(alpha = 0.7f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("settings_gdpr_delete_button")
-                    ) {
-                        Text(
-                            text = strings.gdprDeleteAccountBtn,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = StatusError,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    if (gdprDeleteSubmitted) {
+                    if (currentUser != null) {
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = strings.gdprDeleteSubmittedMsg,
-                            fontSize = 11.sp,
-                            color = StatusSuccess,
-                            fontWeight = FontWeight.Medium
-                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    try {
+                                        val json = OfiYaPrivacyExporter.buildUserDataJson(currentUser, userRequests, favouriteIds)
+                                        val file = OfiYaPrivacyExporter.writePrivacyExportFile(context, json, "json")
+                                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                        val share = Intent(Intent.ACTION_SEND).apply {
+                                            type = "application/json"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(Intent.createChooser(share, strings.exportDataJsonBtn))
+                                    } catch (_: Exception) {
+                                        Toast.makeText(context, strings.privacyExportError, Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("settings_export_json_button")
+                            ) {
+                                Icon(Icons.Default.Download, contentDescription = null, tint = AmberPrimary, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.exportDataJsonBtn, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    try {
+                                        val csv = OfiYaPrivacyExporter.buildUserDataCsv(currentUser, userRequests, favouriteIds)
+                                        val file = OfiYaPrivacyExporter.writePrivacyExportFile(context, csv, "csv")
+                                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                        val share = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/csv"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(Intent.createChooser(share, strings.exportDataCsvBtn))
+                                    } catch (_: Exception) {
+                                        Toast.makeText(context, strings.privacyExportError, Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("settings_export_csv_button")
+                            ) {
+                                Icon(Icons.Default.Download, contentDescription = null, tint = AmberPrimary, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.exportDataCsvBtn, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        OutlinedButton(
+                            onClick = {
+                                gdprDeleteError = null
+                                showGdprDeleteDialog = true
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, StatusError.copy(alpha = 0.7f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("settings_gdpr_delete_button")
+                        ) {
+                            Text(
+                                text = strings.gdprDeleteAccountBtn,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = StatusError,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        if (gdprDeleteSubmitted) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = strings.gdprDeleteSubmittedMsg,
+                                fontSize = 11.sp,
+                                color = StatusSuccess,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
+            }
+        }
+
+        if (currentUser != null) {
+            item {
+                NotificationPreferencesCard(
+                    preferences = notificationPrefs,
+                    onPreferencesChange = onUpdateNotificationPrefs
+                )
+            }
+            item {
+                NotificationTestActionCard(
+                    testFeedback = testPushFeedback,
+                    onSendTestPush = onSendTestNotification
+                )
             }
         }
 
@@ -629,8 +764,32 @@ fun SupportAndSettingsScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    Text(
-                        text = strings.supportCategoryLabel,
+                    if (currentUser == null) {
+                        Text(
+                            text = strings.guestLoginRequiredMsg,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 16.sp
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(
+                            onClick = onSignInClick,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                        ) {
+                            Text(
+                                text = strings.guestSignInCta,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = strings.supportCategoryLabel,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -750,7 +909,7 @@ fun SupportAndSettingsScreen(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
                             },
-                            enabled = !isSendingTicket,
+                            enabled = !isSendingTicket && !isPreparingSupportPhoto && currentUser != null,
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -909,27 +1068,29 @@ fun SupportAndSettingsScreen(
                         }
                     }
 
-                    if (ticketSentSuccess) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = strings.messageSent,
-                            fontSize = 11.sp,
-                            color = StatusSuccess,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.testTag("support_sent_success_text")
-                        )
+                        if (ticketSentSuccess) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = strings.messageSent,
+                                fontSize = 11.sp,
+                                color = StatusSuccess,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.testTag("support_sent_success_text")
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // My Support Tickets List & Thread Replies
-        item {
-            val myTickets = remember(supportTickets, currentUser?.id, currentUser?.role) {
-                val uid = currentUser?.id.orEmpty()
-                if (currentUser?.role == "admin") supportTickets
-                else supportTickets.filter { it.userId == uid || it.userId.isBlank() }
-            }
+        // My Support Tickets List & Thread Replies (only for signed-in users)
+        if (currentUser != null) {
+            item {
+                val myTickets = remember(supportTickets, currentUser.id, currentUser.role) {
+                    val uid = currentUser.id
+                    if (currentUser.role == "admin") supportTickets
+                    else supportTickets.filter { it.userId == uid || it.userId.isBlank() }
+                }
             val pendingSyncCount = remember(myTickets) { myTickets.count { it.pendingSync } }
             val filteredTickets = remember(myTickets, ticketFilter) {
                 SupportTicketHelper.filterTickets(myTickets, ticketFilter)
@@ -1278,6 +1439,7 @@ fun SupportAndSettingsScreen(
                 }
             }
         }
+        }
 
         // App Updates & Version + Sign out
         item {
@@ -1429,42 +1591,44 @@ fun SupportAndSettingsScreen(
             }
         }
 
-        // Sign out & Global session revocation
-        item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onSignOut,
-                    shape = RoundedCornerShape(10.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, StatusError),
+        // Sign out & Global session revocation (or Sign-in CTA in Guest mode)
+        if (currentUser != null) {
+            item {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("settings_signout_button")
+                        .padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(text = strings.signOut, color = StatusError, fontWeight = FontWeight.Bold)
-                }
-                TextButton(
-                    onClick = {
-                        onSignOutAllSessions()
-                        Toast.makeText(context, strings.allSessionsRevokedMsg, Toast.LENGTH_SHORT).show()
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("settings_signout_all_button")
-                ) {
-                    Text(
-                        text = strings.revokeAllSessionsBtn,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    OutlinedButton(
+                        onClick = onSignOut,
+                        shape = RoundedCornerShape(10.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, StatusError),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_signout_button")
+                    ) {
+                        Text(text = strings.signOut, color = StatusError, fontWeight = FontWeight.Bold)
+                    }
+                    TextButton(
+                        onClick = {
+                            onSignOutAllSessions()
+                            Toast.makeText(context, strings.allSessionsRevokedMsg, Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_signout_all_button")
+                    ) {
+                        Text(
+                            text = strings.revokeAllSessionsBtn,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }

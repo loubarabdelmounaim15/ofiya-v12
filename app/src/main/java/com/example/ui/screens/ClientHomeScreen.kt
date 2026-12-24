@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Notifications
@@ -49,6 +50,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -64,6 +67,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -82,6 +86,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.SpainData
 import com.example.data.TradeCatalog
+import com.example.localization.AppLanguage
 import com.example.localization.LocalLanguage
 import com.example.localization.LocalStrings
 import com.example.model.CraftType
@@ -193,12 +198,15 @@ fun sortCraftsmen(
 fun ClientHomeScreen(
     craftsmen: List<Craftsman>,
     userCity: String = "Madrid",
+    isGuest: Boolean = false,
     unreadNotificationCount: Int = 0,
     unreadMessageCount: Int = 0,
     isLoading: Boolean = false,
     hasError: Boolean = false,
     isShowingCachedData: Boolean = false,
     onRefresh: () -> Unit = {},
+    onLanguageChange: (AppLanguage) -> Unit = {},
+    onSignInClick: () -> Unit = {},
     onCraftsmanClick: (Craftsman) -> Unit,
     onBookServiceClick: (Craftsman) -> Unit,
     onOpenNotifications: () -> Unit = {},
@@ -215,6 +223,7 @@ fun ClientHomeScreen(
     val strings = LocalStrings.current
     val currentLanguage = LocalLanguage.current
     val reducedMotion = LocalReducedMotion.current
+    var showGuestLangMenu by remember { mutableStateOf(false) }
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedCraft by remember { mutableStateOf<CraftType?>(null) }
@@ -354,6 +363,54 @@ fun ClientHomeScreen(
                     Spacer(modifier = Modifier.width(6.dp))
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (isGuest) {
+                            Box {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Charcoal800,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clickable { showGuestLangMenu = true }
+                                        .testTag("home_guest_language_btn")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Language,
+                                            contentDescription = strings.headerLanguageChipDesc,
+                                            tint = AmberLight,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = currentLanguage.code.uppercase(),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                DropdownMenu(
+                                    expanded = showGuestLangMenu,
+                                    onDismissRequest = { showGuestLangMenu = false }
+                                ) {
+                                    AppLanguage.entries.forEach { lang ->
+                                        DropdownMenuItem(
+                                            text = { Text("${lang.flag} ${lang.displayName}") },
+                                            onClick = {
+                                                onLanguageChange(lang)
+                                                showGuestLangMenu = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                        }
+
                         IconButton(
                             onClick = onOpenMessages,
                             modifier = Modifier.testTag("home_messages_button")
@@ -637,10 +694,15 @@ fun ClientHomeScreen(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 24.dp)
+            PullToRefreshBox(
+                isRefreshing = isLoading && activeCraftsmen.isNotEmpty(),
+                onRefresh = onRefresh,
+                modifier = Modifier.fillMaxSize()
             ) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 24.dp)
+                ) {
                 // Craft Categories with Animated Icons
                 item {
                     Column(modifier = Modifier.padding(top = 16.dp)) {
@@ -1123,7 +1185,18 @@ fun ClientHomeScreen(
                         ).roundToInt()
 
                         val isCompared = craftsman.id in compareIds
-                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        val itemModifier = if (reducedMotion) {
+                            Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                        } else {
+                            Modifier
+                                .animateItem(
+                                    fadeInSpec = tween(220),
+                                    fadeOutSpec = tween(160),
+                                    placementSpec = tween(220)
+                                )
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                        }
+                        Column(modifier = itemModifier) {
                             CraftsmanItemCard(
                                 craftsman = craftsman,
                                 distanceKm = distanceKm,
@@ -1167,10 +1240,17 @@ fun ClientHomeScreen(
                                     .padding(32.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
+                                OfiYaBrandLogo(
+                                    size = 64.dp,
+                                    animatedHalo = !reducedMotion,
+                                    borderWidth = 1.5.dp
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
                                 Text(
                                     text = strings.emptySearchResults,
                                     fontSize = 14.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Button(
@@ -1190,6 +1270,7 @@ fun ClientHomeScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

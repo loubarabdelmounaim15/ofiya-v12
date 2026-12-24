@@ -1,37 +1,39 @@
-# OfiYa (Europa / España) — Marketplace de Profesionales y Oficios (v1.15.0)
+# OfiYa (Europa / España) — Marketplace de Profesionales y Oficios (v1.16.0)
 
-Aplicación Android nativa (Kotlin + Jetpack Compose, `applicationId = com.aistudio.ofiya.kxmpzq`, versión **`1.15.0`** / **`versionCode = 17`**).
+Aplicación Android nativa (Kotlin + Jetpack Compose, `applicationId = com.aistudio.ofiya.kxmpzq`, versión **`1.16.0`** / **`versionCode = 18`**).
 
-## Release (v1.15.0)
-- **Secuencia de versiones:** `1.0` (`2`) → `1.1` (`3`) → `1.2.0` (`4`) → `1.3.0` (`5`) → `1.4.0` (`6`) → `1.5.0` (`7`) → `1.6.0` (`8`) → `1.7.0` (`9`) → `1.8.0` (`10`) → `1.9.0` (`11`) → `1.10.0` (`12`) → `1.11.0` (`13`) → `1.12.0` (`14`) → `1.13.0` (`15`) → `1.14.0` (`16`) → **`1.15.0` (`17`)**.
-- **Autenticación conservada intacta desde v1.14.0:** Google Web Client ID `737874273671-vpdeg9b64js2hhnik56bb2qpb0d8ilnt.apps.googleusercontent.com`, PKCE sin `state` personalizado, rechazo de `#access_token` implícito, autoconfirm.
+## Release (v1.16.0)
+- **Secuencia de versiones:** `1.0` (`2`) → `1.1` (`3`) → `1.2.0` (`4`) → `1.3.0` (`5`) → `1.4.0` (`6`) → `1.5.0` (`7`) → `1.6.0` (`8`) → `1.7.0` (`9`) → `1.8.0` (`10`) → `1.9.0` (`11`) → `1.10.0` (`12`) → `1.11.0` (`13`) → `1.12.0` (`14`) → `1.13.0` (`15`) → `1.14.0` (`16`) → `1.15.0` (`17`) → **`1.16.0` (`18`)**.
+- **Autenticación conservada intacta desde v1.14.0/v1.15.0:** Google Web Client ID `737874273671-vpdeg9b64js2hhnik56bb2qpb0d8ilnt.apps.googleusercontent.com`, PKCE sin `state` personalizado, rechazo de `#access_token` implícito, autoconfirm y modo invitado.
 - **Compilación Release optimizada (`assembleRelease`):**
   - `isDebuggable = false`, `isMinifyEnabled = true`, `isShrinkResources = true`.
   - Filtros ABI: `arm64-v8a` y `armeabi-v7a` únicamente (excluye `x86` / `x86_64`).
-  - Dependencias sin uso comentadas en `app/build.gradle.kts` (`retrofit`, `converter-moshi`, `moshi-kotlin`, `logging-interceptor`, compiladores KSP de Room/Moshi).
 - **Firma CI/CD y rotación de clave:**
   - `.github/workflows/build-apk.yml` prioriza los secretos de GitHub Actions `OFIYA_KEYSTORE_BASE64`, `OFIYA_KEYSTORE_PASSWORD`, `OFIYA_KEY_ALIAS` y `OFIYA_KEY_PASSWORD` cuando **todos** están configurados.
   - Si no existen esos secretos, cae back byte a byte al firmante permanente ya incrustado (`SHA-1: 50:8F:4A:D1:81:36:C3:20:9B:64:00:1C:84:F2:A8:60:D3:F2:7E:42`, `SHA-256: BE:71:F2:63:86:38:79:4D:F9:53:D9:A8:45:95:3E:5C:88:BF:08:30:89:07:69:9A:83:F5:7F:FA:FF:72:77:FC`) y valida `EXPECTED_SHA1`.
   - Se suben `OfiYa.apk`, `OfiYa.apk.sha256` y `app/build/outputs/mapping/release/mapping.txt` como artefactos, y se publica Release en tags `v*`.
-- **Novedades en código v1.15.0:**
-  - **Modo invitado y arranque rápido:** Botón *Explorar sin cuenta* en `AuthScreen` con acceso a catálogo/mapa/perfiles y redirección a acceso al intentar reservar, chatear o abrir herramientas de cuenta; splash acortado (~250 ms, 0 ms con movimiento reducido).
-  - **Privacidad de ubicación y contacto:** Desplazamiento determinista público de **550–950 m** (rango 500–1000 m) mediante `OfiYaV115Features.fuzzCoordinates`; teléfono/WhatsApp y dirección exacta ocultos antes de aceptar solicitud.
-  - **Asistente local de averías (sin Gemini ni API keys):** Recomendación ES/CA de oficios con avisos de seguridad para **GAS**, **ELECTRICIDAD** y **ESTRUCTURA** (112).
-  - **Ranking transparente y comparador:** Explicación visible de orden no pagado (valoración, verificación, cercanía) y comparación de hasta 3 profesionales.
-  - **WhatsApp oficial y Primeros 100:** Soporte y solicitud de código *Primeros 100* integrados con **`+34 604 384 136`** (`https://wa.me/34604384136`).
-  - **Facturación PDF mensual (3,00 € IVA 21% incl.):** `OfiYaPdfGenerator.generateSubscriptionInvoicePdf` (base `2,48 €` + IVA `0,52 €` = `3,00 €`), numeración secuencial `OFI-YYYY-XXXXXX`, titular legal `OfiYa`, contacto `hola@ofiya.es`, sin IBAN ni códigos de cierre.
-  - **Reserva y perfil:** Campo opcional de presupuesto orientativo, validación obligatoria de teléfono `+34`, aviso de cancelación gratuita (2 h tras aceptación), comparativa antes/después con slider en portafolios ≥ 2 fotos, indicador de seguridad de contraseña en registro.
-  - **Seguridad de sesión y legal:** Botón *Cerrar sesión en todos los dispositivos* (`?scope=global`), tarjeta legal/RGPD (`OfiYa`, `hola@ofiya.es`, `+34 604 384 136`), aviso de MFA/TOTP para administradores, y RPC `verify_completion_code` con fallback pre-migración.
+- **Novedades en código v1.16.0:**
+  - **Panel Admin "Páginas de descarga" + QR local:** Nueva pestaña en `AdminPanelScreen` para configurar `landing_base_url` en `app_config`, filtrar etiquetas opcionales *Ciudad* / *Oficio* (slugificadas y omitidas si vacías), y generar 8 enlaces (`ES`/`CA`/`EN`/`FR` × `cliente`/`profesional`) con copiar, WhatsApp, hoja de compartir Android, vista previa y **código QR ISO-18004 generado localmente en Kotlin (`QrCodeEncoder` / `QrCodeImage`)** sin librerías ni servicios externos.
+  - **Selector de idioma inicial (`LanguagePickerScreen`):** En el primer arranque sin idioma guardado (`hasSavedLanguage() == false`), muestra selector con banderas nativas en Canvas (`Español` preseleccionado), vista previa en directo y cambio de idioma desde cabecera para invitados.
+  - **Splash animado + salto inmediato + Movimiento reducido:** `SplashScreen` (~1150 ms) con anillo naranja animado, botón *Saltar* arriba a la derecha y toque en cualquier zona; nuevo interruptor *Reducir animaciones* en Ajustes (`LocalReducedMotion`), transiciones direccionales entre pantallas, *Pull-to-Refresh* en Inicio/Solicitudes, stepper de progreso de reserva y checkmark animado al enviar.
+  - **Sistema tipado de notificaciones y corrección `device_tokens` (v1.16.0):**
+    - Corrección crítica P0 en `saveFcmTokenToProfile`: upsert sobre conflicto único `fcm_token` (`device_tokens_fcm_token_key`), eliminación del campo erróneo `"token"`, metadatos de dispositivo (`device_model`, `device_manufacturer`, `app_version`, `locale`, `is_active`), verificación post-escritura, aplazamiento seguro para invitados (`guest_pending`) y saneamiento de tokens en `ErrorReporter`.
+    - **21 tipos tipados** organizados en **6 canales Android** (`messages`, `requests`, `subscriptions`, `support`, `alerts`, `marketing`) con `VISIBILITY_PRIVATE`, opt-outs por categoría en Ajustes/Notificaciones, tope semanal de marketing (`<= 2 / 7 días`), horario silencioso `22:00–08:00` con exención urgente, respaldo de sondeo cada 15 min via `NotificationPollJobService` (`JobScheduler`) para Huawei/sin GMS y botón **Enviar notificación de prueba** (local + Edge Function `send-fcm-push`).
+    - **Panel Admin ampliado:** Búsqueda/filtro por rol y modal de detalle en Usuarios (rol solo lectura por seguridad), pestaña Reservas con filtro y detalle, cola en vivo de Suscripciones/Pagos (`approve`/`reject` + aviso RLS), Configuración (`app_versions` + prueba push) y **Compositor de Marketing multilingüe (ES/CA/EN/FR)** con ciudad/oficio, programación, deep link, vista previa y envío/cola via `push_campaigns` + `send-fcm-push`.
+  - **Auditoría y corrección de fallos:**
+    - Decodificación de fotos movida fuera del hilo principal (`Dispatchers.IO`) en reservas, chat, portafolio pro y soporte.
+    - Buckets de Storage unificados (`booking-photos`, `chat-photos`, `portfolio`) y devolución de URL firmada (`storageCreateSignedUrl`, 24 h) en buckets privados (`job-photos`, `chat-photos`, `booking-photos`, `verification-docs`, `diary-photos`).
+    - Privacidad de teléfono entre pares corregida (`resolveSafePeerPhone`): el cliente ve el teléfono del profesional (o viceversa) solo tras aceptar la solicitud y nunca su propio teléfono.
+    - Factura PDF de suscripción (`OfiYaPdfGenerator.generateSubscriptionInvoicePdf`) y selector inicial de idioma localizados íntegramente en ES/CA/EN/FR.
 
 ## Backend preparado (NO aplicado automáticamente)
-- **Migración SQL idempotente:** `supabase/migrations/20261224_v1150.sql` — **SOLO archivo generado; NO aplicado en `knmbcwufwrbholirzlxa`**. Revísala y aplícala desde Supabase SQL Editor o CLI (`supabase db push`).
-- **Edge Function FCM HTTP v1:** `supabase/functions/send-push/index.ts` — lee `FCM_SERVICE_ACCOUNT_JSON` exclusivamente desde secretos de entorno (`Deno.env.get`). Comandos manuales para desplegar fuera de este entorno:
-  ```bash
-  supabase secrets set FCM_SERVICE_ACCOUNT_JSON='<json-de-cuenta-de-servicio-firebase>'
-  supabase functions deploy send-push
-  ```
+- **Migración SQL idempotente `app_config`:** `supabase/migrations/20261224_v1160_app_config.sql` — **SOLO archivo generado; NO aplicado en `knmbcwufwrbholirzlxa`**. Crea `public.app_config`, políticas RLS (`SELECT` público limitado a `landing_base_url`, escritura solo `is_admin()`) y semilla segura `https://CONFIGURE_LANDING_URL.invalid`.
+- **Migración SQL idempotente de Notificaciones y Admin:** `supabase/migrations/20261224_v1160_notifications_admin.sql` — **SOLO archivo generado; NO aplicado automáticamente**. Añade columnas `language` / `notifications_opt_out` / `notification_prefs` a `profiles`, esquema + índice único `device_tokens_fcm_token_key` + RLS propietario en `device_tokens`, metadatos en `notifications`, columnas multilingües/segmentación en `push_campaigns` y `admin_audit_logs`.
+- **Edge Function canónica única:** `supabase/functions/send-fcm-push/index.ts` (usa exclusivamente secreto `FCM_SERVICE_ACCOUNT_JSON`, soporta 21+ tipos, 6 canales, ES/CA/EN/FR, visibilidad privada en bloqueo, puerta exclusiva para `first_100_seats_remaining` y desactivación de tokens obsoletos). La antigua copia duplicada `send-push/index.ts` fue eliminada.
+- **Migración previa v1.15.0:** `supabase/migrations/20261224_v1150.sql`.
 
 ## Divulgaciones honestas (implementado vs pendiente)
-- **No aplicado / no desplegado desde este entorno:** Migración SQL, Edge Function `send-push`, secretos GitHub Actions (`OFIYA_KEYSTORE_*`), push/tag `v1.15.0`, publicación en Release y registro de versión en `app_versions`.
-- **Diferido / sin dinero real:** Pasarela bancaria/cobros reales siguen desactivados; el campo IBAN permanece vacío por defecto. No existe MFA en el flujo nativo de la app (solo aviso informativo para cuentas `admin`).
-- **Pendiente de verificación en teléfono físico (Huawei POT-LX1):** Arranque rápido en español, Google Sign-In / PKCE `ofiya://auth`, tamaño real y fluidez de `app-release.apk` con R8 + ARM ABI, enlaces WhatsApp `+34 604 384 136`, PDF de factura, GPS/ubicación aproximada, y recepción push FCM tras desplegar `send-push`.
+- **No aplicado / no desplegado desde este entorno:** Migraciones SQL (`20261224_v1160_app_config.sql`, `20261224_v1160_notifications_admin.sql`, `20261224_v1150.sql`), despliegue de Edge Function `send-fcm-push`, configuración del secreto `FCM_SERVICE_ACCOUNT_JSON` en Supabase, dominio real para `landing_base_url`, secretos GitHub Actions (`OFIYA_KEYSTORE_*`), push/tag `v1.16.0`.
+- **Diferido / sin dinero real:** Pasarela bancaria/cobros reales siguen desactivados; IBAN vacío.
+- **Pendiente de verificación en teléfono físico (Huawei POT-LX1):** Registro real del token FCM y upsert contra `device_tokens` tras aplicar la migración, entrega push real tras desplegar `send-fcm-push`, respaldo `NotificationPollJobService` en Huawei sin GMS, compositor/suscripciones admin en sesión real, primer arranque con `LanguagePickerScreen` y carga de imágenes privadas con URL firmada.
+
