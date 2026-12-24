@@ -7,8 +7,8 @@ object SeedSpanishCraftsmen {
     val ALL_24_SEED_PROS: List<Craftsman> = listOf(
         // ================= BARCELONA (6) =================
         Craftsman(
-            id = "seed-bcn-01",
-            userId = "seed-bcn-01",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380001",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380001",
             name = "Marta Font i Rovira",
             craft = "fontanero",
             bio = "Especialista en fontanería, desatascos sin obra, reparación de calderas y reformas de baños en Barcelona y área metropolitana.",
@@ -39,8 +39,8 @@ object SeedSpanishCraftsmen {
             iban = ""
         ),
         Craftsman(
-            id = "seed-bcn-02",
-            userId = "seed-bcn-02",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380002",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380002",
             name = "Jordi Valls i Puig",
             craft = "electricista",
             bio = "Instalaciones eléctricas certificadas, boletines azules, cuadros de protección y recarga de vehículos eléctricos.",
@@ -71,8 +71,8 @@ object SeedSpanishCraftsmen {
             iban = ""
         ),
         Craftsman(
-            id = "seed-bcn-03",
-            userId = "seed-bcn-03",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380003",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380003",
             name = "Laia Serra Casals",
             craft = "pintor",
             bio = "Pintura decorativa e industrial, alisado de gotelé, tratamientos anti-humedad y microcemento en viviendas.",
@@ -103,8 +103,8 @@ object SeedSpanishCraftsmen {
             iban = ""
         ),
         Craftsman(
-            id = "seed-bcn-04",
-            userId = "seed-bcn-04",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380004",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380004",
             name = "Marc Solé Domènech",
             craft = "cerrajero",
             bio = "Cerrajería técnica 24h, apertura limpia sin rotura, cambio de bombines antibumping y puertas acorazadas.",
@@ -134,8 +134,8 @@ object SeedSpanishCraftsmen {
             iban = ""
         ),
         Craftsman(
-            id = "seed-bcn-05",
-            userId = "seed-bcn-05",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380005",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380005",
             name = "Pol Masferrer Riera",
             craft = "climatizacion",
             bio = "Instalación y mantenimiento de aire acondicionado, bombas de calor y aerotermia de alta eficiencia.",
@@ -165,8 +165,8 @@ object SeedSpanishCraftsmen {
             iban = ""
         ),
         Craftsman(
-            id = "seed-bcn-06",
-            userId = "seed-bcn-06",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380006",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380006",
             name = "Núria Vila Bosch",
             craft = "reformas",
             bio = "Coordinación y ejecución de reformas integrales de viviendas y locales en Barcelona. Acabados premium.",
@@ -199,8 +199,8 @@ object SeedSpanishCraftsmen {
 
         // ================= MADRID (6) =================
         Craftsman(
-            id = "seed-mad-01",
-            userId = "seed-mad-01",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380007",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380007",
             name = "Alejandro Martínez Soler",
             craft = "electricista",
             bio = "Electricista autorizado con más de 12 años en instalaciones residenciales y comerciales en Madrid.",
@@ -230,8 +230,8 @@ object SeedSpanishCraftsmen {
             iban = ""
         ),
         Craftsman(
-            id = "seed-mad-02",
-            userId = "seed-mad-02",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380008",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380008",
             name = "Sofía Vega Carvajal",
             craft = "fontanero",
             bio = "Fontanería rápida, descalcificación, calderas de gas natural y termos en el centro de Madrid.",
@@ -261,8 +261,8 @@ object SeedSpanishCraftsmen {
             iban = ""
         ),
         Craftsman(
-            id = "seed-mad-03",
-            userId = "seed-mad-03",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380009",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380009",
             name = "Carlos Gómez Herrero",
             craft = "reformas",
             bio = "Especialista en reformas integrales, pladur, falsos techos y aislamientos acústicos en la Comunidad de Madrid.",
@@ -292,8 +292,8 @@ object SeedSpanishCraftsmen {
             iban = ""
         ),
         Craftsman(
-            id = "seed-mad-04",
-            userId = "seed-mad-04",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380010",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380010",
             name = "Lucía Paredes Ortiz",
             craft = "pintor",
             bio = "Pintura de pisos y locales, eliminación de humedades y empapelado profesional en Madrid.",
@@ -323,8 +323,8 @@ object SeedSpanishCraftsmen {
             iban = ""
         ),
         Craftsman(
-            id = "seed-mad-05",
-            userId = "seed-mad-05",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380011",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380011",
             name = "Raúl Benítez Crespo",
             craft = "cerrajero",
             bio = "Cerrajería de urgencia 24h, duplicado de mandos y llaves de alta seguridad en Madrid capital y M-30.",
@@ -354,8 +354,8 @@ object SeedSpanishCraftsmen {
             iban = ""
         ),
         Craftsman(
-            id = "seed-mad-06",
-            userId = "seed-mad-06",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380012",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380012",
             name = "Elena Cano Medina",
             craft = "electrodomesticos",
             bio = "Reparación oficial multimarca de lavadoras, frigoríficos, hornos y placas de inducción en Madrid.",
@@ -387,8 +387,8 @@ object SeedSpanishCraftsmen {
 
         // ================= VALENCIA (4) =================
         Craftsman(
-            id = "seed-vlc-01",
-            userId = "seed-vlc-01",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380013",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380013",
             name = "Javier Blasco Navarro",
             craft = "reformas",
             bio = "Reformas integrales de viviendas y locales en Valencia. Albañilería, azulejos y fontanería de calidad.",
@@ -418,8 +418,8 @@ object SeedSpanishCraftsmen {
             iban = ""
         ),
         Craftsman(
-            id = "seed-vlc-02",
-            userId = "seed-vlc-02",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380014",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380014",
             name = "Amparo Vicent Ferrandis",
             craft = "electricista",
             bio = "Instalaciones de baja tensión, iluminación LED y aumento de potencia en Valencia capital.",
@@ -449,8 +449,8 @@ object SeedSpanishCraftsmen {
             iban = ""
         ),
         Craftsman(
-            id = "seed-vlc-03",
-            userId = "seed-vlc-03",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380015",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380015",
             name = "Vicente Albors Grau",
             craft = "fontanero",
             bio = "Reparación de fugas, bajantes, grupos de presión y grifería en Valencia y l'Horta.",
@@ -480,8 +480,8 @@ object SeedSpanishCraftsmen {
             iban = ""
         ),
         Craftsman(
-            id = "seed-vlc-04",
-            userId = "seed-vlc-04",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380016",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380016",
             name = "Silvia Pons Mengual",
             craft = "jardinero",
             bio = "Diseño de jardines mediterráneos, césped artificial, riego automático y poda de palmeras.",
@@ -513,8 +513,8 @@ object SeedSpanishCraftsmen {
 
         // ================= SEVILLA (3) =================
         Craftsman(
-            id = "seed-sev-01",
-            userId = "seed-sev-01",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380017",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380017",
             name = "Carmen Ruiz Morales",
             craft = "limpieza",
             bio = "Limpieza profesional de viviendas, fin de obra y oficinas en Sevilla con productos ecológicos.",
@@ -544,8 +544,8 @@ object SeedSpanishCraftsmen {
             iban = ""
         ),
         Craftsman(
-            id = "seed-sev-02",
-            userId = "seed-sev-02",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380018",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380018",
             name = "Manuel Delgado Prieto",
             craft = "carpintero",
             bio = "Carpintería de madera a medida, armarios empotrados, puertas de paso y suelos laminados.",
@@ -575,8 +575,8 @@ object SeedSpanishCraftsmen {
             iban = ""
         ),
         Craftsman(
-            id = "seed-sev-03",
-            userId = "seed-sev-03",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380019",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380019",
             name = "Rocío Macías Romero",
             craft = "fontanero",
             bio = "Reparación de termos eléctricos, griferías, desatascos domésticos y grupos hidroneumáticos.",
@@ -608,8 +608,8 @@ object SeedSpanishCraftsmen {
 
         // ================= BILBAO (2) =================
         Craftsman(
-            id = "seed-bio-01",
-            userId = "seed-bio-01",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380020",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380020",
             name = "David Pastor Gil",
             craft = "cerrajero",
             bio = "Cerrajero urgente 24h. Apertura de puertas sin daños, cambio de cerraduras y cajas fuertes.",
@@ -639,8 +639,8 @@ object SeedSpanishCraftsmen {
             iban = ""
         ),
         Craftsman(
-            id = "seed-bio-02",
-            userId = "seed-bio-02",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380021",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380021",
             name = "Ainhoa Etxebarria Lasa",
             craft = "electricista",
             bio = "Instalaciones eléctricas industriales y residenciales, iluminación domótica y boletines en Bizkaia.",
@@ -672,8 +672,8 @@ object SeedSpanishCraftsmen {
 
         // ================= MÁLAGA (1) =================
         Craftsman(
-            id = "seed-agp-01",
-            userId = "seed-agp-01",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380022",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380022",
             name = "Pablo Sánchez Barea",
             craft = "climatizacion",
             bio = "Especialista en aerotermia, aire acondicionado inverter y climatización eficiente en la Costa del Sol.",
@@ -705,8 +705,8 @@ object SeedSpanishCraftsmen {
 
         // ================= ZARAGOZA (1) =================
         Craftsman(
-            id = "seed-zaz-01",
-            userId = "seed-zaz-01",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380023",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380023",
             name = "Marcos Calvo Ibáñez",
             craft = "reformas",
             bio = "Reformas de cocinas y baños, solados, alicatados y albañilería general en Zaragoza capital.",
@@ -738,8 +738,8 @@ object SeedSpanishCraftsmen {
 
         // ================= PALMA DE MALLORCA (1) =================
         Craftsman(
-            id = "seed-pmi-01",
-            userId = "seed-pmi-01",
+            id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380024",
+            userId = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380024",
             name = "Mateu Oliver Crespí",
             craft = "electricista",
             bio = "Electricidad naval e instalaciones fotovoltaicas y residenciales en Palma y toda Mallorca.",

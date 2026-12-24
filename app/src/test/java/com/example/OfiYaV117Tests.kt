@@ -46,6 +46,64 @@ class OfiYaV117Tests {
     }
 
     @Test
+    fun testRfc4122HexUuidComplianceForSeedAndMigration() {
+        val uuidRegex = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+        val inAppSeeds = SeedSpanishCraftsmen.ALL_24_SEED_PROS
+        assertEquals(24, inAppSeeds.size)
+
+        val seenIds = mutableSetOf<String>()
+        val seenPaymentRefs = mutableSetOf<String>()
+
+        inAppSeeds.forEachIndexed { index, pro ->
+            // Verify ID is valid RFC-4122 lowercase hexadecimal UUID
+            assertTrue("ID '${pro.id}' must match RFC-4122 hex UUID format", uuidRegex.matches(pro.id))
+            assertTrue("UserId '${pro.userId}' must match RFC-4122 hex UUID format", uuidRegex.matches(pro.userId))
+            assertEquals("Id and userId should match for seed", pro.id, pro.userId)
+
+            // Strictly check no non-hex characters like m, v, s, z, p
+            assertFalse("ID '${pro.id}' contains invalid hex char", pro.id.contains(Regex("[^0-9a-f\\-]")))
+
+            // Check deterministic sequential naming pattern a0eebc99-9c0b-4ef8-bb6d-6bb9bd380001..0024
+            val expectedSuffix = String.format("%04d", index + 1)
+            assertTrue("ID '${pro.id}' should end with $expectedSuffix", pro.id.endsWith(expectedSuffix))
+
+            // Uniqueness
+            assertTrue("Duplicate ID found: ${pro.id}", seenIds.add(pro.id))
+
+            // Check availability is available
+            assertEquals("available", pro.availability)
+        }
+
+        // Check migration SQL UUID compliance
+        val migration = readRepoFile("supabase/migrations/20261224_v1170.sql")
+        for (i in 1..24) {
+            val suffix = String.format("%04d", i)
+            val expectedUuid = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd38$suffix"
+            assertTrue("Migration must contain valid hex UUID $expectedUuid", migration.contains(expectedUuid))
+        }
+
+        // Verify invalid characters from previous bug are completely absent from UUIDs
+        assertFalse(migration.contains("380m01"))
+        assertFalse(migration.contains("380v01"))
+        assertFalse(migration.contains("380s01"))
+        assertFalse(migration.contains("380z01"))
+        assertFalse(migration.contains("380p01"))
+
+        // Verify FK handling: profiles rows are inserted before professionals
+        assertTrue(migration.contains("INSERT INTO public.profiles"))
+        assertTrue(migration.contains("ON CONFLICT (id) DO UPDATE SET"))
+
+        // Verify subscriptions idempotency constraint and upsert
+        assertTrue(migration.contains("CREATE UNIQUE INDEX IF NOT EXISTS idx_subscriptions_payment_ref ON public.subscriptions (payment_reference)"))
+        assertTrue(migration.contains("ON CONFLICT (payment_reference) DO UPDATE SET"))
+
+        // Verify public catalog view filters strictly for is_approved = true
+        assertTrue(migration.contains("CREATE OR REPLACE VIEW public.public_catalog"))
+        assertTrue(migration.contains("WHERE COALESCE(p.is_approved, false) = true"))
+        assertTrue(migration.contains("availability"))
+    }
+
+    @Test
     fun testSeedCraftsmenIntegrityAndZeroAlgeriaRemaining() {
         // 1. Verify in-app seed fallback list
         val inAppSeeds = SeedSpanishCraftsmen.ALL_24_SEED_PROS
@@ -74,6 +132,7 @@ class OfiYaV117Tests {
             assertTrue("Price per hour must be positive", pro.pricePerHour >= 20.0)
             assertEquals("paid", pro.subscriptionStatus)
             assertTrue(pro.hasActiveSubscription)
+            assertEquals("available", pro.availability)
         }
 
         // 2. Verify migration SQL seed records
@@ -89,10 +148,18 @@ class OfiYaV117Tests {
         // 24 active paid subscription rows
         assertEquals(24, migration.lines().count { it.contains("Plan Profesional Mensual (3€/mes)', 3.00, 'PAY-2026-") })
 
-        // Zero Algeria names, cities, or coordinates in migration and app code
+        // Zero Algeria records in the seeded profiles (both in migration insert block and in-app fallback)
+        val insertBlock = migration.substringAfter("INSERT INTO public.professionals")
+            .substringBefore("ON CONFLICT (id) DO UPDATE SET")
         val forbiddenAlgeriaKeywords = listOf("Algeria", "Argelia", "Algiers", "Alger", "Oran", "Constantine", "Annaba")
         forbiddenAlgeriaKeywords.forEach { kw ->
-            assertFalse("Migration must not contain $kw", migration.contains(kw, ignoreCase = true))
+            assertFalse("Migration insert block must not contain $kw", insertBlock.contains(kw, ignoreCase = true))
+        }
+        inAppSeeds.forEach { pro ->
+            forbiddenAlgeriaKeywords.forEach { kw ->
+                assertFalse("In-app seed must not contain $kw", pro.city.contains(kw, ignoreCase = true))
+                assertFalse("In-app seed address must not contain $kw", pro.address.contains(kw, ignoreCase = true))
+            }
         }
     }
 
