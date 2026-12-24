@@ -33,6 +33,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -50,7 +51,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,16 +87,20 @@ fun NewBookingScreen(
     clientName: String,
     clientPhone: String = "",
     onBackClick: () -> Unit,
-    onSubmitSuccess: (ServiceRequest) -> Unit,
+    onSubmitSuccess: (ServiceRequest) -> Unit = {},
+    onSubmitBooking: (suspend (ServiceRequest, List<String>) -> Result<String>)? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
+    val scope = rememberCoroutineScope()
 
     var description by remember { mutableStateOf("") }
     var address by remember { mutableStateOf("") }
     var city by remember { mutableStateOf(craftsman.city) }
     var postalCode by remember { mutableStateOf(craftsman.postalCode) }
     var postalCodeError by remember { mutableStateOf<String?>(null) }
+    var submitError by remember { mutableStateOf<String?>(null) }
+    var isSubmitting by remember { mutableStateOf(false) }
     var selectedPhotos by remember { mutableStateOf<List<Uri>>(emptyList()) }
 
     val dateOptions = remember(strings) {
@@ -526,12 +533,27 @@ fun NewBookingScreen(
 
                 // Submit button
                 item {
+                    submitError?.let { err ->
+                        Text(
+                            text = err,
+                            fontSize = 12.sp,
+                            color = StatusError,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp)
+                                .testTag("booking_submit_error")
+                        )
+                    }
                     Button(
+                        enabled = !isSubmitting,
                         onClick = {
                             if (!SpainData.isValidSpanishPostalCode(postalCode)) {
                                 postalCodeError = strings.invalidPostalCodeError
                                 return@Button
                             }
+                            submitError = null
+                            val photoUriStrings = selectedPhotos.map { it.toString() }
                             val req = ServiceRequest(
                                 clientId = clientId,
                                 clientName = clientName,
@@ -541,7 +563,7 @@ fun NewBookingScreen(
                                 craft = craftsman.craft,
                                 title = if (description.isNotBlank()) description.take(40) else strings.newBookingTitle,
                                 description = if (description.isNotBlank()) description else "${craftsman.craft} • ${craftsman.city}",
-                                photoUris = selectedPhotos.map { it.toString() },
+                                photoUris = photoUriStrings,
                                 city = city,
                                 postalCode = postalCode,
                                 address = address,
@@ -551,8 +573,23 @@ fun NewBookingScreen(
                                 status = "pending",
                                 estimatedPrice = craftsman.pricePerHour * 2.0
                             )
-                            isSubmitted = true
-                            onSubmitSuccess(req)
+                            val submitFn = onSubmitBooking
+                            if (submitFn != null) {
+                                scope.launch {
+                                    isSubmitting = true
+                                    val result = submitFn(req, photoUriStrings)
+                                    isSubmitting = false
+                                    if (result.isSuccess) {
+                                        isSubmitted = true
+                                    } else {
+                                        submitError = result.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
+                                            ?: strings.bookingSubmitError
+                                    }
+                                }
+                            } else {
+                                isSubmitted = true
+                                onSubmitSuccess(req)
+                            }
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -564,8 +601,16 @@ fun NewBookingScreen(
                             contentColor = Color.White
                         )
                     ) {
+                        if (isSubmitting) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
                         Text(
-                            text = strings.submitRequest,
+                            text = if (isSubmitting) strings.bookingSubmittingLabel else strings.submitRequest,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )

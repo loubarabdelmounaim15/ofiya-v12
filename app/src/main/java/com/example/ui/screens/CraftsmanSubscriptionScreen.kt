@@ -91,10 +91,12 @@ fun CraftsmanSubscriptionScreen(
     var ibanErrorMsg by remember { mutableStateOf<String?>(null) }
 
     val isProActive = craftsman.isProAccessAllowed()
+    val isPendingApproval = craftsman.subscriptionStatus.equals("pending", ignoreCase = true)
     val statusText = when {
         craftsman.subscriptionStatus == "active" && isProActive -> strings.paidPlanActiveStatus
         craftsman.subscriptionStatus == "trial" && isProActive ->
             "${strings.trialDaysLeftPrefix}${craftsman.trialDaysRemaining}${strings.trialDaysLeftSuffix}"
+        isPendingApproval -> strings.subscriptionPendingApprovalStatus
         craftsman.subscriptionStatus == "expired" -> strings.trialExpiredStatus
         else -> strings.subscriptionPausedStatus
     }
@@ -192,7 +194,11 @@ fun CraftsmanSubscriptionScreen(
 
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = if (isProActive) AmberContainer else Charcoal800,
+                            color = when {
+                                isProActive -> AmberContainer
+                                isPendingApproval -> StatusWarning.copy(alpha = 0.2f)
+                                else -> Charcoal800
+                            },
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -202,7 +208,11 @@ fun CraftsmanSubscriptionScreen(
                                 Icon(
                                     imageVector = if (isProActive) Icons.Default.CheckCircle else Icons.Default.Info,
                                     contentDescription = null,
-                                    tint = if (isProActive) AmberDark else Cream200,
+                                    tint = when {
+                                        isProActive -> AmberDark
+                                        isPendingApproval -> StatusWarning
+                                        else -> Cream200
+                                    },
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -462,6 +472,34 @@ fun CraftsmanSubscriptionScreen(
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.sp
                                 )
+                            }
+                        } else if (isPendingApproval) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = StatusWarning.copy(alpha = 0.14f),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, StatusWarning.copy(alpha = 0.4f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("subscription_pending_banner")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Info,
+                                        contentDescription = null,
+                                        tint = StatusWarning,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = strings.subscriptionPendingApprovalNote,
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        lineHeight = 16.sp
+                                    )
+                                }
                             }
                         } else {
                             if (craftsman.trialUsed) {

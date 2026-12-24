@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -40,6 +41,7 @@ enum class ManualUpdateCheckStatus {
     CHECKING,
     UP_TO_DATE,
     UPDATE_FOUND,
+    OFFLINE,
     ERROR
 }
 
@@ -75,6 +77,42 @@ class UpdateManager(
 ) {
     private val _downloadState = MutableStateFlow<ApkUpdateState>(ApkUpdateState.Idle)
     val downloadState: StateFlow<ApkUpdateState> = _downloadState.asStateFlow()
+
+    private val snoozePrefs by lazy {
+        context.applicationContext.getSharedPreferences(PREFS_UPDATE, Context.MODE_PRIVATE)
+    }
+
+    @Volatile
+    private var activeCall: Call? = null
+    @Volatile
+    private var downloadCancelledByUser = false
+
+    fun snoozeOptionalUpdate(versionCode: Int, nowMillis: Long = System.currentTimeMillis()) {
+        snoozePrefs.edit()
+            .putInt(KEY_SNOOZED_VERSION_CODE, versionCode)
+            .putLong(KEY_SNOOZED_UNTIL_MS, nowMillis + SNOOZE_DURATION_MS)
+            .apply()
+    }
+
+    fun isSnoozed(versionCode: Int, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val snoozedCode = snoozePrefs.getInt(KEY_SNOOZED_VERSION_CODE, 0)
+        val snoozedUntil = snoozePrefs.getLong(KEY_SNOOZED_UNTIL_MS, 0L)
+        return isVersionSnoozed(snoozedCode, snoozedUntil, versionCode, nowMillis)
+    }
+
+    fun clearSnooze() {
+        snoozePrefs.edit()
+            .remove(KEY_SNOOZED_VERSION_CODE)
+            .remove(KEY_SNOOZED_UNTIL_MS)
+            .apply()
+    }
+
+    fun cancelDownload() {
+        downloadCancelledByUser = true
+        runCatching { activeCall?.cancel() }
+        activeCall = null
+        _downloadState.value = ApkUpdateState.Idle
+    }
 
     suspend fun fetchRemoteConfigCandidate(
         currentVersionCode: Int,
@@ -182,11 +220,12 @@ class UpdateManager(
         expectedSha256: String = ""
     ) = withContext(Dispatchers.IO) {
         val cleanUrl = downloadUrl.trim()
-        if (cleanUrl.isBlank() || (!cleanUrl.startsWith("https://") && !cleanUrl.startsWith("http://"))) {
+        if (!isHttpsUrl(cleanUrl)) {
             _downloadState.value = ApkUpdateState.Error(cleanUrl)
             return@withContext
         }
 
+        downloadCancelledByUser = false
         _downloadState.value = ApkUpdateState.Downloading(0)
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
         val tempFile = File(updatesDir, "ofiya-update.apk.part")
@@ -195,7 +234,9 @@ class UpdateManager(
             if (tempFile.exists()) tempFile.delete()
 
             val request = Request.Builder().url(cleanUrl).get().build()
-            httpClient.newCall(request).execute().use { response ->
+            val call = httpClient.newCall(request)
+            activeCall = call
+            call.execute().use { response ->
                 val contentType = response.header("Content-Type").orEmpty()
                 if (!response.isSuccessful || contentType.contains("text/html", ignoreCase = true)) {
                     _downloadState.value = ApkUpdateState.Error(cleanUrl)
@@ -213,6 +254,11 @@ class UpdateManager(
                 body.byteStream().use { input ->
                     FileOutputStream(tempFile).use { output ->
                         while (true) {
+                            if (downloadCancelledByUser) {
+                                tempFile.delete()
+                                _downloadState.value = ApkUpdateState.Idle
+                                return@withContext
+                            }
                             val read = input.read(buffer)
                             if (read <= 0) break
                             output.write(buffer, 0, read)
@@ -231,6 +277,12 @@ class UpdateManager(
                     _downloadState.value = ApkUpdateState.Error(cleanUrl)
                     return@withContext
                 }
+            }
+
+            if (downloadCancelledByUser) {
+                runCatching { if (tempFile.exists()) tempFile.delete() }
+                _downloadState.value = ApkUpdateState.Idle
+                return@withContext
             }
 
             if (!tempFile.exists() || !verifyApkIntegrity(tempFile, expectedSha256)) {
@@ -252,8 +304,14 @@ class UpdateManager(
             }
         } catch (e: Exception) {
             runCatching { if (tempFile.exists()) tempFile.delete() }
-            Log.e("UpdateManager", "APK download failed: ${e.message}", e)
-            _downloadState.value = ApkUpdateState.Error(cleanUrl)
+            if (downloadCancelledByUser) {
+                _downloadState.value = ApkUpdateState.Idle
+            } else {
+                Log.e("UpdateManager", "APK download failed: ${e.message}", e)
+                _downloadState.value = ApkUpdateState.Error(cleanUrl)
+            }
+        } finally {
+            activeCall = null
         }
     }
 
@@ -305,6 +363,36 @@ class UpdateManager(
     }
 
     companion object {
+        private const val PREFS_UPDATE = "ofiya_update_prefs"
+        private const val KEY_SNOOZED_VERSION_CODE = "snoozed_version_code"
+        private const val KEY_SNOOZED_UNTIL_MS = "snoozed_until_ms"
+        const val SNOOZE_DURATION_MS = 24L * 60L * 60L * 1000L
+
+        fun isHttpsUrl(rawUrl: String?): Boolean {
+            val clean = rawUrl?.trim().orEmpty()
+            return clean.startsWith("https://", ignoreCase = true) && clean.length > "https://".length
+        }
+
+        fun isVersionSnoozed(
+            snoozedVersionCode: Int,
+            snoozedUntilMs: Long,
+            candidateVersionCode: Int,
+            nowMillis: Long
+        ): Boolean {
+            if (snoozedVersionCode <= 0 || snoozedUntilMs <= 0L) return false
+            return candidateVersionCode == snoozedVersionCode && nowMillis < snoozedUntilMs
+        }
+
+        fun shouldShowUpdateDialog(
+            candidate: AppVersionInfo?,
+            isSnoozed: Boolean,
+            manualCheck: Boolean
+        ): Boolean {
+            if (candidate == null) return false
+            if (candidate.isMandatory || manualCheck) return true
+            return !isSnoozed
+        }
+
         fun buildUpdateCandidate(
             currentVersionCode: Int,
             remoteVersionCode: Int,
@@ -315,10 +403,11 @@ class UpdateManager(
             releaseNotesEn: String,
             isMandatory: Boolean,
             releaseNotesFr: String = "",
-            apkSha256: String = ""
+            apkSha256: String = "",
+            apkSizeBytes: Long = 0L
         ): AppVersionInfo? {
             if (remoteVersionCode <= currentVersionCode) return null
-            if (downloadUrl.isBlank()) return null
+            if (!isHttpsUrl(downloadUrl)) return null
             return AppVersionInfo(
                 versionCode = remoteVersionCode,
                 versionName = remoteVersionName.ifBlank { "$remoteVersionCode.0" },
@@ -328,7 +417,8 @@ class UpdateManager(
                 releaseNotesEn = releaseNotesEn,
                 isMandatory = isMandatory,
                 releaseNotesFr = releaseNotesFr,
-                apkSha256 = normalizeSha256(apkSha256)
+                apkSha256 = normalizeSha256(apkSha256),
+                apkSizeBytes = apkSizeBytes.coerceAtLeast(0L)
             )
         }
 
@@ -370,6 +460,10 @@ class UpdateManager(
             if (!verifyApkMagicBytes(file)) return false
             val cleanExpected = normalizeSha256(expectedSha256)
             if (cleanExpected.isBlank()) return true
+            // Fail closed if an expected SHA-256 hash is malformed (must be 64 hex chars)
+            if (cleanExpected.length != 64 || !cleanExpected.all { it in '0'..'9' || it in 'a'..'f' }) {
+                return false
+            }
             val actual = computeFileSha256Hex(file) ?: return false
             return actual.equals(cleanExpected, ignoreCase = true)
         }
@@ -385,6 +479,9 @@ class UpdateManager(
             appUpdatesCandidate = null
         )
 
+        /**
+         * Prefers Supabase `app_versions` as primary source whenever it matches or beats Remote Config.
+         */
         fun pickBestUpdateCandidate(
             currentVersionCode: Int,
             remoteConfigCandidate: AppVersionInfo?,
@@ -392,15 +489,17 @@ class UpdateManager(
             appUpdatesCandidate: AppVersionInfo?
         ): AppVersionInfo? {
             val validCandidates = listOfNotNull(
-                remoteConfigCandidate,
                 supabaseCandidate,
+                remoteConfigCandidate,
                 appUpdatesCandidate
-            ).filter { it.versionCode > currentVersionCode && it.downloadUrl.isNotBlank() }
+            ).filter { it.versionCode > currentVersionCode && isHttpsUrl(it.downloadUrl) }
             if (validCandidates.isEmpty()) return null
+            // Supabase comes first, so compareBy with isSupabase tie-breaker keeps it primary on equal versionCode
             return validCandidates.maxWithOrNull(
                 compareBy<AppVersionInfo>(
                     { it.versionCode },
                     { it.isMandatory },
+                    { it == supabaseCandidate },
                     { it.apkSha256.isNotBlank() },
                     { it.releaseNotesEs.isNotBlank() || it.releaseNotesEn.isNotBlank() || it.releaseNotesFr.isNotBlank() }
                 )

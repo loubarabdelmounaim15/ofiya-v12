@@ -606,6 +606,21 @@ interface TranslationStrings {
     val errorInvalidPhone: String
     val releaseNotesV1130: String
 
+    // V1.14.0 Live schema alignment, error reporting, offline update clarity, booking confirmation & pending subscription
+    val bookingSubmittingLabel: String
+    val bookingSubmitError: String
+    val subscriptionPendingApprovalStatus: String
+    val subscriptionPendingApprovalNote: String
+    val updateCheckOfflineMsg: String
+    val adminTabErrors: String
+    val adminErrorsTitle: String
+    val adminErrorsEmpty: String
+    val adminErrorsLoadFailed: String
+    val adminErrorStatusInvestigating: String
+    val adminErrorStatusResolved: String
+    val adminErrorStatusIgnored: String
+    val releaseNotesV1140: String
+
     // Common
     val cancel: String
     val save: String

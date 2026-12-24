@@ -53,8 +53,10 @@ import com.example.data.EuCountries
 import com.example.data.TradeCatalog
 import com.example.localization.LocalLanguage
 import com.example.localization.LocalStrings
+import androidx.compose.runtime.LaunchedEffect
 import com.example.model.CraftType
 import com.example.model.Craftsman
+import com.example.model.ErrorReportEntry
 import com.example.model.ModerationReport
 import com.example.model.ServiceRequest
 import com.example.model.SupportTicket
@@ -95,6 +97,8 @@ fun AdminPanelScreen(
     onReplyToTicket: suspend (ticketId: String, body: String) -> Result<Unit> = { _, _ -> Result.success(Unit) },
     onResolveReport: (reportId: String) -> Unit = {},
     onOpenAdminQueues: () -> Unit = {},
+    onFetchErrorReports: (suspend () -> Result<List<ErrorReportEntry>>)? = null,
+    onUpdateErrorStatus: (suspend (fingerprint: String, newStatus: String) -> Result<Unit>)? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -103,6 +107,21 @@ fun AdminPanelScreen(
     var selectedTab by remember { mutableStateOf("verification") }
     var ticketStatusFilter by remember { mutableStateOf("all") }
     var reportStatusFilter by remember { mutableStateOf("all") }
+    var errorReports by remember { mutableStateOf<List<ErrorReportEntry>>(emptyList()) }
+    var errorReportsLoading by remember { mutableStateOf(false) }
+    var errorReportsFailed by remember { mutableStateOf(false) }
+    var errorStatusUpdatingFp by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(selectedTab, onFetchErrorReports) {
+        if (selectedTab == "errors" && onFetchErrorReports != null) {
+            errorReportsLoading = true
+            errorReportsFailed = false
+            val res = onFetchErrorReports()
+            errorReportsLoading = false
+            res.onSuccess { errorReports = it }
+                .onFailure { errorReportsFailed = true }
+        }
+    }
     val analytics = remember(users, craftsmen, allRequests, supportTickets, moderationReports, openDisputesCount) {
         AdminAnalyticsAggregator.compute(
             users = users,
@@ -349,6 +368,27 @@ fun AdminPanelScreen(
                         selectedLabelColor = Color.White
                     )
                 )
+            }
+            if (onFetchErrorReports != null) {
+                item {
+                    FilterChip(
+                        selected = selectedTab == "errors",
+                        onClick = { selectedTab = "errors" },
+                        label = {
+                            Text(
+                                text = "${strings.adminTabErrors}${if (errorReports.isNotEmpty()) " (${errorReports.size})" else ""}",
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = AmberPrimary,
+                            selectedLabelColor = Color.White
+                        ),
+                        modifier = Modifier.testTag("admin_tab_errors")
+                    )
+                }
             }
         }
 
@@ -906,6 +946,169 @@ fun AdminPanelScreen(
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                "errors" -> {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = strings.adminErrorsTitle,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    val fetcher = onFetchErrorReports ?: return@OutlinedButton
+                                    scope.launch {
+                                        errorReportsLoading = true
+                                        errorReportsFailed = false
+                                        val res = fetcher()
+                                        errorReportsLoading = false
+                                        res.onSuccess { errorReports = it }
+                                            .onFailure { errorReportsFailed = true }
+                                    }
+                                },
+                                enabled = !errorReportsLoading,
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Text(strings.retryBtn, fontSize = 11.sp, color = AmberPrimary)
+                            }
+                        }
+                    }
+
+                    if (errorReportsLoading) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                CircularProgressIndicator(color = AmberPrimary, modifier = Modifier.size(28.dp))
+                            }
+                        }
+                    } else if (errorReportsFailed) {
+                        item {
+                            Text(
+                                text = strings.adminErrorsLoadFailed,
+                                fontSize = 12.sp,
+                                color = StatusError,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    } else if (errorReports.isEmpty()) {
+                        item { EmptyStateText(strings.adminErrorsEmpty) }
+                    } else {
+                        val grouped = errorReports
+                            .groupBy { it.fingerprint.ifBlank { it.id } }
+                            .entries
+                            .sortedByDescending { it.value.size }
+                        items(grouped, key = { it.key }) { (fp, entries) ->
+                            val latest = entries.first()
+                            val isUpdating = errorStatusUpdatingFp == fp
+                            val statusColor = when (latest.status) {
+                                "resolved" -> StatusSuccess
+                                "investigating" -> StatusWarning
+                                "ignored" -> MaterialTheme.colorScheme.onSurfaceVariant
+                                else -> StatusError
+                            }
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("admin_error_group_$fp")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "${latest.errorCode.ifBlank { latest.kind }} · x${entries.size}",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = statusColor.copy(alpha = 0.16f)
+                                        ) {
+                                            Text(
+                                                text = latest.status,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = statusColor,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "${latest.exceptionType} • ${latest.appVersion} (${latest.versionCode}) • ${latest.device}",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (latest.message.isNotBlank()) {
+                                        Text(
+                                            text = latest.message,
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (onUpdateErrorStatus != null) {
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            items(
+                                                listOf(
+                                                    "investigating" to strings.adminErrorStatusInvestigating,
+                                                    "resolved" to strings.adminErrorStatusResolved,
+                                                    "ignored" to strings.adminErrorStatusIgnored
+                                                )
+                                            ) { (targetStatus, label) ->
+                                                FilterChip(
+                                                    selected = latest.status == targetStatus,
+                                                    enabled = !isUpdating,
+                                                    onClick = {
+                                                        scope.launch {
+                                                            errorStatusUpdatingFp = fp
+                                                            val res = onUpdateErrorStatus(fp, targetStatus)
+                                                            errorStatusUpdatingFp = null
+                                                            if (res.isSuccess) {
+                                                                errorReports = errorReports.map { entry ->
+                                                                    if (entry.fingerprint.ifBlank { entry.id } == fp) {
+                                                                        entry.copy(status = targetStatus)
+                                                                    } else entry
+                                                                }
+                                                            }
+                                                        }
+                                                    },
+                                                    label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        selectedContainerColor = AmberPrimary,
+                                                        selectedLabelColor = Color.White
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

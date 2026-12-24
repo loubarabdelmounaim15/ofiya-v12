@@ -28,6 +28,7 @@ import com.example.notifications.NotificationCenter
 import com.example.supabase.SupabaseClient
 import com.example.supabase.SupabaseConfig
 import com.example.supabase.SupabaseHttpResult
+import com.example.v5.ErrorReporter
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -106,12 +107,31 @@ class SessionTokenStore(context: Context) {
             prefs.edit().putBoolean(KEY_ONBOARDING, value).apply()
         }
 
+    init {
+        runLanguageMigrationV114()
+    }
+
+    private fun runLanguageMigrationV114() {
+        val done = prefs.getBoolean(KEY_LANG_MIGRATION_V114_DONE, false)
+        if (done) return
+        val saved = prefs.getString(KEY_LANGUAGE, null)
+        val migrated = GoogleAuthHelper.migrateLanguageV114(saved, migrationAlreadyDone = false)
+        prefs.edit()
+            .apply {
+                if (migrated != null && migrated != saved) {
+                    putString(KEY_LANGUAGE, migrated)
+                }
+            }
+            .putBoolean(KEY_LANG_MIGRATION_V114_DONE, true)
+            .apply()
+    }
+
     fun getSavedLanguageCode(): String? = prefs.getString(KEY_LANGUAGE, null)
 
     var languageCode: String
         get() = resolveAppLanguage(getSavedLanguageCode()).code
         set(value) {
-            prefs.edit().putString(KEY_LANGUAGE, value).apply()
+            prefs.edit().putString(KEY_LANGUAGE, value).putBoolean(KEY_LANG_MIGRATION_V114_DONE, true).apply()
         }
 
     fun saveSession(accessToken: String, refreshToken: String, expiresAtEpochSec: Long, userId: String) {
@@ -189,33 +209,44 @@ class SessionTokenStore(context: Context) {
 
     data class PendingOAuth(
         val codeVerifier: String,
-        val state: String,
         val role: String
     )
 
-    fun savePendingOAuth(codeVerifier: String, state: String, role: String) {
+    fun savePendingOAuth(codeVerifier: String, role: String) {
+        // Persist synchronously so process death while browser Custom Tab is open never drops PKCE verifier.
         prefs.edit()
             .putString(KEY_PENDING_OAUTH_VERIFIER, codeVerifier)
-            .putString(KEY_PENDING_OAUTH_STATE, state)
+            .remove(KEY_PENDING_OAUTH_STATE)
             .putString(KEY_PENDING_OAUTH_ROLE, if (role == "craftsman") "craftsman" else "client")
-            .apply()
+            .commit()
     }
 
-    fun consumePendingOAuth(): PendingOAuth? {
+    fun peekPendingOAuth(): PendingOAuth? {
         val verifier = prefs.getString(KEY_PENDING_OAUTH_VERIFIER, null).orEmpty()
-        val state = prefs.getString(KEY_PENDING_OAUTH_STATE, null).orEmpty()
         val role = prefs.getString(KEY_PENDING_OAUTH_ROLE, "client") ?: "client"
+        if (verifier.isBlank()) return null
+        return PendingOAuth(
+            codeVerifier = verifier,
+            role = if (role == "craftsman") "craftsman" else "client"
+        )
+    }
+
+    fun clearPendingOAuth() {
         prefs.edit()
             .remove(KEY_PENDING_OAUTH_VERIFIER)
             .remove(KEY_PENDING_OAUTH_STATE)
             .remove(KEY_PENDING_OAUTH_ROLE)
-            .apply()
-        if (verifier.isBlank() && state.isBlank()) return null
-        return PendingOAuth(
-            codeVerifier = verifier,
-            state = state,
-            role = if (role == "craftsman") "craftsman" else "client"
-        )
+            .commit()
+    }
+
+    fun shouldProcessOAuthUriOnce(rawUri: String?): Boolean {
+        val lastHash = prefs.getString(KEY_LAST_OAUTH_URI_HASH, null)
+        val (shouldProcess, newHash) = GoogleAuthHelper.checkAndHashOAuthUri(rawUri, lastHash)
+        if (!shouldProcess) return false
+        if (!newHash.isNullOrBlank()) {
+            prefs.edit().putString(KEY_LAST_OAUTH_URI_HASH, newHash).commit()
+        }
+        return true
     }
 
     companion object {
@@ -225,10 +256,12 @@ class SessionTokenStore(context: Context) {
         private const val KEY_USER_ID = "user_id"
         private const val KEY_ONBOARDING = "has_seen_onboarding"
         private const val KEY_LANGUAGE = "language_code"
+        private const val KEY_LANG_MIGRATION_V114_DONE = "lang_migration_v114_done"
         private const val KEY_CACHED_USER = "cached_user_json"
         private const val KEY_PENDING_OAUTH_VERIFIER = "pending_oauth_code_verifier"
         private const val KEY_PENDING_OAUTH_STATE = "pending_oauth_state"
         private const val KEY_PENDING_OAUTH_ROLE = "pending_oauth_role"
+        private const val KEY_LAST_OAUTH_URI_HASH = "last_oauth_uri_hash"
     }
 }
 
@@ -271,9 +304,23 @@ class AuthManager(
     }
 
     fun setAuthErrorDetail(key: AuthErrorKey, detail: String?) {
-        // Technical details are strictly for internal Logcat diagnostics — never exposed in UI.
+        // Technical details are strictly for internal Logcat & scrubbed ErrorReporter — never exposed in UI.
         if (!detail.isNullOrBlank()) {
-            Log.w("AuthManager", "Auth error [$key]: ${GoogleAuthHelper.scrubSensitiveTokens(detail).take(240)}")
+            val scrubbed = GoogleAuthHelper.scrubSensitiveTokens(detail).take(240)
+            Log.w("AuthManager", "Auth error [$key]: $scrubbed")
+            if (key != AuthErrorKey.GOOGLE_CANCELLED && key != AuthErrorKey.MISSING_FIELDS &&
+                key != AuthErrorKey.INVALID_EMAIL && key != AuthErrorKey.WEAK_PASSWORD
+            ) {
+                ErrorReporter.reportAsync(
+                    kind = "auth_error",
+                    errorCode = "ERR_AUTH_${key.name}",
+                    exceptionType = key.name,
+                    message = scrubbed,
+                    screen = "auth",
+                    userId = _currentUser.value?.id,
+                    role = _currentUser.value?.role
+                )
+            }
         }
         _authError.value = key
         _authErrorDetail.value = null
@@ -572,8 +619,8 @@ class AuthManager(
                     ?: ""
             }
 
-            if (idToken.isBlank()) {
-                Log.w("AuthManager", "Google returned empty id_token (type=${result.credential.type})")
+            if (idToken.isBlank() || !GoogleAuthHelper.isValidJwtShape(idToken)) {
+                Log.w("AuthManager", "Google returned empty or malformed JWT id_token (type=${result.credential.type})")
                 return if (GoogleAuthHelper.decideAfterCredentialResult(
                         succeeded = false,
                         failureKind = GoogleCredentialFailureKind.OTHER_ERROR,
@@ -583,7 +630,7 @@ class AuthManager(
                     clearAuthFeedback()
                     GoogleSignInOutcome.FallbackToBrowser
                 } else {
-                    setAuthErrorDetail(AuthErrorKey.GOOGLE_UNAVAILABLE, "Google returned empty id_token")
+                    setAuthErrorDetail(AuthErrorKey.GOOGLE_UNAVAILABLE, "Google returned invalid JWT id_token")
                     GoogleSignInOutcome.Failed(AuthErrorKey.GOOGLE_UNAVAILABLE)
                 }
             }
@@ -711,7 +758,8 @@ class AuthManager(
 
     /**
      * Builds a Custom Tabs / browser Intent targeting Supabase GoTrue Google OAuth
-     * with PKCE (S256) and CSRF `state`, redirecting back to `ofiya://auth`.
+     * with PKCE (S256), redirecting back to `ofiya://auth`.
+     * Custom `state` is intentionally omitted because Supabase does not echo it back.
      */
     fun buildGoogleBrowserOAuthIntent(role: String = "client"): Intent? {
         if (!SupabaseConfig.isConfigured) {
@@ -720,17 +768,14 @@ class AuthManager(
         }
         val safeRole = if (role == "craftsman") "craftsman" else "client"
         val pkce = GoogleAuthHelper.generatePkcePair()
-        val state = GoogleAuthHelper.generateRawToken(24)
         tokenStore.savePendingOAuth(
             codeVerifier = pkce.codeVerifier,
-            state = state,
             role = safeRole
         )
         val authUrl = GoogleAuthHelper.buildSupabaseGoogleAuthorizeUrl(
             supabaseUrl = SupabaseConfig.SUPABASE_URL,
             redirectTo = GoogleAuthHelper.OAUTH_REDIRECT_URI,
-            codeChallenge = pkce.codeChallenge,
-            state = state
+            codeChallenge = pkce.codeChallenge
         )
         Log.i("AuthManager", "Launching browser Google OAuth fallback (redirect=${GoogleAuthHelper.OAUTH_REDIRECT_URI})")
         return Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)).apply {
@@ -744,21 +789,26 @@ class AuthManager(
     }
 
     /**
-     * Processes an incoming `ofiya://auth` redirect URI from browser OAuth (supports both
-     * PKCE `?code=...` exchange and implicit `#access_token=...` tokens plus error reporting).
-     * Returns null when the URI is not an OAuth callback for OfiYa.
+     * Processes an incoming `ofiya://auth` redirect URI from browser OAuth (PKCE `?code=...` only).
+     * Dedupes repeated URI deliveries and preserves the pending PKCE verifier until validation completes.
+     * Returns null when the URI is ignored or already handled.
      */
     suspend fun handleOAuthRedirectUri(rawUri: String?): Result<UserAccount>? {
         val parsed = GoogleAuthHelper.parseOAuthCallbackUri(rawUri)
         if (parsed is OAuthCallbackResult.Ignored) return null
+        if (!tokenStore.shouldProcessOAuthUriOnce(rawUri)) {
+            Log.i("AuthManager", "Skipping duplicate OAuth redirect delivery.")
+            return null
+        }
 
         clearAuthFeedback()
-        val pending = tokenStore.consumePendingOAuth()
+        val pending = tokenStore.peekPendingOAuth()
         val role = pending?.role ?: "client"
 
         return when (parsed) {
             is OAuthCallbackResult.Ignored -> null
             is OAuthCallbackResult.Error -> {
+                tokenStore.clearPendingOAuth()
                 val desc = parsed.errorDescription ?: parsed.error
                 val detail = GoogleAuthHelper.formatDetailedAuthError(
                     exceptionType = "OAuth",
@@ -780,10 +830,6 @@ class AuthManager(
             }
 
             is OAuthCallbackResult.AuthorizationCode -> {
-                if (pending != null && !GoogleAuthHelper.isValidStateMatch(pending.state, parsed.state)) {
-                    setAuthErrorDetail(AuthErrorKey.GOOGLE_UNAVAILABLE, "OAuth [state_mismatch]: Security check failed")
-                    return Result.failure(IllegalStateException("oauth_state_mismatch"))
-                }
                 val verifier = pending?.codeVerifier.orEmpty()
                 if (verifier.isBlank()) {
                     setAuthErrorDetail(
@@ -800,6 +846,7 @@ class AuthManager(
                         setAuthErrorDetail(AuthErrorKey.TIMEOUT, "Timeout [oauth_code_exchange]: >35s")
                         return Result.failure(IllegalStateException("timeout"))
                     }
+                    tokenStore.clearPendingOAuth()
                     handleAuthHttpResponse(
                         res = res,
                         fallbackRole = role,
@@ -817,53 +864,9 @@ class AuthManager(
             }
 
             is OAuthCallbackResult.ImplicitSession -> {
-                if (pending != null && !GoogleAuthHelper.isValidStateMatch(pending.state, parsed.state)) {
-                    setAuthErrorDetail(AuthErrorKey.GOOGLE_UNAVAILABLE, "OAuth [state_mismatch]: Security check failed")
-                    return Result.failure(IllegalStateException("oauth_state_mismatch"))
-                }
-                _isLoading.value = true
-                try {
-                    val userRes = withTimeoutOrNull(AUTH_TIMEOUT_MS) {
-                        supabaseClient.authGetUser(parsed.accessToken)
-                    } ?: run {
-                        setAuthErrorDetail(AuthErrorKey.TIMEOUT, "Timeout [oauth_get_user]: >35s")
-                        return Result.failure(IllegalStateException("timeout"))
-                    }
-                    if (!userRes.isSuccess || userRes.body.isNullOrBlank()) {
-                        val mapped = mapSupabaseError(userRes)
-                        val detail = GoogleAuthHelper.formatDetailedAuthError(
-                            exceptionType = "SupabaseUser",
-                            errorCode = "${userRes.statusCode}/${userRes.errorCode ?: "error"}",
-                            detail = userRes.errorMessage
-                        )
-                        setAuthErrorDetail(mapped, detail)
-                        return Result.failure(IllegalStateException(mapped.name))
-                    }
-                    val sessionJson = JSONObject().apply {
-                        put("access_token", parsed.accessToken)
-                        put("refresh_token", parsed.refreshToken)
-                        put("expires_in", parsed.expiresIn)
-                        put("user", JSONObject(userRes.body))
-                    }.toString()
-                    val session = parseAuthSession(sessionJson)
-                    if (session == null) {
-                        setAuthErrorDetail(AuthErrorKey.UNKNOWN, "OAuth [invalid_user_payload]: Missing user id")
-                        return Result.failure(IllegalStateException("invalid_oauth_user_payload"))
-                    }
-                    handleParsedSession(
-                        session = session,
-                        fallbackRole = role,
-                        fallbackName = session.displayName.ifBlank { "Usuario OfiYa" },
-                        fallbackEmail = session.email,
-                        fallbackPhone = session.phone,
-                        fallbackCity = session.city.ifBlank { "Madrid" },
-                        fallbackPostalCode = session.postalCode.ifBlank { "28001" },
-                        craft = session.craft.ifBlank { "plumber" },
-                        hourlyRate = session.hourlyRate ?: 35.0
-                    )
-                } finally {
-                    _isLoading.value = false
-                }
+                tokenStore.clearPendingOAuth()
+                setAuthErrorDetail(AuthErrorKey.GOOGLE_UNAVAILABLE, "OAuth [implicit_flow_rejected]: PKCE required")
+                Result.failure(IllegalStateException("implicit_flow_rejected"))
             }
         }
     }
@@ -940,14 +943,12 @@ class AuthManager(
             val profilePayload = JSONObject().apply {
                 put("id", session.userId)
                 put("email", fallbackEmail)
-                put("display_name", fallbackName)
+                put("full_name", fallbackName)
                 put("role", allowedNewRole)
                 put("city", fallbackCity)
-                put("postal_code", fallbackPostalCode)
-                put("phone_number", fallbackPhone)
-                if (session.photoUrl.isNotBlank()) put("photo_url", session.photoUrl)
-                put("notifications_enabled", true)
-                if (token.isNotBlank()) put("fcm_token", token)
+                put("preferred_language", tokenStore.languageCode)
+                put("notifications_opt_out", false)
+                if (session.photoUrl.isNotBlank()) put("avatar_url", session.photoUrl)
             }.toString()
             supabaseClient.postResult(
                 table = SupabaseConfig.Tables.PROFILES,
@@ -982,16 +983,16 @@ class AuthManager(
                 fcmToken = token
             )
         } else {
-            // Sync Google photo/display_name if missing on existing profile
+            // Sync Google photo/full_name if missing on existing profile
             if ((profile.photoUrl.isBlank() && session.photoUrl.isNotBlank()) ||
                 (profile.displayName.isBlank() && fallbackName.isNotBlank())
             ) {
                 val syncPayload = JSONObject().apply {
                     if (profile.photoUrl.isBlank() && session.photoUrl.isNotBlank()) {
-                        put("photo_url", session.photoUrl)
+                        put("avatar_url", session.photoUrl)
                     }
                     if (profile.displayName.isBlank() && fallbackName.isNotBlank()) {
-                        put("display_name", fallbackName)
+                        put("full_name", fallbackName)
                     }
                 }.toString()
                 supabaseClient.patchResult(
@@ -1041,17 +1042,39 @@ class AuthManager(
                 else -> "client"
             }
             val emailVal = obj.optCleanString("email")
+            val fullName = obj.optCleanString("full_name")
+                .ifBlank { obj.optCleanString("display_name") }
+                .ifBlank { emailVal.substringBefore("@") }
+            val avatar = obj.optCleanString("avatar_url")
+                .ifBlank { obj.optCleanString("photo_url") }
+            val notifEnabled = if (obj.has("notifications_opt_out") && !obj.isNull("notifications_opt_out")) {
+                !obj.optBoolean("notifications_opt_out", false)
+            } else {
+                obj.optBoolean("notifications_enabled", true)
+            }
+            var phone = obj.optCleanString("phone_number")
+            if (safeRole == "craftsman" && phone.isBlank()) {
+                val proRes = supabaseClient.getResult(
+                    table = SupabaseConfig.Tables.PROFESSIONALS,
+                    queryParams = "id=eq.$uid&select=business_phone",
+                    requireAuth = true
+                )
+                if (proRes.isSuccess && !proRes.body.isNullOrBlank()) {
+                    val proObj = runCatching { JSONArray(proRes.body).optJSONObject(0) }.getOrNull()
+                    phone = proObj?.optCleanString("business_phone").orEmpty()
+                }
+            }
             UserAccount(
                 id = obj.optCleanString("id", uid),
                 email = emailVal,
-                displayName = obj.optCleanString("display_name").ifBlank { emailVal.substringBefore("@") },
+                displayName = fullName,
                 role = safeRole,
-                photoUrl = obj.optCleanString("photo_url"),
-                phoneNumber = obj.optCleanString("phone_number"),
+                photoUrl = avatar,
+                phoneNumber = phone,
                 city = obj.optCleanString("city", "Madrid").ifBlank { "Madrid" },
                 postalCode = obj.optCleanString("postal_code", "28001").ifBlank { "28001" },
                 fcmToken = obj.optCleanString("fcm_token"),
-                notificationsEnabled = obj.optBoolean("notifications_enabled", true),
+                notificationsEnabled = notifEnabled,
                 createdAtMillis = IsoDateUtil.parseIsoToMillis(obj.optCleanString("created_at"))
             )
         } catch (_: Exception) {
@@ -1069,7 +1092,7 @@ class AuthManager(
         phone: String
     ) {
         val existing = supabaseClient.getResult(
-            table = SupabaseConfig.Tables.CRAFTSMEN,
+            table = SupabaseConfig.Tables.PROFESSIONALS,
             queryParams = "id=eq.$uid&select=id",
             requireAuth = true
         )
@@ -1095,36 +1118,39 @@ class AuthManager(
         val nowIso = IsoDateUtil.millisToIso(nowMillis)
         val endIso = IsoDateUtil.millisToIso(trialEndMillis)
 
-        // Create craftsman record using uid (never hardcoded craft_01)
-        val craftsmanPayload = JSONObject().apply {
+        val normalizedPhone = SpainData.normalizeSpanishPhoneInput(phone)
+        val proPayload = JSONObject().apply {
             put("id", uid)
-            put("user_id", uid)
-            put("name", name)
-            put("craft", craft)
-            put("bio", "$name — $city")
+            put("bio_es", "$name — ${cityInfo.name}")
             put("city", cityInfo.name)
-            put("province", cityInfo.province)
-            put("postal_code", postalCode.ifBlank { "${cityInfo.postalCodePrefix}001" })
-            put("address", cityInfo.name)
-            put("latitude", cityInfo.latitude)
-            put("longitude", cityInfo.longitude)
-            put("price_per_hour", hourlyRate)
-            put("phone", phone)
+            put("approx_area_label", cityInfo.name)
+            put("approx_lat", cityInfo.latitude)
+            put("approx_lng", cityInfo.longitude)
+            put("hourly_rate_eur", hourlyRate)
+            put("business_phone", normalizedPhone)
+            put("is_available", true)
             put("availability", "available")
-            put("has_active_subscription", true)
-            put("subscription_status", "trial")
-            put("trial_started_at", nowIso)
-            put("trial_ends_at", endIso)
-            put("trial_used", true)
-            put("iban", "") // Always empty by default
+            put("service_radius_km", 35)
+            put("iban", "") // Always empty by default (no real money)
         }.toString()
-        supabaseClient.postResult(
-            table = SupabaseConfig.Tables.CRAFTSMEN,
-            jsonPayload = craftsmanPayload,
+        val proRes = supabaseClient.postResult(
+            table = SupabaseConfig.Tables.PROFESSIONALS,
+            jsonPayload = proPayload,
             upsert = true,
             onConflict = "id",
             requireAuth = true
         )
+        if (!proRes.isSuccess) {
+            ErrorReporter.reportAsync(
+                kind = "schema_write",
+                errorCode = "ERR_PRO_UPSERT_${proRes.statusCode}",
+                exceptionType = "SupabaseHttp",
+                message = proRes.errorMessage ?: "Failed to upsert professionals row",
+                screen = "auth",
+                userId = uid,
+                role = "craftsman"
+            )
+        }
 
         // Create one-time 14-day trial subscription record
         val existingSub = supabaseClient.getResult(
@@ -1167,29 +1193,65 @@ class AuthManager(
         _currentUser.value = updated
         tokenStore.saveCachedUser(updated)
         scope.launch {
-            val payload = JSONObject().apply { put("notifications_enabled", enabled) }.toString()
+            val payload = JSONObject().apply { put("notifications_opt_out", !enabled) }.toString()
             supabaseClient.patchResult(SupabaseConfig.Tables.PROFILES, "id=eq.${user.id}", payload, requireAuth = true)
         }
     }
 
     fun updateUserProfile(displayName: String, city: String, postalCode: String, phone: String) {
         val user = _currentUser.value ?: return
+        val normalizedPhone = if (phone.isBlank()) "" else SpainData.normalizeSpanishPhoneInput(phone)
         val updated = user.copy(
             displayName = displayName.trim().ifBlank { user.displayName },
             city = city.trim().ifBlank { user.city },
             postalCode = postalCode.trim().ifBlank { user.postalCode },
-            phoneNumber = phone.trim()
+            phoneNumber = normalizedPhone
         )
         _currentUser.value = updated
         tokenStore.saveCachedUser(updated)
         scope.launch {
-            val payload = JSONObject().apply {
-                put("display_name", updated.displayName)
+            val profilePayload = JSONObject().apply {
+                put("full_name", updated.displayName)
                 put("city", updated.city)
-                put("postal_code", updated.postalCode)
-                put("phone_number", updated.phoneNumber)
             }.toString()
-            supabaseClient.patchResult(SupabaseConfig.Tables.PROFILES, "id=eq.${user.id}", payload, requireAuth = true)
+            val profRes = supabaseClient.patchResult(
+                SupabaseConfig.Tables.PROFILES,
+                "id=eq.${user.id}",
+                profilePayload,
+                requireAuth = true
+            )
+            if (!profRes.isSuccess) {
+                ErrorReporter.reportAsync(
+                    kind = "profile_update",
+                    errorCode = "ERR_PROFILE_PATCH_${profRes.statusCode}",
+                    message = profRes.errorMessage ?: "Profile patch failed",
+                    screen = "settings",
+                    userId = user.id,
+                    role = user.role
+                )
+            }
+            if (user.role == "craftsman") {
+                val proPayload = JSONObject().apply {
+                    put("business_phone", updated.phoneNumber)
+                    put("city", updated.city)
+                }.toString()
+                val proRes = supabaseClient.patchResult(
+                    SupabaseConfig.Tables.PROFESSIONALS,
+                    "id=eq.${user.id}",
+                    proPayload,
+                    requireAuth = true
+                )
+                if (!proRes.isSuccess) {
+                    ErrorReporter.reportAsync(
+                        kind = "profile_update",
+                        errorCode = "ERR_PRO_PHONE_PATCH_${proRes.statusCode}",
+                        message = proRes.errorMessage ?: "Professional phone patch failed",
+                        screen = "settings",
+                        userId = user.id,
+                        role = user.role
+                    )
+                }
+            }
         }
     }
 

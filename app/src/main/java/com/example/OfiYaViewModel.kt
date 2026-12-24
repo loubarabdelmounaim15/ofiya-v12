@@ -9,6 +9,7 @@ import com.example.auth.AuthErrorKey
 import com.example.auth.AuthManager
 import com.example.auth.GoogleSignInOutcome
 import com.example.auth.SessionTokenStore
+import com.example.data.AppUpdateFetchResult
 import com.example.data.OfiYaRepository
 import com.example.data.SupabaseOfiYaRepository
 import com.example.data.SupabaseV23Client
@@ -28,7 +29,10 @@ import com.example.supabase.SupabaseRealtimeClient
 import com.example.update.ApkUpdateState
 import com.example.update.ManualUpdateCheckStatus
 import com.example.update.UpdateManager
+import com.example.v5.ChatAttachmentHelper
+import com.example.v5.ErrorReporter
 import com.example.v5.PreparedPhotoAttachment
+import android.net.Uri
 import java.util.UUID
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -138,17 +142,27 @@ class OfiYaViewModel(
     private var googleBrowserFallbackUsedForAttempt = false
     private var lastSyncedUserId: String? = null
     private var lastSyncedFcmToken: String? = null
+    private var lastUpdateCheckMs: Long = 0L
     private val routeBackStack = ArrayDeque<NavRoute>()
+    private val globalExceptionHandler = ErrorReporter.createCoroutineExceptionHandler(
+        screen = "viewmodel",
+        onUnhandled = { _ -> _actionErrorKey.value = "network" }
+    )
 
     init {
+        ErrorReporter.init(application)
         NotificationCenter.initFcm(application)
         val initialRoute = _currentRoute.value
         if (initialRoute is NavRoute.Chat) {
             startChatPolling(initialRoute.reqId)
         }
-        viewModelScope.launch {
-            launch { repository.refreshPublicCatalog() }
+        viewModelScope.launch(globalExceptionHandler) {
+            // Check Supabase app_versions immediately pre-login without waiting for Remote Config
             launch { checkForUpdates(manual = false) }
+            launch { repository.refreshPublicCatalog() }
+            launch {
+                runCatching { ErrorReporter.uploadPendingErrors(supabaseClient) }
+            }
             launch {
                 val restored = authManager.restoreSession()
                 if (restored != null && _currentRoute.value is NavRoute.Auth) {
@@ -160,7 +174,7 @@ class OfiYaViewModel(
         }
 
         // Watch authenticated user changes & automatically load/clear workspace data + Realtime socket
-        viewModelScope.launch {
+        viewModelScope.launch(globalExceptionHandler) {
             currentUser.collect { user ->
                 if (user != null) {
                     realtimeClient.connect()
@@ -168,6 +182,11 @@ class OfiYaViewModel(
                         lastSyncedUserId = user.id
                         repository.refreshPublicCatalog()
                         repository.refreshUserWorkspace(user.id, user.role)
+                        launch {
+                            runCatching {
+                                ErrorReporter.uploadPendingErrors(supabaseClient, user.id, user.role)
+                            }
+                        }
                     }
                 } else {
                     lastSyncedUserId = null
@@ -179,63 +198,87 @@ class OfiYaViewModel(
     }
 
     fun checkUpdatesManually() {
-        viewModelScope.launch {
+        viewModelScope.launch(globalExceptionHandler) {
             checkForUpdates(manual = true)
         }
     }
 
+    fun checkForUpdatesOnResume() {
+        val now = System.currentTimeMillis()
+        // Throttle automatic ON_RESUME checks to once every 5 minutes
+        if (now - lastUpdateCheckMs < 5L * 60L * 1000L) return
+        viewModelScope.launch(globalExceptionHandler) {
+            checkForUpdates(manual = false)
+        }
+    }
+
     private suspend fun checkForUpdates(manual: Boolean) {
+        lastUpdateCheckMs = System.currentTimeMillis()
         if (manual) {
             _manualUpdateCheckStatus.value = ManualUpdateCheckStatus.CHECKING
         }
         try {
-            val best = coroutineScope {
-                val rcDeferred = async {
-                    runCatching {
-                        updateManager.fetchRemoteConfigCandidate(
-                            currentVersionCode = BuildConfig.VERSION_CODE,
-                            forceRefresh = manual
-                        )
-                    }.getOrNull()
+            // 1. Primary source: Supabase app_versions checked directly pre-login (never waits on Remote Config).
+            val sbResult = runCatching {
+                repository.checkAppUpdateDetailed(BuildConfig.VERSION_CODE)
+            }.getOrDefault(AppUpdateFetchResult.Offline)
+
+            val sbCandidate = (sbResult as? AppUpdateFetchResult.Found)?.info
+            if (sbCandidate != null) {
+                val snoozed = updateManager.isSnoozed(sbCandidate.versionCode)
+                _appUpdateInfo.value = sbCandidate
+                _updateDismissed.value = !UpdateManager.shouldShowUpdateDialog(sbCandidate, snoozed, manual)
+                if (manual) {
+                    _manualUpdateCheckStatus.value = ManualUpdateCheckStatus.UPDATE_FOUND
                 }
-                val sbDeferred = async {
-                    runCatching {
-                        repository.checkAppUpdate(BuildConfig.VERSION_CODE)
-                    }.getOrNull()
-                }
-                val appUpdatesDeferred = async {
-                    runCatching {
-                        v23Client.fetchAppUpdatesFallback(BuildConfig.VERSION_CODE)
-                    }.getOrNull()
-                }
-                UpdateManager.pickBestUpdateCandidate(
-                    currentVersionCode = BuildConfig.VERSION_CODE,
-                    remoteConfigCandidate = rcDeferred.await(),
-                    supabaseCandidate = sbDeferred.await(),
-                    appUpdatesCandidate = appUpdatesDeferred.await()
-                )
+                return
             }
+
+            // 2. Secondary fallback: Firebase Remote Config (optional if Supabase returned UpToDate/Error).
+            val rcCandidate = if (sbResult !is AppUpdateFetchResult.Offline) {
+                runCatching {
+                    updateManager.fetchRemoteConfigCandidate(
+                        currentVersionCode = BuildConfig.VERSION_CODE,
+                        forceRefresh = manual
+                    )
+                }.getOrNull()
+            } else null
+
+            val best = UpdateManager.pickBestUpdateCandidate(
+                currentVersionCode = BuildConfig.VERSION_CODE,
+                remoteConfigCandidate = rcCandidate,
+                supabaseCandidate = sbCandidate
+            )
             if (best != null) {
+                val snoozed = updateManager.isSnoozed(best.versionCode)
                 _appUpdateInfo.value = best
-                _updateDismissed.value = false
+                _updateDismissed.value = !UpdateManager.shouldShowUpdateDialog(best, snoozed, manual)
                 if (manual) {
                     _manualUpdateCheckStatus.value = ManualUpdateCheckStatus.UPDATE_FOUND
                 }
             } else if (manual) {
-                _manualUpdateCheckStatus.value = ManualUpdateCheckStatus.UP_TO_DATE
+                _manualUpdateCheckStatus.value = when (sbResult) {
+                    is AppUpdateFetchResult.Offline -> ManualUpdateCheckStatus.OFFLINE
+                    is AppUpdateFetchResult.Error -> ManualUpdateCheckStatus.ERROR
+                    else -> ManualUpdateCheckStatus.UP_TO_DATE
+                }
             }
         } catch (_: Exception) {
             if (manual) {
-                _manualUpdateCheckStatus.value = ManualUpdateCheckStatus.ERROR
+                _manualUpdateCheckStatus.value = ManualUpdateCheckStatus.OFFLINE
             }
         }
     }
 
     fun downloadAndInstallUpdate() {
         val info = _appUpdateInfo.value ?: return
-        viewModelScope.launch {
+        viewModelScope.launch(globalExceptionHandler) {
             updateManager.downloadAndInstallApk(info.downloadUrl, info.apkSha256)
         }
+    }
+
+    fun cancelUpdateDownload() {
+        updateManager.cancelDownload()
     }
 
     fun retryInstallIfPermitted() {
@@ -256,7 +299,9 @@ class OfiYaViewModel(
     }
 
     fun dismissOptionalUpdate() {
-        if (_appUpdateInfo.value?.isMandatory != true) {
+        val info = _appUpdateInfo.value
+        if (info != null && !info.isMandatory) {
+            updateManager.snoozeOptionalUpdate(info.versionCode)
             _updateDismissed.value = true
             updateManager.resetDownloadState()
         }
@@ -561,12 +606,45 @@ class OfiYaViewModel(
     }
 
     fun createRequest(request: ServiceRequest) {
-        viewModelScope.launch {
+        viewModelScope.launch(globalExceptionHandler) {
             val res = repository.createRequest(request)
             if (res.isFailure) {
                 _actionErrorKey.value = "network"
             }
         }
+    }
+
+    /**
+     * Uploads attached booking photos first (failing explicitly if any photo upload fails —
+     * never silently dropping photos), then awaits server confirmation from `service_requests`.
+     */
+    suspend fun submitBookingWithPhotos(
+        request: ServiceRequest,
+        localPhotoUris: List<String>
+    ): Result<String> {
+        val uploadedUrls = mutableListOf<String>()
+        val appCtx = getApplication<Application>()
+        val reqId = request.id.ifBlank { UUID.randomUUID().toString() }
+        for (rawUri in localPhotoUris) {
+            val uri = runCatching { Uri.parse(rawUri) }.getOrNull() ?: continue
+            val preparedRes = ChatAttachmentHelper.preparePickedPhoto(appCtx, uri)
+            val prepared = preparedRes.getOrNull()
+            if (prepared == null || prepared.bytes.isEmpty()) {
+                return Result.failure(IllegalStateException("ERR_PHOTO_PREPARE_FAILED"))
+            }
+            val path = "bookings/$reqId/${UUID.randomUUID()}.jpg"
+            val upRes = repository.uploadImageAttachment(
+                bucket = "chat-attachments",
+                objectPath = path,
+                bytes = prepared.bytes,
+                mimeType = prepared.mimeType
+            )
+            if (upRes.isFailure) {
+                return Result.failure(upRes.exceptionOrNull() ?: IllegalStateException("ERR_UPLOAD_FAILED"))
+            }
+            uploadedUrls.add(upRes.getOrThrow())
+        }
+        return repository.createRequest(request.copy(id = reqId, photoUris = uploadedUrls))
     }
 
     fun updateRequestStatus(requestId: String, newStatus: String) {

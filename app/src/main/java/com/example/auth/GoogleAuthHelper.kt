@@ -15,13 +15,14 @@ import java.util.Locale
 object GoogleAuthHelper {
 
     const val EXPECTED_GOOGLE_WEB_CLIENT_ID =
-        "737874273671-vpdeg9b6jv5ehb0tujhq3u1g9n5a1l0t.apps.googleusercontent.com"
+        "737874273671-vpdeg9b64js2hhnik56bb2qpb0d8ilnt.apps.googleusercontent.com"
     const val OAUTH_REDIRECT_SCHEME = "ofiya"
     const val OAUTH_REDIRECT_HOST = "auth"
     const val OAUTH_REDIRECT_URI = "ofiya://auth"
 
     private val secureRandom = SecureRandom()
     private val JWT_REGEX = Regex("eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{6,}")
+    private val BASE64_URL_PART_REGEX = Regex("^[A-Za-z0-9_-]+={0,2}$")
     private val SECRET_PARAM_REGEX = Regex("(?i)(access_token|refresh_token|id_token|client_secret|apikey)=([^&\\s]+)")
     private val CLIENT_ID_REGEX = Regex("^\\d+-[a-z0-9_-]+\\.apps\\.googleusercontent\\.com$")
 
@@ -92,6 +93,32 @@ object GoogleAuthHelper {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
     }
 
+    /**
+     * Validates that a token has plausible JWT shape (exactly 3 dot-separated non-empty
+     * base64url parts whose header and payload decode to JSON objects) before sending to Supabase.
+     */
+    fun isValidJwtShape(token: String?): Boolean {
+        if (token.isNullOrBlank()) return false
+        val trimmed = token.trim()
+        val parts = trimmed.split(".")
+        if (parts.size != 3) return false
+        if (parts.any { it.isBlank() || !BASE64_URL_PART_REGEX.matches(it) }) return false
+        val header = decodeBase64UrlUtf8(parts[0]) ?: return false
+        val payload = decodeBase64UrlUtf8(parts[1]) ?: return false
+        val cleanHeader = header.trim()
+        val cleanPayload = payload.trim()
+        return cleanHeader.startsWith("{") && cleanHeader.endsWith("}") &&
+            cleanPayload.startsWith("{") && cleanPayload.endsWith("}")
+    }
+
+    private fun decodeBase64UrlUtf8(part: String): String? = runCatching {
+        val normalized = part.replace('-', '+').replace('_', '/')
+        val padLen = (4 - (normalized.length % 4)) % 4
+        val padded = normalized + "=".repeat(padLen)
+        val bytes = Base64.getDecoder().decode(padded)
+        String(bytes, Charsets.UTF_8)
+    }.getOrNull()
+
     fun isValidGoogleWebClientId(clientId: String?): Boolean {
         val clean = clientId?.trim().orEmpty()
         return clean.isNotBlank() &&
@@ -99,11 +126,15 @@ object GoogleAuthHelper {
             CLIENT_ID_REGEX.matches(clean)
     }
 
+    /**
+     * Builds the Supabase GoTrue Google PKCE authorize URL.
+     * Note: Supabase does NOT echo custom `state` parameters back to `redirect_to`,
+     * so we intentionally omit `state` and rely on PKCE S256 (`code_challenge` + `code_verifier`).
+     */
     fun buildSupabaseGoogleAuthorizeUrl(
         supabaseUrl: String,
         redirectTo: String = OAUTH_REDIRECT_URI,
-        codeChallenge: String? = null,
-        state: String? = null
+        codeChallenge: String? = null
     ): String {
         val base = supabaseUrl.trimEnd('/')
         val params = mutableListOf(
@@ -115,12 +146,13 @@ object GoogleAuthHelper {
             params += "code_challenge=${urlEncode(codeChallenge)}"
             params += "code_challenge_method=S256"
         }
-        if (!state.isNullOrBlank()) {
-            params += "state=${urlEncode(state)}"
-        }
         return "$base/auth/v1/authorize?${params.joinToString("&")}"
     }
 
+    /**
+     * Parses `ofiya://auth` callbacks using PKCE authorization code flow ONLY.
+     * Implicit fragment `#access_token` payloads are explicitly rejected for security.
+     */
     fun parseOAuthCallbackUri(rawUri: String?): OAuthCallbackResult {
         if (rawUri.isNullOrBlank()) return OAuthCallbackResult.Ignored
         val trimmed = rawUri.trim()
@@ -143,7 +175,6 @@ object GoogleAuthHelper {
         val queryPart = if (beforeFragment.contains("?")) beforeFragment.substringAfter("?") else ""
 
         val mergedParams = linkedMapOf<String, String>()
-        // Parse query first, then fragment (Supabase implicit flow uses fragment).
         parseQueryParams(queryPart).forEach { (k, v) -> mergedParams[k] = v }
         parseQueryParams(fragmentPart).forEach { (k, v) -> mergedParams[k] = v }
 
@@ -158,29 +189,48 @@ object GoogleAuthHelper {
             )
         }
 
-        val accessToken = mergedParams["access_token"]?.trim().orEmpty()
-        if (accessToken.isNotBlank()) {
-            val refreshToken = mergedParams["refresh_token"]?.trim().orEmpty()
-            val expiresIn = mergedParams["expires_in"]?.toLongOrNull()?.coerceAtLeast(60L) ?: 3600L
-            val tokenType = mergedParams["token_type"]?.trim().orEmpty().ifBlank { "bearer" }
-            return OAuthCallbackResult.ImplicitSession(
-                accessToken = accessToken,
-                refreshToken = refreshToken,
-                expiresIn = expiresIn,
-                tokenType = tokenType,
-                state = mergedParams["state"]?.trim()?.ifBlank { null }
-            )
-        }
-
         val code = mergedParams["code"]?.trim().orEmpty()
         if (code.isNotBlank()) {
             return OAuthCallbackResult.AuthorizationCode(
                 code = code,
-                state = mergedParams["state"]?.trim()?.ifBlank { null }
+                state = null
+            )
+        }
+
+        val accessToken = mergedParams["access_token"]?.trim().orEmpty()
+        if (accessToken.isNotBlank()) {
+            // Security hardening (v1.14.0): implicit #access_token flow is no longer accepted.
+            return OAuthCallbackResult.Error(
+                error = "implicit_flow_rejected",
+                errorCode = "implicit_flow_rejected",
+                errorDescription = "Implicit token redirect rejected; PKCE authorization code required."
             )
         }
 
         return OAuthCallbackResult.Ignored
+    }
+
+    /**
+     * One-time v1.14.0 language migration: if the user had saved "en" prior to this upgrade
+     * (from older versions whose UI defaulted to English), reset once to Spanish ("es").
+     * Manual choices made after migration are preserved.
+     */
+    fun migrateLanguageV114(savedCode: String?, migrationAlreadyDone: Boolean): String? {
+        if (migrationAlreadyDone) return savedCode
+        return if (savedCode.equals("en", ignoreCase = true)) "es" else savedCode
+    }
+
+    /**
+     * Returns whether an OAuth redirect URI should be processed (deduping identical re-deliveries)
+     * along with the SHA-256 hash to persist without storing raw authorization codes.
+     */
+    fun checkAndHashOAuthUri(rawUri: String?, lastHandledHash: String?): Pair<Boolean, String?> {
+        if (rawUri.isNullOrBlank()) return false to lastHandledHash
+        val hash = sha256Hex(rawUri.trim())
+        if (!lastHandledHash.isNullOrBlank() && lastHandledHash.equals(hash, ignoreCase = true)) {
+            return false to lastHandledHash
+        }
+        return true to hash
     }
 
     fun isDeveloperConsoleMisconfig(message: String?): Boolean {

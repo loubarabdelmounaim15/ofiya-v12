@@ -34,8 +34,9 @@ import com.example.BuildConfig
  * - disputes
  * - push_campaigns
  * - partners
- * - admin_audit_logs
- * - app_updates
+ * - professionals (writable extension table)
+ * - job_requests (writable backing table for service_requests view)
+ * - app_error_reports (anonymous + authenticated insert, admin read/update)
  *
  * IMPORTANT: Configure SUPABASE_ANON_KEY via .env or the AI Studio Secrets panel.
  * Do NOT commit or hardcode real production keys in source files.
@@ -45,7 +46,7 @@ object SupabaseConfig {
     const val SUPABASE_URL = "https://knmbcwufwrbholirzlxa.supabase.co"
     const val ANON_KEY_PLACEHOLDER = "YOUR_SUPABASE_ANON_KEY"
     const val DEFAULT_PUBLISHABLE_KEY = "sb_publishable_sdDPzUr17IYQOle_soJJ6g_5Wg3W1xp"
-    const val GOOGLE_WEB_CLIENT_ID_DEFAULT = "737874273671-vpdeg9b6jv5ehb0tujhq3u1g9n5a1l0t.apps.googleusercontent.com"
+    const val GOOGLE_WEB_CLIENT_ID_DEFAULT = "737874273671-vpdeg9b64js2hhnik56bb2qpb0d8ilnt.apps.googleusercontent.com"
 
     val SUPABASE_ANON_KEY: String
         get() = resolveAnonKey(BuildConfig.SUPABASE_ANON_KEY)
@@ -76,8 +77,10 @@ object SupabaseConfig {
 
     object Tables {
         const val PROFILES = "profiles"
-        const val CRAFTSMEN = "craftsmen"
-        const val SERVICE_REQUESTS = "service_requests"
+        const val CRAFTSMEN = "craftsmen" // Read-only safe catalog view (professionals JOIN profiles)
+        const val PROFESSIONALS = "professionals" // Writable extension table keyed by id
+        const val SERVICE_REQUESTS = "service_requests" // security_invoker view over job_requests
+        const val JOB_REQUESTS = "job_requests"
         const val MESSAGES = "messages"
         const val REVIEWS = "reviews"
         const val NOTIFICATIONS = "notifications"
@@ -85,6 +88,7 @@ object SupabaseConfig {
         const val SUPPORT_TICKETS = "support_tickets"
         const val FAVOURITES = "favourites"
         const val APP_VERSIONS = "app_versions"
+        const val APP_ERROR_REPORTS = "app_error_reports"
         const val REPORTS = "reports"
         const val DEVICE_TOKENS = "device_tokens"
         const val SAVED_SEARCHES = "saved_searches"
@@ -101,6 +105,5 @@ object SupabaseConfig {
         const val PUSH_CAMPAIGNS = "push_campaigns"
         const val PARTNERS = "partners"
         const val ADMIN_AUDIT_LOGS = "admin_audit_logs"
-        const val APP_UPDATES = "app_updates"
     }
 }

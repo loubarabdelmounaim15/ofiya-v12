@@ -138,8 +138,7 @@ object OfiYaPdfGenerator {
                 "Address: ${request.address.ifBlank { "-" }}",
                 "Schedule: ${request.preferredDate} · ${request.preferredTime}",
                 "Urgency: ${request.urgency}",
-                "Status: ${request.status}",
-                "Completion code: ${request.completionCode.ifBlank { "Pending" }}"
+                "Status: ${request.status}"
             )
             isFr -> listOf(
                 "Document : $invoiceNumber",
@@ -151,8 +150,7 @@ object OfiYaPdfGenerator {
                 "Adresse : ${request.address.ifBlank { "-" }}",
                 "Créneau : ${request.preferredDate} · ${request.preferredTime}",
                 "Urgence : ${request.urgency}",
-                "Statut : ${request.status}",
-                "Code de validation : ${request.completionCode.ifBlank { "En attente" }}"
+                "Statut : ${request.status}"
             )
             isCa -> listOf(
                 "Document: $invoiceNumber",
@@ -164,8 +162,7 @@ object OfiYaPdfGenerator {
                 "Adreça: ${request.address.ifBlank { "-" }}",
                 "Preferència: ${request.preferredDate} · ${request.preferredTime}",
                 "Urgència: ${request.urgency}",
-                "Estat: ${request.status}",
-                "Codi confirmació: ${request.completionCode.ifBlank { "Pendent" }}"
+                "Estat: ${request.status}"
             )
             else -> listOf(
                 "Documento: $invoiceNumber",
@@ -177,8 +174,7 @@ object OfiYaPdfGenerator {
                 "Dirección: ${request.address.ifBlank { "-" }}",
                 "Preferencia: ${request.preferredDate} · ${request.preferredTime}",
                 "Urgencia: ${request.urgency}",
-                "Estado: ${request.status}",
-                "Código confirmación (efectivo/cierre): ${request.completionCode.ifBlank { "Pendiente" }}"
+                "Estado: ${request.status}"
             )
         }
         lines.forEach { text ->

@@ -87,21 +87,35 @@ jobs:
             cat <<'EOF' > app/google-services.json
           {
             "project_info": {
-              "project_number": "1029874944668",
+              "project_number": "737874273671",
               "project_id": "ofiya-48d4e",
               "storage_bucket": "ofiya-48d4e.firebasestorage.app"
             },
             "client": [
               {
                 "client_info": {
-                  "mobilesdk_app_id": "1:1029874944668:android:efefcde7b0fc2b9ba1f9a9",
+                  "mobilesdk_app_id": "1:737874273671:android:6af7e9c2b8593818339f22",
                   "android_client_info": {
                     "package_name": "com.aistudio.ofiya.kxmpzq"
                   }
                 },
                 "oauth_client": [
                   {
-                    "client_id": "737874273671-vpdeg9b6jv5ehb0tujhq3u1g9n5a1l0t.apps.googleusercontent.com",
+                    "client_id": "737874273671-sc30lp1abvv6adtd3e86tmmsg5hrei86.apps.googleusercontent.com",
+                    "client_type": 1,
+                    "android_info": {
+                      "package_name": "com.aistudio.ofiya.kxmpzq"
+                    }
+                  },
+                  {
+                    "client_id": "737874273671-6eqmdi33v1juvr3uu974f99h915fudae.apps.googleusercontent.com",
+                    "client_type": 1,
+                    "android_info": {
+                      "package_name": "com.aistudio.ofiya.kxmpzq"
+                    }
+                  },
+                  {
+                    "client_id": "737874273671-vpdeg9b64js2hhnik56bb2qpb0d8ilnt.apps.googleusercontent.com",
                     "client_type": 3
                   }
                 ],
@@ -114,7 +128,7 @@ jobs:
                   "appinvite_service": {
                     "other_platform_oauth_client": [
                       {
-                        "client_id": "737874273671-vpdeg9b6jv5ehb0tujhq3u1g9n5a1l0t.apps.googleusercontent.com",
+                        "client_id": "737874273671-vpdeg9b64js2hhnik56bb2qpb0d8ilnt.apps.googleusercontent.com",
                         "client_type": 3
                       }
                     ]
@@ -163,7 +177,7 @@ jobs:
           fi
           sha256sum OfiYa.apk | tee OfiYa.apk.sha256
           {
-            echo "### OfiYa v1.13.0 APK"
+            echo "### OfiYa v1.14.0 APK"
             echo "- Verified APK SHA-1: \`$EXPECTED_SHA1\`"
             echo "- Verified APK SHA-256: \`$EXPECTED_SHA256\`"
             echo '```'
@@ -174,17 +188,17 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OfiYa-v1.13.0-APK
+          name: OfiYa-v1.14.0-APK
           path: |
             OfiYa.apk
             OfiYa.apk.sha256
 
-      - name: Publish or update GitHub Release v1.13.0
+      - name: Publish or update GitHub Release v1.14.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v1.13.0 >/dev/null 2>&1 || \
-            gh release create v1.13.0 \
-              --title "OfiYa v1.13.0" \
-              --notes "OfiYa 1.13.0 (versionCode 15). Automatic Google browser OAuth fallback for Huawei/non-GMS devices, strict Spanish default regardless of device locale, registration form layout/validation polish, friendly jargon-free errors, and graceful FCM guard. Installs over v1.12.0 with permanent keystore."
-          gh release upload v1.13.0 OfiYa.apk OfiYa.apk.sha256 --clobber
+          gh release view v1.14.0 >/dev/null 2>&1 || \
+            gh release create v1.14.0 \
+              --title "OfiYa v1.14.0" \
+              --notes "OfiYa 1.14.0 (versionCode 16). Fixed Google Web Client ID, JWT-shape guard, PKCE OAuth callback handling (no custom state, code-only, commit verifier, dedupe), pre-login Supabase app_versions updater (HTTPS-only, 24h snooze, cancel, SHA-256 fail-closed), privacy-safe app_error_reports queue + Admin Errores tab, live schema reconciliation (craftsmen view vs professionals table, job_requests, support_tickets), booking photo upload & server confirmation, pending-approval subscriptions, completion code hardening, one-time Spanish language migration, and Huawei GPS fallback. Installs over v1.13.0 with permanent keystore."
+          gh release upload v1.14.0 OfiYa.apk OfiYa.apk.sha256 --clobber

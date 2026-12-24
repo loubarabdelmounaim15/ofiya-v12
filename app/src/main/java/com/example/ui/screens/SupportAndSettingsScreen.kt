@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.example.BuildConfig
+import com.example.data.SpainData
 import com.example.localization.AppLanguage
 import com.example.localization.LocalLanguage
 import com.example.localization.LocalStrings
@@ -1329,6 +1330,16 @@ fun SupportAndSettingsScreen(
                                 fontWeight = FontWeight.Medium
                             )
                         }
+                        ManualUpdateCheckStatus.OFFLINE -> {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = strings.updateCheckOfflineMsg,
+                                fontSize = 12.sp,
+                                color = StatusWarning,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.testTag("settings_update_offline_text")
+                            )
+                        }
                         ManualUpdateCheckStatus.ERROR -> {
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
@@ -1372,6 +1383,7 @@ fun SupportAndSettingsScreen(
         var cpInput by remember(currentUser) { mutableStateOf(currentUser.postalCode) }
         var phoneInput by remember(currentUser) { mutableStateOf(currentUser.phoneNumber) }
         var cpErrorMsg by remember(currentUser) { mutableStateOf<String?>(null) }
+        var phoneErrorMsg by remember(currentUser) { mutableStateOf<String?>(null) }
 
         AlertDialog(
             onDismissRequest = { showEditProfileDialog = false },
@@ -1387,12 +1399,19 @@ fun SupportAndSettingsScreen(
                     )
                     OutlinedTextField(
                         value = phoneInput,
-                        onValueChange = { phoneInput = it },
+                        onValueChange = {
+                            phoneInput = SpainData.normalizeSpanishPhoneInput(it)
+                            phoneErrorMsg = null
+                        },
+                        isError = phoneErrorMsg != null,
                         label = { Text(strings.phoneLabel, fontSize = 12.sp) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    phoneErrorMsg?.let { err ->
+                        Text(text = err, fontSize = 11.sp, color = StatusError)
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = cityInput,
@@ -1424,11 +1443,17 @@ fun SupportAndSettingsScreen(
             confirmButton = {
                 Button(
                     onClick = {
+                        val normalizedRaw = if (phoneInput.isBlank()) "" else SpainData.normalizeSpanishPhoneInput(phoneInput).trim()
+                        if (!SpainData.isValidOptionalSpanishPhone(normalizedRaw)) {
+                            phoneErrorMsg = strings.errorInvalidPhone
+                            return@Button
+                        }
+                        val normalizedPhone = if (normalizedRaw == "+34") "" else normalizedRaw
                         if (cpInput.isNotBlank() && !OfiYaV5Features.isValidSpanishPostalCode(cpInput)) {
                             cpErrorMsg = strings.errorInvalidPostalCode
                             return@Button
                         }
-                        onUpdateUserProfile(nameInput.trim(), cityInput.trim(), cpInput.trim(), phoneInput.trim())
+                        onUpdateUserProfile(nameInput.trim(), cityInput.trim(), cpInput.trim(), normalizedPhone)
                         showEditProfileDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary)

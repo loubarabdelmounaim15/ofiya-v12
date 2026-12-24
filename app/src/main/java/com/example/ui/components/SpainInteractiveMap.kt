@@ -8,7 +8,10 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import java.util.concurrent.atomic.AtomicBoolean
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -1054,36 +1057,46 @@ private fun fetchUserGpsLocation(
         onUnavailable()
         return
     }
+    val delivered = AtomicBoolean(false)
+    val handler = Handler(Looper.getMainLooper())
+    val timeoutRunnable = Runnable {
+        if (delivered.compareAndSet(false, true)) {
+            val lmLoc = fetchLastKnownFromLocationManager(context)
+            if (lmLoc != null) onLocationResult(lmLoc) else onUnavailable()
+        }
+    }
+    val deliverLocation: (Location) -> Unit = { loc ->
+        if (delivered.compareAndSet(false, true)) {
+            handler.removeCallbacks(timeoutRunnable)
+            onLocationResult(loc)
+        }
+    }
+    val fallbackToManager: () -> Unit = {
+        if (delivered.compareAndSet(false, true)) {
+            handler.removeCallbacks(timeoutRunnable)
+            val lmLoc = fetchLastKnownFromLocationManager(context)
+            if (lmLoc != null) onLocationResult(lmLoc) else onUnavailable()
+        }
+    }
+    handler.postDelayed(timeoutRunnable, 4000L)
     runCatching {
         val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
         fusedLocationClient.lastLocation
             .addOnSuccessListener { location ->
                 if (location != null) {
-                    onLocationResult(location)
+                    deliverLocation(location)
                 } else {
                     fusedLocationClient
                         .getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
                         .addOnSuccessListener { fresh ->
-                            if (fresh != null) {
-                                onLocationResult(fresh)
-                            } else {
-                                val lmLoc = fetchLastKnownFromLocationManager(context)
-                                if (lmLoc != null) onLocationResult(lmLoc) else onUnavailable()
-                            }
+                            if (fresh != null) deliverLocation(fresh) else fallbackToManager()
                         }
-                        .addOnFailureListener {
-                            val lmLoc = fetchLastKnownFromLocationManager(context)
-                            if (lmLoc != null) onLocationResult(lmLoc) else onUnavailable()
-                        }
+                        .addOnFailureListener { fallbackToManager() }
                 }
             }
-            .addOnFailureListener {
-                val lmLoc = fetchLastKnownFromLocationManager(context)
-                if (lmLoc != null) onLocationResult(lmLoc) else onUnavailable()
-            }
+            .addOnFailureListener { fallbackToManager() }
     }.onFailure {
-        val lmLoc = fetchLastKnownFromLocationManager(context)
-        if (lmLoc != null) onLocationResult(lmLoc) else onUnavailable()
+        fallbackToManager()
     }
 }
 

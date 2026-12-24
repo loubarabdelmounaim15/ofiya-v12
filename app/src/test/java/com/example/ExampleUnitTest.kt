@@ -37,6 +37,7 @@ import com.example.update.UpdateManager
 import com.example.v5.AdminAnalyticsAggregator
 import com.example.v5.ChatAttachmentHelper
 import com.example.v5.CrashGuard
+import com.example.v5.ErrorReporter
 import com.example.v5.MapClusterHelper
 import com.example.v5.OfiYaCsvExporter
 import com.example.v5.OfiYaPdfGenerator
@@ -54,8 +55,8 @@ import org.junit.Test
 class ExampleUnitTest {
     @Test
     fun testApkVersionBump() {
-        assertEquals(15, BuildConfig.VERSION_CODE)
-        assertEquals("1.13.0", BuildConfig.VERSION_NAME)
+        assertEquals(16, BuildConfig.VERSION_CODE)
+        assertEquals("1.14.0", BuildConfig.VERSION_NAME)
         assertEquals("com.aistudio.ofiya.kxmpzq", BuildConfig.APPLICATION_ID)
     }
 
@@ -562,8 +563,8 @@ class ExampleUnitTest {
         val raw = file!!.readText(Charsets.UTF_8)
         assertTrue(raw.contains("\"project_id\": \"ofiya-48d4e\""))
         assertTrue(raw.contains("\"package_name\": \"com.aistudio.ofiya.kxmpzq\""))
-        assertTrue(raw.contains("\"mobilesdk_app_id\": \"1:1029874944668:android:efefcde7b0fc2b9ba1f9a9\""))
-        assertTrue(raw.contains("\"project_number\": \"1029874944668\""))
+        assertTrue(raw.contains("\"mobilesdk_app_id\": \"1:737874273671:android:6af7e9c2b8593818339f22\""))
+        assertTrue(raw.contains("\"project_number\": \"737874273671\""))
     }
 
     @Test
@@ -865,8 +866,8 @@ class ExampleUnitTest {
         assertTrue(raw.contains("EXPECTED_SHA256: \"BE:71:F2:63:86:38:79:4D:F9:53:D9:A8:45:95:3E:5C:88:BF:08:30:89:07:69:9A:83:F5:7F:FA:FF:72:77:FC\""))
         assertTrue(raw.contains("apksigner"))
         assertTrue(raw.contains("google-services.json"))
-        assertTrue(raw.contains("737874273671-vpdeg9b6jv5ehb0tujhq3u1g9n5a1l0t.apps.googleusercontent.com"))
-        assertTrue(raw.contains("v1.13.0"))
+        assertTrue(raw.contains("737874273671-vpdeg9b64js2hhnik56bb2qpb0d8ilnt.apps.googleusercontent.com"))
+        assertTrue(raw.contains("v1.14.0"))
         assertFalse("CI must never generate a throwaway keystore", raw.contains("keytool -genkeypair"))
         assertFalse("CI must not rely on evictable keystore cache", raw.contains("ofiya-debug-keystore"))
 
@@ -1428,7 +1429,7 @@ class ExampleUnitTest {
         val clientId = SupabaseConfig.GOOGLE_WEB_CLIENT_ID_DEFAULT
         assertTrue("Google Web Client ID must end with .apps.googleusercontent.com", clientId.endsWith(".apps.googleusercontent.com"))
         assertTrue("Google Web Client ID must start with project number digits", clientId.startsWith("737874273671-"))
-        assertEquals("737874273671-vpdeg9b6jv5ehb0tujhq3u1g9n5a1l0t.apps.googleusercontent.com", clientId)
+        assertEquals("737874273671-vpdeg9b64js2hhnik56bb2qpb0d8ilnt.apps.googleusercontent.com", clientId)
         assertTrue(GoogleAuthHelper.isValidGoogleWebClientId(clientId))
         assertFalse(GoogleAuthHelper.isValidGoogleWebClientId(""))
         assertFalse(GoogleAuthHelper.isValidGoogleWebClientId("YOUR_WEB_CLIENT_ID"))
@@ -1466,8 +1467,7 @@ class ExampleUnitTest {
         val url = GoogleAuthHelper.buildSupabaseGoogleAuthorizeUrl(
             supabaseUrl = "https://knmbcwufwrbholirzlxa.supabase.co/",
             redirectTo = GoogleAuthHelper.OAUTH_REDIRECT_URI,
-            codeChallenge = pkce.codeChallenge,
-            state = "csrf_state_123"
+            codeChallenge = pkce.codeChallenge
         )
         assertTrue(url.startsWith("https://knmbcwufwrbholirzlxa.supabase.co/auth/v1/authorize?"))
         assertTrue(url.contains("provider=google"))
@@ -1475,29 +1475,28 @@ class ExampleUnitTest {
         assertTrue(url.contains("prompt=select_account"))
         assertTrue(url.contains("code_challenge_method=S256"))
         assertTrue(url.contains("code_challenge=${pkce.codeChallenge}"))
-        assertTrue(url.contains("state=csrf_state_123"))
+        assertFalse("Supabase does not echo custom state back to redirect_to", url.contains("state="))
     }
 
     @Test
     fun testOAuthCallbackUriParsingAndStateVerification() {
         val implicit = GoogleAuthHelper.parseOAuthCallbackUri(
-            "ofiya://auth#access_token=tok_abc&refresh_token=ref_xyz&expires_in=3600&token_type=bearer&state=st_1"
+            "ofiya://auth#access_token=tok_abc&refresh_token=ref_xyz&expires_in=3600&token_type=bearer"
         )
-        assertTrue(implicit is GoogleAuthHelper.OAuthCallbackResult.ImplicitSession)
-        val imp = implicit as GoogleAuthHelper.OAuthCallbackResult.ImplicitSession
-        assertEquals("tok_abc", imp.accessToken)
-        assertEquals("ref_xyz", imp.refreshToken)
-        assertEquals(3600L, imp.expiresIn)
-        assertEquals("bearer", imp.tokenType)
-        assertEquals("st_1", imp.state)
+        assertTrue(
+            "Implicit #access_token flow must be rejected in v1.14.0",
+            implicit is GoogleAuthHelper.OAuthCallbackResult.Error
+        )
+        val impErr = implicit as GoogleAuthHelper.OAuthCallbackResult.Error
+        assertEquals("implicit_flow_rejected", impErr.errorCode)
 
         val codeRes = GoogleAuthHelper.parseOAuthCallbackUri(
-            "ofiya://auth?code=pkce_code_99&state=st_2"
+            "ofiya://auth?code=pkce_code_99"
         )
         assertTrue(codeRes is GoogleAuthHelper.OAuthCallbackResult.AuthorizationCode)
         val ac = codeRes as GoogleAuthHelper.OAuthCallbackResult.AuthorizationCode
         assertEquals("pkce_code_99", ac.code)
-        assertEquals("st_2", ac.state)
+        assertNull(ac.state)
 
         val errRes = GoogleAuthHelper.parseOAuthCallbackUri(
             "ofiya://auth?error=server_error&error_code=unexpected_failure&error_description=Bad+ID+token+access_token%3Dsecret123"
@@ -1562,7 +1561,7 @@ class ExampleUnitTest {
         val gsText = gsFile!!.readText(Charsets.UTF_8)
         assertTrue(gsText.contains("\"project_id\": \"ofiya-48d4e\""))
         assertTrue(gsText.contains("\"package_name\": \"com.aistudio.ofiya.kxmpzq\""))
-        assertTrue(gsText.contains("737874273671-vpdeg9b6jv5ehb0tujhq3u1g9n5a1l0t.apps.googleusercontent.com"))
+        assertTrue(gsText.contains("737874273671-vpdeg9b64js2hhnik56bb2qpb0d8ilnt.apps.googleusercontent.com"))
         assertTrue(gsText.contains("\"client_type\": 3"))
     }
 
@@ -1956,5 +1955,127 @@ class ExampleUnitTest {
         assertEquals("Teléfono", SpanishStrings.phoneLabel)
         assertEquals("Ciudad", SpanishStrings.cityLabel)
         assertEquals("Código postal", SpanishStrings.postalCodeLabel)
+    }
+
+    @Test
+    fun testErrorReporterScrubbingFingerprintDedupAndQueueCap() {
+        val fakeJwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.sigXYZ123"
+        val raw = "Failed for user@example.com phone +34 612345678 iban ES91 2100 0418 4502 0005 1332 " +
+            "Bearer abcdefghijklmno key sb_publishable_123456789 jwt $fakeJwt"
+        val scrubbed = ErrorReporter.scrubPii(raw)
+        assertFalse(scrubbed.contains("user@example.com"))
+        assertFalse(scrubbed.contains("612345678"))
+        assertFalse(scrubbed.contains("2100 0418"))
+        assertFalse(scrubbed.contains("abcdefghijklmno"))
+        assertFalse(scrubbed.contains("sb_publishable_123456789"))
+        assertFalse(scrubbed.contains("sigXYZ123"))
+        assertTrue(scrubbed.contains("[redacted_email]"))
+        assertTrue(scrubbed.contains("[redacted_phone]"))
+        assertTrue(scrubbed.contains("[redacted_iban]"))
+        assertTrue(scrubbed.contains("[redacted_jwt]"))
+
+        val fp1 = ErrorReporter.computeFingerprint("http", "ERR_404", "HTTP_404", "home")
+        val fp2 = ErrorReporter.computeFingerprint("HTTP", "err_404", "http_404", "HOME")
+        assertEquals(fp1, fp2)
+        assertEquals(6, ErrorReporter.shortReference(fp1).length)
+
+        val now = 10_000_000L
+        assertTrue(ErrorReporter.shouldEnqueue(fp1, emptyMap(), now))
+        assertFalse(ErrorReporter.shouldEnqueue(fp1, mapOf(fp1 to (now - 1_000L)), now))
+        assertTrue(ErrorReporter.shouldEnqueue(fp1, mapOf(fp1 to (now - ErrorReporter.DEDUP_WINDOW_MS)), now))
+
+        val capped = ErrorReporter.capQueue((1..80).toList(), maxSize = 50)
+        assertEquals(50, capped.size)
+        assertEquals(31, capped.first())
+        assertEquals(80, capped.last())
+    }
+
+    @Test
+    fun testV1140GoogleAuthJwtShapeUriDedupeAndLanguageMigration() {
+        val validJwt = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.sig_part_123"
+        assertTrue(GoogleAuthHelper.isValidJwtShape(validJwt))
+        assertFalse(GoogleAuthHelper.isValidJwtShape("aaa.bbb.ccc"))
+        assertFalse(GoogleAuthHelper.isValidJwtShape(""))
+        assertFalse(GoogleAuthHelper.isValidJwtShape("only.two"))
+        assertFalse(GoogleAuthHelper.isValidJwtShape("a.b.c.d"))
+        assertFalse(GoogleAuthHelper.isValidJwtShape("a..c"))
+
+        val uri = "ofiya://auth?code=abc123"
+        val (firstShould, firstHash) = GoogleAuthHelper.checkAndHashOAuthUri(uri, null)
+        assertTrue(firstShould)
+        assertNotNull(firstHash)
+        val (secondShould, secondHash) = GoogleAuthHelper.checkAndHashOAuthUri(uri, firstHash)
+        assertFalse(secondShould)
+        assertEquals(firstHash, secondHash)
+
+        // One-time migration resets pre-v1.14 "en" to "es", but preserves choices made after migration
+        assertEquals("es", GoogleAuthHelper.migrateLanguageV114("en", migrationAlreadyDone = false))
+        assertEquals("ca", GoogleAuthHelper.migrateLanguageV114("ca", migrationAlreadyDone = false))
+        assertEquals("en", GoogleAuthHelper.migrateLanguageV114("en", migrationAlreadyDone = true))
+    }
+
+    @Test
+    fun testV1140UpdateManagerHttpsSnoozeAndFailClosedSha() {
+        assertTrue(UpdateManager.isHttpsUrl("https://example.com/app.apk"))
+        assertFalse(UpdateManager.isHttpsUrl("http://example.com/app.apk"))
+        assertFalse(UpdateManager.isHttpsUrl(""))
+        assertNull(
+            UpdateManager.buildUpdateCandidate(
+                currentVersionCode = 15,
+                remoteVersionCode = 16,
+                remoteVersionName = "1.14.0",
+                downloadUrl = "http://insecure.example.com/ofiya.apk",
+                releaseNotesEs = "",
+                releaseNotesCa = "",
+                releaseNotesEn = "",
+                isMandatory = false
+            )
+        )
+
+        val now = 1_000_000L
+        assertTrue(UpdateManager.isVersionSnoozed(17, now + 60_000L, 17, now))
+        assertFalse(UpdateManager.isVersionSnoozed(17, now - 1L, 17, now))
+        assertFalse(UpdateManager.isVersionSnoozed(17, now + 60_000L, 18, now))
+
+        val optional = UpdateManager.buildUpdateCandidate(
+            currentVersionCode = 15,
+            remoteVersionCode = 16,
+            remoteVersionName = "1.14.0",
+            downloadUrl = "https://example.com/ofiya.apk",
+            releaseNotesEs = "Notas",
+            releaseNotesCa = "",
+            releaseNotesEn = "",
+            isMandatory = false
+        )
+        assertFalse(UpdateManager.shouldShowUpdateDialog(optional, isSnoozed = true, manualCheck = false))
+        assertTrue(UpdateManager.shouldShowUpdateDialog(optional, isSnoozed = true, manualCheck = true))
+        val mandatory = optional?.copy(isMandatory = true)
+        assertTrue(UpdateManager.shouldShowUpdateDialog(mandatory, isSnoozed = true, manualCheck = false))
+    }
+
+    @Test
+    fun testV1140CompletionCodeRejectsBlank() {
+        assertFalse(SupabaseOfiYaRepository.isCompletionCodeValid("", ""))
+        assertFalse(SupabaseOfiYaRepository.isCompletionCodeValid("1234", ""))
+        assertFalse(SupabaseOfiYaRepository.isCompletionCodeValid("", "1234"))
+        assertFalse(SupabaseOfiYaRepository.isCompletionCodeValid("1234", "9999"))
+        assertTrue(SupabaseOfiYaRepository.isCompletionCodeValid("1234", " 1234 "))
+    }
+
+    @Test
+    fun testV1140StringsCompletenessAndParity() {
+        listOf(SpanishStrings, CatalanStrings, EnglishStrings, FrenchStrings).forEach { s ->
+            assertTrue(s.bookingSubmittingLabel.isNotBlank())
+            assertTrue(s.bookingSubmitError.isNotBlank())
+            assertTrue(s.subscriptionPendingApprovalStatus.isNotBlank())
+            assertTrue(s.subscriptionPendingApprovalNote.isNotBlank())
+            assertTrue(s.updateCheckOfflineMsg.isNotBlank())
+            assertTrue(s.adminTabErrors.isNotBlank())
+            assertTrue(s.adminErrorsTitle.isNotBlank())
+            assertTrue(s.adminErrorsEmpty.isNotBlank())
+            assertTrue(s.adminErrorsLoadFailed.isNotBlank())
+            assertTrue(s.releaseNotesV1140.contains("1.14.0"))
+            assertTrue(s.releaseNotesV1140.contains("16"))
+        }
     }
 }

@@ -240,12 +240,14 @@ fun OfiYaApp(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME &&
-                currentDownloadState is ApkUpdateState.NeedsInstallPermission &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                context.packageManager.canRequestPackageInstalls()
-            ) {
-                viewModel.retryInstallIfPermitted()
+            if (event == Lifecycle.Event.ON_RESUME) {
+                if (currentDownloadState is ApkUpdateState.NeedsInstallPermission &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    context.packageManager.canRequestPackageInstalls()
+                ) {
+                    viewModel.retryInstallIfPermitted()
+                }
+                viewModel.checkForUpdatesOnResume()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -570,7 +572,11 @@ fun OfiYaApp(
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = strings.crashRecoveredBanner,
+                                            text = if (!recoveredCrashNotice.isNullOrBlank()) {
+                                                "${strings.crashRecoveredBanner} (Ref: $recoveredCrashNotice)"
+                                            } else {
+                                                strings.crashRecoveredBanner
+                                            },
                                             fontSize = 12.sp,
                                             color = Color.White,
                                             modifier = Modifier.weight(1f)
@@ -790,6 +796,18 @@ fun OfiYaApp(
                                             },
                                             onOpenAdminQueues = {
                                                 viewModel.navigateTo(NavRoute.AdminV23Queues)
+                                            },
+                                            onFetchErrorReports = {
+                                                when (val res = viewModel.v23Client.fetchErrorReports()) {
+                                                    is com.example.data.V23Result.Ok -> Result.success(res.data)
+                                                    is com.example.data.V23Result.Err -> Result.failure(IllegalStateException(res.message))
+                                                }
+                                            },
+                                            onUpdateErrorStatus = { fp, status ->
+                                                when (val res = viewModel.v23Client.updateErrorReportStatusByFingerprint(fp, status)) {
+                                                    is com.example.data.V23Result.Ok -> Result.success(Unit)
+                                                    is com.example.data.V23Result.Err -> Result.failure(IllegalStateException(res.message))
+                                                }
                                             }
                                         )
                                     } else {
@@ -929,8 +947,8 @@ fun OfiYaApp(
                             clientName = user.displayName,
                             clientPhone = user.phoneNumber,
                             onBackClick = { viewModel.navigateBack() },
-                            onSubmitSuccess = { req ->
-                                viewModel.createRequest(req)
+                            onSubmitBooking = { req, photos ->
+                                viewModel.submitBookingWithPhotos(req, photos)
                             }
                         )
                     }
@@ -1183,12 +1201,13 @@ fun OfiYaApp(
                 onRetryInstall = { viewModel.retryInstallIfPermitted() },
                 onOpenBrowserFallback = {
                     val url = updateInfo.downloadUrl.trim()
-                    if (url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)) {
+                    if (com.example.update.UpdateManager.isHttpsUrl(url)) {
                         runCatching {
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                         }
                     }
                 },
+                onCancelDownload = { viewModel.cancelUpdateDownload() },
                 onDismissOptional = { viewModel.dismissOptionalUpdate() }
             )
         }
@@ -1248,6 +1267,7 @@ private fun AppUpdateDialog(
     onOpenInstallSettings: () -> Unit,
     onRetryInstall: () -> Unit,
     onOpenBrowserFallback: () -> Unit,
+    onCancelDownload: () -> Unit = {},
     onDismissOptional: () -> Unit
 ) {
     val strings = LocalStrings.current
@@ -1404,13 +1424,24 @@ private fun AppUpdateDialog(
             }
         },
         dismissButton = {
-            if (downloadState is ApkUpdateState.NeedsInstallPermission) {
-                TextButton(onClick = onRetryInstall) {
-                    Text(text = strings.installUpdateBtn, color = AmberPrimary, fontWeight = FontWeight.Bold)
+            when {
+                downloadState is ApkUpdateState.Downloading -> {
+                    TextButton(
+                        onClick = onCancelDownload,
+                        modifier = Modifier.testTag("update_cancel_download_btn")
+                    ) {
+                        Text(text = strings.cancel, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-            } else if (!info.isMandatory && downloadState !is ApkUpdateState.Downloading) {
-                TextButton(onClick = onDismissOptional) {
-                    Text(text = strings.updateLaterBtn, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                downloadState is ApkUpdateState.NeedsInstallPermission -> {
+                    TextButton(onClick = onRetryInstall) {
+                        Text(text = strings.installUpdateBtn, color = AmberPrimary, fontWeight = FontWeight.Bold)
+                    }
+                }
+                !info.isMandatory -> {
+                    TextButton(onClick = onDismissOptional) {
+                        Text(text = strings.updateLaterBtn, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }

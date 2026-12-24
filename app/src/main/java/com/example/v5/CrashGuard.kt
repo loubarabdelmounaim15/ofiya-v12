@@ -14,11 +14,15 @@ object CrashGuard {
 
     private const val PREFS_NAME = "ofiya_crash_guard"
     private const val KEY_LAST_CRASH_SUMMARY = "last_crash_summary"
+    private const val KEY_LAST_CRASH_STACK = "last_crash_stack"
+    private const val KEY_LAST_CRASH_TYPE = "last_crash_type"
+    private const val KEY_LAST_CRASH_THREAD = "last_crash_thread"
     private const val KEY_LAST_CRASH_TIME_MS = "last_crash_time_ms"
     @Volatile
     private var installed = false
 
     fun install(context: Context) {
+        ErrorReporter.init(context)
         if (installed) return
         synchronized(this) {
             if (installed) return
@@ -27,10 +31,18 @@ object CrashGuard {
             val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
                 runCatching {
-                    val summary = formatCrashSummary(thread.name, throwable)
+                    val summary = ErrorReporter.scrubPii(formatCrashSummary(thread.name, throwable))
+                    val stack = ErrorReporter.truncateUtf8(
+                        ErrorReporter.scrubPii(Log.getStackTraceString(throwable)),
+                        ErrorReporter.MAX_STACK_BYTES
+                    )
+                    val exType = throwable?.javaClass?.simpleName ?: "Exception"
                     appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                         .edit()
                         .putString(KEY_LAST_CRASH_SUMMARY, summary)
+                        .putString(KEY_LAST_CRASH_STACK, stack)
+                        .putString(KEY_LAST_CRASH_TYPE, exType)
+                        .putString(KEY_LAST_CRASH_THREAD, thread.name.take(32))
                         .putLong(KEY_LAST_CRASH_TIME_MS, System.currentTimeMillis())
                         .commit()
                     Log.e("CrashGuard", "Captured fatal exception on thread ${thread.name}", throwable)
@@ -41,13 +53,35 @@ object CrashGuard {
     }
 
     fun consumePendingCrashNotice(context: Context, nowMillis: Long = System.currentTimeMillis()): String? {
+        ErrorReporter.init(context)
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val summary = prefs.getString(KEY_LAST_CRASH_SUMMARY, null)?.takeIf { it.isNotBlank() } ?: return null
+        val stack = prefs.getString(KEY_LAST_CRASH_STACK, null).orEmpty()
+        val exType = prefs.getString(KEY_LAST_CRASH_TYPE, "Exception").orEmpty().ifBlank { "Exception" }
+        val threadName = prefs.getString(KEY_LAST_CRASH_THREAD, "unknown").orEmpty().ifBlank { "unknown" }
         val timestamp = prefs.getLong(KEY_LAST_CRASH_TIME_MS, 0L)
-        prefs.edit().remove(KEY_LAST_CRASH_SUMMARY).remove(KEY_LAST_CRASH_TIME_MS).apply()
-        // Only surface recent crashes (within 24 hours)
+        prefs.edit()
+            .remove(KEY_LAST_CRASH_SUMMARY)
+            .remove(KEY_LAST_CRASH_STACK)
+            .remove(KEY_LAST_CRASH_TYPE)
+            .remove(KEY_LAST_CRASH_THREAD)
+            .remove(KEY_LAST_CRASH_TIME_MS)
+            .apply()
         val maxAgeMs = 24L * 60L * 60L * 1000L
-        return if (timestamp <= 0L || (nowMillis - timestamp) <= maxAgeMs) summary else null
+        return if (timestamp <= 0L || (nowMillis - timestamp) <= maxAgeMs) {
+            val ref = ErrorReporter.report(
+                kind = "fatal_crash",
+                errorCode = "ERR_FATAL_CRASH",
+                exceptionType = exType,
+                message = summary,
+                stackTrace = stack,
+                screen = "global",
+                contextMap = mapOf("thread" to threadName)
+            )
+            ref
+        } else {
+            null
+        }
     }
 
     fun formatCrashSummary(threadName: String, throwable: Throwable?): String {

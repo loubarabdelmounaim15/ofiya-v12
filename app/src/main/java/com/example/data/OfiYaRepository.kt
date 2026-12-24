@@ -16,9 +16,11 @@ import com.example.model.SupportTicketReply
 import com.example.model.UserAccount
 import com.example.notifications.NotificationCenter
 import com.example.notifications.OfiYaNotification
+import com.example.v5.ErrorReporter
 import com.example.v5.SupportTicketHelper
 import com.example.supabase.SupabaseClient
 import com.example.supabase.SupabaseConfig
+import com.example.update.UpdateManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +31,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import kotlin.math.ceil
+
+sealed class AppUpdateFetchResult {
+    data class Found(val info: AppVersionInfo) : AppUpdateFetchResult()
+    data object UpToDate : AppUpdateFetchResult()
+    data object Offline : AppUpdateFetchResult()
+    data object Error : AppUpdateFetchResult()
+}
 
 interface OfiYaRepository {
     val isLoading: StateFlow<Boolean>
@@ -109,6 +118,7 @@ interface OfiYaRepository {
     suspend fun refreshUserWorkspace(userId: String, role: String)
     suspend fun refreshAdminData()
     suspend fun checkAppUpdate(currentVersionCode: Int): AppVersionInfo?
+    suspend fun checkAppUpdateDetailed(currentVersionCode: Int): AppUpdateFetchResult
     fun clearUserWorkspaceData()
 }
 
@@ -364,7 +374,13 @@ class SupabaseOfiYaRepository(
         return if (res.isSuccess) {
             Result.success("${SupabaseConfig.SUPABASE_URL}/storage/v1/object/public/$usedBucket/$usedPath")
         } else {
-            Result.failure(IllegalStateException(res.errorMessage ?: "upload_failed"))
+            val ref = ErrorReporter.reportAsync(
+                kind = "storage_upload",
+                errorCode = "ERR_UPLOAD_${res.statusCode}",
+                message = res.errorMessage ?: "upload_failed",
+                screen = "upload"
+            )
+            Result.failure(IllegalStateException("ERR_UPLOAD_FAILED:$ref"))
         }
     }
 
@@ -373,9 +389,9 @@ class SupabaseOfiYaRepository(
             ?: return Result.failure(IllegalStateException("craftsman_not_found"))
         val updatedPortfolio = current.portfolioImages.filterNot { it == imageUrl }
         val payload = JSONObject().apply {
-            put("portfolio_images", JSONArray(updatedPortfolio))
+            put("portfolio_urls", JSONArray(updatedPortfolio))
         }.toString()
-        val res = supabaseClient.patchResult(SupabaseConfig.Tables.CRAFTSMEN, "id=eq.$craftsmanId", payload, requireAuth = true)
+        val res = supabaseClient.patchResult(SupabaseConfig.Tables.PROFESSIONALS, "id=eq.$craftsmanId", payload, requireAuth = true)
         return if (res.isSuccess) {
             craftsmenState.value = craftsmenState.value.map { c ->
                 if (c.id == craftsmanId) c.copy(portfolioImages = updatedPortfolio) else c
@@ -383,7 +399,13 @@ class SupabaseOfiYaRepository(
             offlineCache.saveCraftsmen(craftsmenState.value)
             Result.success(Unit)
         } else {
-            Result.failure(IllegalStateException(res.errorMessage ?: "Update failed"))
+            val ref = ErrorReporter.reportAsync(
+                kind = "repo_error",
+                errorCode = "ERR_PORTFOLIO_REMOVE_${res.statusCode}",
+                message = res.errorMessage ?: "portfolio_remove_failed",
+                screen = "pro_profile"
+            )
+            Result.failure(IllegalStateException("ERR_UPDATE_FAILED:$ref"))
         }
     }
 
@@ -406,19 +428,19 @@ class SupabaseOfiYaRepository(
         val cityInfo = SpainData.findCityOrMadrid(city)
 
         val payload = JSONObject().apply {
-            put("bio", bio)
-            put("price_per_hour", pricePerHour)
+            put("bio_es", bio)
+            put("hourly_rate_eur", pricePerHour)
             put("city", cityInfo.name)
-            put("province", cityInfo.province)
-            put("postal_code", postalCode)
-            put("latitude", cityInfo.latitude)
-            put("longitude", cityInfo.longitude)
+            put("approx_area_label", cityInfo.name)
+            put("approx_lat", cityInfo.latitude)
+            put("approx_lng", cityInfo.longitude)
             put("service_radius_km", serviceRadiusKm)
             put("availability", availability)
-            put("portfolio_images", JSONArray(updatedPortfolio))
+            put("is_available", availability == "available")
+            put("portfolio_urls", JSONArray(updatedPortfolio))
         }.toString()
 
-        val res = supabaseClient.patchResult(SupabaseConfig.Tables.CRAFTSMEN, "id=eq.$craftsmanId", payload, requireAuth = true)
+        val res = supabaseClient.patchResult(SupabaseConfig.Tables.PROFESSIONALS, "id=eq.$craftsmanId", payload, requireAuth = true)
         return if (res.isSuccess) {
             craftsmenState.value = craftsmenState.value.map { c ->
                 if (c.id == craftsmanId) {
@@ -439,7 +461,13 @@ class SupabaseOfiYaRepository(
             offlineCache.saveCraftsmen(craftsmenState.value)
             Result.success(Unit)
         } else {
-            Result.failure(IllegalStateException(res.errorMessage ?: "Update failed"))
+            val ref = ErrorReporter.reportAsync(
+                kind = "repo_error",
+                errorCode = "ERR_PRO_UPDATE_${res.statusCode}",
+                message = res.errorMessage ?: "pro_update_failed",
+                screen = "pro_profile"
+            )
+            Result.failure(IllegalStateException("ERR_UPDATE_FAILED:$ref"))
         }
     }
 
@@ -481,11 +509,22 @@ class SupabaseOfiYaRepository(
             put("urgency", toSave.urgency)
             put("completion_code", toSave.completionCode)
             put("estimated_price", toSave.estimatedPrice)
+            if (toSave.photoUris.isNotEmpty()) {
+                put("photo_urls", JSONArray(toSave.photoUris))
+            }
         }.toString()
 
         val res = supabaseClient.postResult(SupabaseConfig.Tables.SERVICE_REQUESTS, payload, upsert = false, requireAuth = true)
         if (!res.isSuccess) {
-            return Result.failure(IllegalStateException(res.errorMessage ?: "Create request failed"))
+            val ref = ErrorReporter.reportAsync(
+                kind = "booking_create",
+                errorCode = "ERR_BOOKING_CREATE_${res.statusCode}",
+                message = res.errorMessage ?: "booking_create_failed",
+                screen = "booking",
+                userId = toSave.clientId,
+                role = "client"
+            )
+            return Result.failure(IllegalStateException("ERR_BOOKING_FAILED:$ref"))
         }
 
         requestsState.value = listOf(toSave) + requestsState.value
@@ -516,7 +555,13 @@ class SupabaseOfiYaRepository(
         val payload = JSONObject().apply { put("status", newStatus) }.toString()
         val res = supabaseClient.patchResult(SupabaseConfig.Tables.SERVICE_REQUESTS, "id=eq.$requestId", payload, requireAuth = true)
         if (!res.isSuccess) {
-            return Result.failure(IllegalStateException(res.errorMessage ?: "Status update failed"))
+            val ref = ErrorReporter.reportAsync(
+                kind = "request_status",
+                errorCode = "ERR_REQ_STATUS_${res.statusCode}",
+                message = res.errorMessage ?: "status_update_failed",
+                screen = "requests"
+            )
+            return Result.failure(IllegalStateException("ERR_UPDATE_FAILED:$ref"))
         }
 
         requestsState.value = requestsState.value.map {
@@ -546,8 +591,7 @@ class SupabaseOfiYaRepository(
         if (pro != null && !pro.isProAccessAllowed()) {
             return Result.failure(IllegalStateException("subscription_required"))
         }
-        val expected = req.completionCode.trim()
-        if (expected.isNotBlank() && enteredCode.trim() != expected) {
+        if (!isCompletionCodeValid(expectedCode = req.completionCode, enteredCode = enteredCode)) {
             return Result.failure(IllegalArgumentException("invalid_completion_code"))
         }
         return updateRequestStatus(requestId, "completed")
@@ -919,10 +963,9 @@ class SupabaseOfiYaRepository(
         val payload = JSONObject().apply {
             put("id", ticketId)
             put("user_id", toSave.userId)
-            put("user_name", toSave.userName)
-            put("user_email", toSave.userEmail)
+            put("name", toSave.userName)
+            put("email", toSave.userEmail)
             put("subject", toSave.subject)
-            put("category", toSave.category)
             put("message", encodedMessage)
             put("status", toSave.status)
         }.toString()
@@ -947,7 +990,14 @@ class SupabaseOfiYaRepository(
                 ticketsState.value = listOf(queued) + ticketsState.value.filterNot { it.id == ticketId }
                 Result.failure(IllegalStateException("queued_offline"))
             } else {
-                Result.failure(IllegalStateException(res.errorMessage ?: "Ticket creation failed"))
+                val ref = ErrorReporter.reportAsync(
+                    kind = "support_ticket",
+                    errorCode = "ERR_TICKET_CREATE_${res.statusCode}",
+                    message = res.errorMessage ?: "ticket_create_failed",
+                    screen = "support",
+                    userId = toSave.userId
+                )
+                Result.failure(IllegalStateException("ERR_TICKET_FAILED:$ref"))
             }
         }
     }
@@ -1051,10 +1101,9 @@ class SupabaseOfiYaRepository(
             val payload = JSONObject().apply {
                 put("id", ticket.id)
                 put("user_id", ticket.userId)
-                put("user_name", ticket.userName)
-                put("user_email", ticket.userEmail)
+                put("name", ticket.userName)
+                put("email", ticket.userEmail)
                 put("subject", ticket.subject)
-                put("category", ticket.category)
                 put("message", encodedMessage)
                 put("status", ticket.status)
             }.toString()
@@ -1116,49 +1165,65 @@ class SupabaseOfiYaRepository(
     override fun observeUsers(): Flow<List<UserAccount>> = usersState.asStateFlow()
 
     override suspend fun updateCraftsmanVerification(craftsmanId: String, verified: Boolean): Result<Unit> {
-        val payload = JSONObject().apply { put("verified", verified) }.toString()
-        val res = supabaseClient.patchResult(SupabaseConfig.Tables.CRAFTSMEN, "id=eq.$craftsmanId", payload, requireAuth = true)
+        val payload = JSONObject().apply { put("is_verified", verified) }.toString()
+        val res = supabaseClient.patchResult(SupabaseConfig.Tables.PROFESSIONALS, "id=eq.$craftsmanId", payload, requireAuth = true)
         return if (res.isSuccess) {
             craftsmenState.value = craftsmenState.value.map {
                 if (it.id == craftsmanId) it.copy(verified = verified) else it
             }
             Result.success(Unit)
         } else {
-            Result.failure(IllegalStateException(res.errorMessage ?: "Verification update failed"))
+            val ref = ErrorReporter.reportAsync(
+                kind = "admin_action",
+                errorCode = "ERR_VERIFY_PRO_${res.statusCode}",
+                message = res.errorMessage ?: "verify_failed",
+                screen = "admin"
+            )
+            Result.failure(IllegalStateException("ERR_UPDATE_FAILED:$ref"))
         }
     }
 
     override suspend fun updateCraftsmanIban(craftsmanId: String, iban: String): Result<Unit> {
         val normalizedIban = iban.trim().uppercase().replace(" ", "").replace("-", "")
         val payload = JSONObject().apply { put("iban", normalizedIban) }.toString()
-        val res = supabaseClient.patchResult(SupabaseConfig.Tables.CRAFTSMEN, "id=eq.$craftsmanId", payload, requireAuth = true)
+        val res = supabaseClient.patchResult(SupabaseConfig.Tables.PROFESSIONALS, "id=eq.$craftsmanId", payload, requireAuth = true)
         return if (res.isSuccess) {
             craftsmenState.value = craftsmenState.value.map {
                 if (it.id == craftsmanId) it.copy(iban = normalizedIban) else it
             }
             Result.success(Unit)
         } else {
-            Result.failure(IllegalStateException(res.errorMessage ?: "IBAN save failed"))
+            val ref = ErrorReporter.reportAsync(
+                kind = "repo_error",
+                errorCode = "ERR_IBAN_SAVE_${res.statusCode}",
+                message = res.errorMessage ?: "iban_save_failed",
+                screen = "subscription"
+            )
+            Result.failure(IllegalStateException("ERR_UPDATE_FAILED:$ref"))
         }
     }
 
     override suspend fun cancelSubscription(craftsmanId: String): Result<Unit> {
-        val craftsmanPayload = JSONObject().apply {
-            put("subscription_status", "cancelled")
-            put("has_active_subscription", false)
-            put("trial_used", true)
-        }.toString()
-        val res = supabaseClient.patchResult(SupabaseConfig.Tables.CRAFTSMEN, "id=eq.$craftsmanId", craftsmanPayload, requireAuth = true)
-        if (!res.isSuccess) {
-            return Result.failure(IllegalStateException(res.errorMessage ?: "Cancel subscription failed"))
-        }
-
         val subPayload = JSONObject().apply {
             put("status", "cancelled")
             put("has_active_subscription", false)
             put("trial_used", true)
         }.toString()
-        supabaseClient.patchResult(SupabaseConfig.Tables.SUBSCRIPTIONS, "craftsman_id=eq.$craftsmanId", subPayload, requireAuth = true)
+        val res = supabaseClient.patchResult(
+            SupabaseConfig.Tables.SUBSCRIPTIONS,
+            "craftsman_id=eq.$craftsmanId",
+            subPayload,
+            requireAuth = true
+        )
+        if (!res.isSuccess) {
+            val ref = ErrorReporter.reportAsync(
+                kind = "subscription",
+                errorCode = "ERR_SUB_CANCEL_${res.statusCode}",
+                message = res.errorMessage ?: "sub_cancel_failed",
+                screen = "subscription"
+            )
+            return Result.failure(IllegalStateException("ERR_UPDATE_FAILED:$ref"))
+        }
 
         craftsmenState.value = craftsmenState.value.map {
             if (it.id == craftsmanId) {
@@ -1173,37 +1238,37 @@ class SupabaseOfiYaRepository(
     }
 
     override suspend fun activatePaidSubscription(craftsmanId: String): Result<Unit> {
-        // Reactivation NEVER resets the 14-day free trial — activates the €3/month plan directly.
-        val craftsmanPayload = JSONObject().apply {
-            put("subscription_status", "active")
-            put("has_active_subscription", true)
-            put("trial_used", true)
-        }.toString()
-        val res = supabaseClient.patchResult(SupabaseConfig.Tables.CRAFTSMEN, "id=eq.$craftsmanId", craftsmanPayload, requireAuth = true)
-        if (!res.isSuccess) {
-            return Result.failure(IllegalStateException(res.errorMessage ?: "Activate subscription failed"))
-        }
-
+        // Security & Spain-market rule (v1.14.0): NO one-tap free Pro activation.
+        // Submitting requests admin confirmation ("pending") with zero real money movement and blank IBAN.
         val subPayload = JSONObject().apply {
             put("craftsman_id", craftsmanId)
-            put("status", "active")
+            put("status", "pending")
             put("plan_price_eur", 3.0)
-            put("has_active_subscription", true)
+            put("has_active_subscription", false)
             put("trial_used", true)
         }.toString()
-        supabaseClient.postResult(
+        val res = supabaseClient.postResult(
             table = SupabaseConfig.Tables.SUBSCRIPTIONS,
             jsonPayload = subPayload,
             upsert = true,
             onConflict = "craftsman_id",
             requireAuth = true
         )
+        if (!res.isSuccess) {
+            val ref = ErrorReporter.reportAsync(
+                kind = "subscription",
+                errorCode = "ERR_SUB_REQUEST_${res.statusCode}",
+                message = res.errorMessage ?: "sub_request_failed",
+                screen = "subscription"
+            )
+            return Result.failure(IllegalStateException("ERR_UPDATE_FAILED:$ref"))
+        }
 
         craftsmenState.value = craftsmenState.value.map {
             if (it.id == craftsmanId) {
                 it.copy(
-                    subscriptionStatus = "active",
-                    hasActiveSubscription = true,
+                    subscriptionStatus = "pending",
+                    hasActiveSubscription = false,
                     trialUsed = true
                 )
             } else it
@@ -1374,34 +1439,65 @@ class SupabaseOfiYaRepository(
     }
 
     override suspend fun checkAppUpdate(currentVersionCode: Int): AppVersionInfo? {
-        if (!SupabaseConfig.isConfigured) return null
+        return when (val res = checkAppUpdateDetailed(currentVersionCode)) {
+            is AppUpdateFetchResult.Found -> res.info
+            else -> null
+        }
+    }
+
+    override suspend fun checkAppUpdateDetailed(currentVersionCode: Int): AppUpdateFetchResult {
+        if (!SupabaseConfig.isConfigured) return AppUpdateFetchResult.Error
+        // Live app_versions table columns: version_code, version_name, apk_url, force_update, apk_sha256, apk_size.
+        // Do NOT filter by platform=eq.android (column does not exist on live table).
         val res = supabaseClient.getResult(
             table = SupabaseConfig.Tables.APP_VERSIONS,
-            queryParams = "platform=eq.android&order=version_code.desc&limit=1&select=*",
+            queryParams = "order=version_code.desc&limit=5&select=*",
             requireAuth = false
         )
-        if (!res.isSuccess || res.body.isNullOrBlank()) return null
+        if (!res.isSuccess) {
+            return if (res.errorCode == "network" || res.statusCode <= 0) {
+                AppUpdateFetchResult.Offline
+            } else {
+                ErrorReporter.reportAsync(
+                    kind = "update_check",
+                    errorCode = "ERR_UPDATE_CHECK_${res.statusCode}",
+                    message = res.errorMessage ?: "app_versions query failed",
+                    screen = "update"
+                )
+                AppUpdateFetchResult.Error
+            }
+        }
+        if (res.body.isNullOrBlank()) return AppUpdateFetchResult.UpToDate
         return try {
             val arr = JSONArray(res.body)
-            val obj = arr.optJSONObject(0) ?: return null
-            val remoteCode = obj.optInt("version_code", 0)
-            if (remoteCode <= currentVersionCode) return null
-            val downloadUrl = obj.optString("download_url")
-            if (downloadUrl.isBlank()) return null
-            AppVersionInfo(
-                versionCode = remoteCode,
-                versionName = obj.optNonNullString("version_name", "$remoteCode.0").ifBlank { "$remoteCode.0" },
-                downloadUrl = downloadUrl,
-                releaseNotesEs = obj.optNonNullString("release_notes_es").ifBlank { obj.optNonNullString("release_notes") },
-                releaseNotesCa = obj.optNonNullString("release_notes_ca"),
-                releaseNotesEn = obj.optNonNullString("release_notes_en").ifBlank { obj.optNonNullString("release_notes") },
-                isMandatory = obj.optBoolean("is_mandatory", false),
-                releaseNotesFr = obj.optNonNullString("release_notes_fr").ifBlank { obj.optNonNullString("release_notes") },
-                apkSha256 = obj.optNonNullString("apk_sha256").ifBlank { obj.optNonNullString("sha256") }
-            )
+            var best: AppVersionInfo? = null
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val remoteCode = obj.optInt("version_code", 0)
+                val downloadUrl = obj.optNonNullString("apk_url")
+                    .ifBlank { obj.optNonNullString("download_url") }
+                    .trim()
+                val candidate = UpdateManager.buildUpdateCandidate(
+                    currentVersionCode = currentVersionCode,
+                    remoteVersionCode = remoteCode,
+                    remoteVersionName = obj.optNonNullString("version_name", "$remoteCode.0").ifBlank { "$remoteCode.0" },
+                    downloadUrl = downloadUrl,
+                    releaseNotesEs = obj.optNonNullString("release_notes_es").ifBlank { obj.optNonNullString("release_notes") },
+                    releaseNotesCa = obj.optNonNullString("release_notes_ca"),
+                    releaseNotesEn = obj.optNonNullString("release_notes_en").ifBlank { obj.optNonNullString("release_notes") },
+                    isMandatory = obj.optBoolean("force_update", obj.optBoolean("is_mandatory", false)),
+                    releaseNotesFr = obj.optNonNullString("release_notes_fr").ifBlank { obj.optNonNullString("release_notes") },
+                    apkSha256 = obj.optNonNullString("apk_sha256").ifBlank { obj.optNonNullString("sha256") },
+                    apkSizeBytes = obj.optLong("apk_size", 0L)
+                )
+                if (candidate != null && (best == null || candidate.versionCode > best.versionCode)) {
+                    best = candidate
+                }
+            }
+            if (best != null) AppUpdateFetchResult.Found(best) else AppUpdateFetchResult.UpToDate
         } catch (e: Exception) {
             Log.w("OfiYaRepo", "checkAppUpdate parse error: ${e.message}")
-            null
+            AppUpdateFetchResult.Error
         }
     }
 
@@ -1411,22 +1507,30 @@ class SupabaseOfiYaRepository(
         val now = System.currentTimeMillis()
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
-            val portfolioArr = obj.optJSONArray("portfolio_images")
+            val portfolioArr = obj.optJSONArray("portfolio_urls") ?: obj.optJSONArray("portfolio_images")
             val portfolio = mutableListOf<String>()
             if (portfolioArr != null) {
                 for (j in 0 until portfolioArr.length()) {
                     val url = portfolioArr.optString(j)
-                    if (url.isNotBlank()) portfolio.add(url)
+                    if (url.isNotBlank() && url != "null") portfolio.add(url)
                 }
             }
 
-            val trialStart = IsoDateUtil.parseIsoToMillis(obj.optString("trial_started_at"))
-            val trialEnd = IsoDateUtil.parseIsoToMillis(obj.optString("trial_ends_at"))
-            val rawStatus = obj.optString("subscription_status", "trial")
+            val tradeIdsArr = obj.optJSONArray("trade_ids")
+            val firstTrade = if (tradeIdsArr != null && tradeIdsArr.length() > 0) {
+                tradeIdsArr.optString(0).takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+            } else ""
+
+            val trialStart = IsoDateUtil.parseIsoToMillis(obj.optNonNullString("trial_started_at"))
+            val periodEndIso = obj.optNonNullString("trial_ends_at")
+                .ifBlank { obj.optNonNullString("current_period_end") }
+                .ifBlank { obj.optNonNullString("subscription_ends_at") }
+            val trialEnd = IsoDateUtil.parseIsoToMillis(periodEndIso)
+            val rawStatus = obj.optNonNullString("subscription_status", "trial").ifBlank { "trial" }
             val effectiveDaysLeft = if (trialEnd > now) {
                 ceil((trialEnd - now).toDouble() / (24.0 * 60.0 * 60.0 * 1000.0)).toInt()
             } else 0
-            val resolvedStatus = if (rawStatus == "trial" && trialEnd > 0L && now > trialEnd) {
+            val resolvedStatus = if ((rawStatus == "trial" || rawStatus == "active") && trialEnd > 0L && now > trialEnd) {
                 "expired"
             } else {
                 rawStatus
@@ -1434,35 +1538,67 @@ class SupabaseOfiYaRepository(
             val resolvedActive = obj.optBoolean("has_active_subscription", true) &&
                 (resolvedStatus == "active" || resolvedStatus == "trial")
 
+            val lat = when {
+                obj.has("latitude") && !obj.isNull("latitude") -> obj.optDouble("latitude", 40.4168)
+                obj.has("approx_lat") && !obj.isNull("approx_lat") -> obj.optDouble("approx_lat", 40.4168)
+                else -> 40.4168
+            }
+            val lng = when {
+                obj.has("longitude") && !obj.isNull("longitude") -> obj.optDouble("longitude", -3.7038)
+                obj.has("approx_lng") && !obj.isNull("approx_lng") -> obj.optDouble("approx_lng", -3.7038)
+                else -> -3.7038
+            }
+            val rate = when {
+                obj.has("hourly_rate") && !obj.isNull("hourly_rate") -> obj.optDouble("hourly_rate", 35.0)
+                obj.has("hourly_rate_eur") && !obj.isNull("hourly_rate_eur") -> obj.optDouble("hourly_rate_eur", 35.0)
+                else -> obj.optDouble("price_per_hour", 35.0)
+            }
+            val revCount = when {
+                obj.has("reviews_count") && !obj.isNull("reviews_count") -> obj.optInt("reviews_count", 0)
+                obj.has("rating_count") && !obj.isNull("rating_count") -> obj.optInt("rating_count", 0)
+                else -> obj.optInt("review_count", 0)
+            }
+            val verifiedFlag = when {
+                obj.has("is_verified") && !obj.isNull("is_verified") -> obj.optBoolean("is_verified", false)
+                else -> obj.optBoolean("verified", false)
+            }
+            val avail = obj.optNonNullString("availability").ifBlank {
+                if (obj.has("is_available") && !obj.isNull("is_available") && !obj.optBoolean("is_available", true)) {
+                    "busy"
+                } else "available"
+            }
+
             result.add(
                 Craftsman(
-                    id = obj.optString("id"),
-                    userId = obj.optString("user_id"),
-                    name = obj.optString("name"),
-                    craft = obj.optString("craft", "plumber"),
-                    bio = obj.optString("bio"),
-                    city = obj.optString("city", "Madrid"),
-                    province = obj.optString("province", "Madrid"),
-                    postalCode = obj.optString("postal_code", "28001"),
-                    address = obj.optString("address"),
-                    latitude = obj.optDouble("latitude", 40.4168),
-                    longitude = obj.optDouble("longitude", -3.7038),
-                    rating = obj.optDouble("rating", 5.0),
-                    reviewCount = obj.optInt("review_count", 0),
-                    pricePerHour = obj.optDouble("price_per_hour", 35.0),
-                    verified = obj.optBoolean("verified", false),
-                    availability = obj.optString("availability", "available"),
-                    yearsExperience = obj.optInt("years_experience", 1),
-                    phone = obj.optString("phone"),
+                    id = obj.optNonNullString("id"),
+                    userId = obj.optNonNullString("user_id").ifBlank { obj.optNonNullString("id") },
+                    name = obj.optNonNullString("full_name").ifBlank { obj.optNonNullString("name") },
+                    craft = obj.optNonNullString("craft").ifBlank { firstTrade }.ifBlank { "plumber" },
+                    bio = obj.optNonNullString("bio").ifBlank { obj.optNonNullString("bio_es") },
+                    city = obj.optNonNullString("city", "Madrid").ifBlank { "Madrid" },
+                    province = obj.optNonNullString("province", "Madrid").ifBlank { "Madrid" },
+                    postalCode = obj.optNonNullString("postal_code", "28001").ifBlank { "28001" },
+                    address = obj.optNonNullString("service_area")
+                        .ifBlank { obj.optNonNullString("approx_area_label") }
+                        .ifBlank { obj.optNonNullString("address") },
+                    latitude = if (lat.isFinite()) lat else 40.4168,
+                    longitude = if (lng.isFinite()) lng else -3.7038,
+                    rating = obj.optDouble("rating", obj.optDouble("rating_avg", 5.0)).takeIf { it.isFinite() } ?: 5.0,
+                    reviewCount = revCount,
+                    pricePerHour = rate.takeIf { it.isFinite() } ?: 35.0,
+                    verified = verifiedFlag,
+                    availability = avail,
+                    yearsExperience = obj.optInt("years_experience", obj.optInt("experience_years", 1)),
+                    phone = obj.optNonNullString("phone").ifBlank { obj.optNonNullString("business_phone") },
                     portfolioImages = portfolio,
-                    serviceRadiusKm = obj.optDouble("service_radius_km", 35.0),
+                    serviceRadiusKm = obj.optDouble("service_radius_km", 35.0).takeIf { it.isFinite() } ?: 35.0,
                     hasActiveSubscription = resolvedActive,
                     subscriptionStatus = resolvedStatus,
                     trialStartedAtMillis = trialStart,
                     trialEndsAtMillis = trialEnd,
                     trialUsed = obj.optBoolean("trial_used", true),
                     trialDaysRemaining = effectiveDaysLeft,
-                    iban = obj.optString("iban", "")
+                    iban = obj.optNonNullString("iban", "")
                 )
             )
         }
@@ -1527,6 +1663,12 @@ class SupabaseOfiYaRepository(
         parseMessagesJsonInternal(json, fallbackReqId)
 
     companion object {
+        fun isCompletionCodeValid(expectedCode: String, enteredCode: String): Boolean {
+            val expected = expectedCode.trim()
+            val entered = enteredCode.trim()
+            return expected.isNotEmpty() && entered.isNotEmpty() && expected == entered
+        }
+
         private fun JSONObject.optNonNullString(key: String, fallback: String = ""): String {
             if (!has(key) || isNull(key)) return fallback
             val value = optString(key, fallback)
@@ -1718,18 +1860,23 @@ class SupabaseOfiYaRepository(
         val result = mutableListOf<UserAccount>()
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
+            val notifEnabled = if (obj.has("notifications_opt_out") && !obj.isNull("notifications_opt_out")) {
+                !obj.optBoolean("notifications_opt_out", false)
+            } else {
+                obj.optBoolean("notifications_enabled", true)
+            }
             result.add(
                 UserAccount(
                     id = obj.optNonNullString("id"),
                     email = obj.optNonNullString("email"),
-                    displayName = obj.optNonNullString("display_name"),
+                    displayName = obj.optNonNullString("full_name").ifBlank { obj.optNonNullString("display_name") },
                     role = obj.optNonNullString("role", "client").ifBlank { "client" },
-                    photoUrl = obj.optNonNullString("photo_url"),
+                    photoUrl = obj.optNonNullString("avatar_url").ifBlank { obj.optNonNullString("photo_url") },
                     phoneNumber = obj.optNonNullString("phone_number"),
                     city = obj.optNonNullString("city", "Madrid").ifBlank { "Madrid" },
                     postalCode = obj.optNonNullString("postal_code", "28001").ifBlank { "28001" },
                     fcmToken = obj.optNonNullString("fcm_token"),
-                    notificationsEnabled = obj.optBoolean("notifications_enabled", true),
+                    notificationsEnabled = notifEnabled,
                     createdAtMillis = IsoDateUtil.parseIsoToMillis(obj.optNonNullString("created_at"))
                 )
             )
@@ -1743,18 +1890,30 @@ class SupabaseOfiYaRepository(
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
             val decoded = SupportTicketHelper.decodeTicketMessage(obj.optNonNullString("message"))
+            val adminReply = obj.optNonNullString("admin_reply")
+            val combinedReplies = if (adminReply.isNotBlank() && decoded.replies.none { it.body == adminReply }) {
+                decoded.replies + SupportTicketReply(
+                    id = "admin_${obj.optNonNullString("id")}",
+                    authorName = "Soporte OfiYa",
+                    authorRole = "admin",
+                    body = adminReply,
+                    createdAtMillis = IsoDateUtil.parseIsoToMillis(obj.optNonNullString("updated_at"))
+                )
+            } else {
+                decoded.replies
+            }
             result.add(
                 SupportTicket(
                     id = obj.optNonNullString("id"),
                     userId = obj.optNonNullString("user_id"),
-                    userName = obj.optNonNullString("user_name"),
-                    userEmail = obj.optNonNullString("user_email"),
+                    userName = obj.optNonNullString("name").ifBlank { obj.optNonNullString("user_name") },
+                    userEmail = obj.optNonNullString("email").ifBlank { obj.optNonNullString("user_email") },
                     subject = obj.optNonNullString("subject"),
                     category = obj.optNonNullString("category", "technical").ifBlank { "technical" },
                     message = decoded.body,
                     status = obj.optNonNullString("status", "open").ifBlank { "open" },
                     photoUrl = decoded.photoUrl,
-                    replies = decoded.replies,
+                    replies = combinedReplies,
                     pendingSync = false,
                     createdAtMillis = IsoDateUtil.parseIsoToMillis(obj.optNonNullString("created_at"))
                 )

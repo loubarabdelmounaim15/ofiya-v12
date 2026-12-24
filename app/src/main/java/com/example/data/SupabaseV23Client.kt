@@ -1,8 +1,8 @@
 package com.example.data
 
 import com.example.model.AdminAuditLog
-import com.example.model.AppVersionInfo
 import com.example.model.DisputeItem
+import com.example.model.ErrorReportEntry
 import com.example.model.MaintenanceReminder
 import com.example.model.PartnerInfo
 import com.example.model.PrivacyRequestItem
@@ -17,6 +17,8 @@ import com.example.model.SuccessStory
 import com.example.model.VerificationSubmission
 import com.example.supabase.SupabaseClient
 import com.example.supabase.SupabaseConfig
+import com.example.supabase.SupabaseHttpResult
+import com.example.v5.ErrorReporter
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -35,6 +37,21 @@ sealed class V23Result<out T> {
 class SupabaseV23Client(
     private val client: SupabaseClient
 ) {
+    /**
+     * Reports technical details to ErrorReporter (scrubbed) and returns a safe, localized-ready
+     * error reference without leaking raw server text to UI users.
+     */
+    private fun reportErr(res: SupabaseHttpResult, code: String): V23Result.Err {
+        val ref = ErrorReporter.reportAsync(
+            kind = "v23_http",
+            errorCode = code,
+            exceptionType = "HTTP_${res.statusCode}",
+            message = res.errorMessage ?: "HTTP ${res.statusCode}",
+            screen = "v23"
+        )
+        return V23Result.Err("Ref. $ref", res.statusCode)
+    }
+
     private fun parseArray(body: String?): JSONArray =
         if (body.isNullOrBlank()) JSONArray() else runCatching { JSONArray(body) }.getOrDefault(JSONArray())
 
@@ -66,7 +83,7 @@ class SupabaseV23Client(
 
     suspend fun fetchSavedSearches(): V23Result<List<SavedSearch>> {
         val res = client.getResult(SupabaseConfig.Tables.SAVED_SEARCHES, "select=*&limit=50", requireAuth = true)
-        if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        if (!res.isSuccess) return reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
         return V23Result.Ok(mapRows(res.body) { o ->
             SavedSearch(
                 id = o.optClean("id"),
@@ -89,19 +106,19 @@ class SupabaseV23Client(
         }.toString()
         val res = client.postResult(SupabaseConfig.Tables.SAVED_SEARCHES, payload, requireAuth = true)
         return if (res.isSuccess) V23Result.Ok(Unit)
-        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        else reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
     }
 
     suspend fun deleteSavedSearch(id: String): V23Result<Unit> {
-        if (id.isBlank()) return V23Result.Err("Invalid ID", 400)
+        if (id.isBlank()) return V23Result.Err("ID", 400)
         val res = client.deleteResult(SupabaseConfig.Tables.SAVED_SEARCHES, "id=eq.$id", requireAuth = true)
         return if (res.isSuccess) V23Result.Ok(Unit)
-        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        else reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
     }
 
     suspend fun fetchMaintenanceReminders(): V23Result<List<MaintenanceReminder>> {
         val res = client.getResult(SupabaseConfig.Tables.MAINTENANCE_REMINDERS, "select=*&limit=50", requireAuth = true)
-        if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        if (!res.isSuccess) return reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
         return V23Result.Ok(mapRows(res.body) { o ->
             MaintenanceReminder(
                 id = o.optClean("id"),
@@ -126,27 +143,27 @@ class SupabaseV23Client(
         }.toString()
         val res = client.postResult(SupabaseConfig.Tables.MAINTENANCE_REMINDERS, payload, requireAuth = true)
         return if (res.isSuccess) V23Result.Ok(Unit)
-        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        else reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
     }
 
     suspend fun toggleMaintenanceReminder(id: String, completed: Boolean): V23Result<Unit> {
-        if (id.isBlank()) return V23Result.Err("Invalid ID", 400)
+        if (id.isBlank()) return V23Result.Err("ID", 400)
         val payload = JSONObject().apply { put("completed", completed) }.toString()
         val res = client.patchResult(SupabaseConfig.Tables.MAINTENANCE_REMINDERS, "id=eq.$id", payload, requireAuth = true)
         return if (res.isSuccess) V23Result.Ok(Unit)
-        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        else reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
     }
 
     suspend fun deleteMaintenanceReminder(id: String): V23Result<Unit> {
-        if (id.isBlank()) return V23Result.Err("Invalid ID", 400)
+        if (id.isBlank()) return V23Result.Err("ID", 400)
         val res = client.deleteResult(SupabaseConfig.Tables.MAINTENANCE_REMINDERS, "id=eq.$id", requireAuth = true)
         return if (res.isSuccess) V23Result.Ok(Unit)
-        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        else reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
     }
 
     suspend fun fetchSuccessStories(): V23Result<List<SuccessStory>> {
         val res = client.getResult(SupabaseConfig.Tables.SUCCESS_STORIES, "select=*&limit=30", requireAuth = false)
-        if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        if (!res.isSuccess) return reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
         return V23Result.Ok(mapRows(res.body) { o ->
             SuccessStory(
                 id = o.optClean("id"),
@@ -167,14 +184,14 @@ class SupabaseV23Client(
         }.toString()
         val res = client.postResult(SupabaseConfig.Tables.PRIVACY_REQUESTS, payload, requireAuth = true)
         return if (res.isSuccess) V23Result.Ok(Unit)
-        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        else reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
     }
 
     // --- Pro V2.3 ---
 
     suspend fun fetchJobDiary(): V23Result<List<ProJobDiaryEntry>> {
         val res = client.getResult(SupabaseConfig.Tables.PRO_JOB_DIARY, "select=*&limit=50", requireAuth = true)
-        if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        if (!res.isSuccess) return reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
         return V23Result.Ok(mapRows(res.body) { o ->
             ProJobDiaryEntry(
                 id = o.optClean("id"),
@@ -199,19 +216,19 @@ class SupabaseV23Client(
         }.toString()
         val res = client.postResult(SupabaseConfig.Tables.PRO_JOB_DIARY, payload, requireAuth = true)
         return if (res.isSuccess) V23Result.Ok(Unit)
-        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        else reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
     }
 
     suspend fun deleteJobDiaryEntry(id: String): V23Result<Unit> {
-        if (id.isBlank()) return V23Result.Err("Invalid ID", 400)
+        if (id.isBlank()) return V23Result.Err("ID", 400)
         val res = client.deleteResult(SupabaseConfig.Tables.PRO_JOB_DIARY, "id=eq.$id", requireAuth = true)
         return if (res.isSuccess) V23Result.Ok(Unit)
-        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        else reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
     }
 
     suspend fun fetchQuoteTemplates(): V23Result<List<ProQuoteTemplate>> {
         val res = client.getResult(SupabaseConfig.Tables.PRO_QUOTE_TEMPLATES, "select=*&limit=50", requireAuth = true)
-        if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        if (!res.isSuccess) return reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
         return V23Result.Ok(mapRows(res.body) { o ->
             ProQuoteTemplate(
                 id = o.optClean("id"),
@@ -234,19 +251,19 @@ class SupabaseV23Client(
         }.toString()
         val res = client.postResult(SupabaseConfig.Tables.PRO_QUOTE_TEMPLATES, payload, requireAuth = true)
         return if (res.isSuccess) V23Result.Ok(Unit)
-        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        else reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
     }
 
     suspend fun deleteQuoteTemplate(id: String): V23Result<Unit> {
-        if (id.isBlank()) return V23Result.Err("Invalid ID", 400)
+        if (id.isBlank()) return V23Result.Err("ID", 400)
         val res = client.deleteResult(SupabaseConfig.Tables.PRO_QUOTE_TEMPLATES, "id=eq.$id", requireAuth = true)
         return if (res.isSuccess) V23Result.Ok(Unit)
-        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        else reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
     }
 
     suspend fun fetchReferrals(): V23Result<List<ReferralInfo>> {
         val res = client.getResult(SupabaseConfig.Tables.REFERRALS, "select=*&limit=50", requireAuth = true)
-        if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        if (!res.isSuccess) return reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
         return V23Result.Ok(mapRows(res.body) { o ->
             ReferralInfo(
                 id = o.optClean("id"),
@@ -263,7 +280,7 @@ class SupabaseV23Client(
         val cleanCode = code.trim().uppercase()
         val cleanEmail = referredEmail.trim().lowercase()
         if (referrerId.isBlank() || cleanCode.isBlank() || cleanEmail.isBlank()) {
-            return V23Result.Err("Missing referral fields", 400)
+            return V23Result.Err("CAMPOS", 400)
         }
         val payload = JSONObject().apply {
             put("referrer_id", referrerId)
@@ -274,12 +291,12 @@ class SupabaseV23Client(
         }.toString()
         val res = client.postResult(SupabaseConfig.Tables.REFERRALS, payload, requireAuth = true)
         return if (res.isSuccess) V23Result.Ok(Unit)
-        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        else reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
     }
 
     suspend fun fetchPromoCodes(): V23Result<List<PromoCodeInfo>> {
         val res = client.getResult(SupabaseConfig.Tables.PROMO_CODES, "select=*&limit=30", requireAuth = false)
-        if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        if (!res.isSuccess) return reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
         return V23Result.Ok(mapRows(res.body) { o ->
             PromoCodeInfo(
                 id = o.optClean("id"),
@@ -292,7 +309,7 @@ class SupabaseV23Client(
 
     suspend fun fetchSeasonalCampaigns(): V23Result<List<SeasonalCampaign>> {
         val res = client.getResult(SupabaseConfig.Tables.SEASONAL_CAMPAIGNS, "select=*&limit=20", requireAuth = false)
-        if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        if (!res.isSuccess) return reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
         return V23Result.Ok(mapRows(res.body) { o ->
             SeasonalCampaign(
                 id = o.optClean("id"),
@@ -313,14 +330,14 @@ class SupabaseV23Client(
         }.toString()
         val res = client.postResult(SupabaseConfig.Tables.VERIFICATION_SUBMISSIONS, payload, requireAuth = true)
         return if (res.isSuccess) V23Result.Ok(Unit)
-        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        else reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
     }
 
     // --- Admin V2.3 ---
 
     suspend fun fetchDisputes(): V23Result<List<DisputeItem>> {
         val res = client.getResult(SupabaseConfig.Tables.DISPUTES, "select=*&limit=50", requireAuth = true)
-        if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        if (!res.isSuccess) return reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
         return V23Result.Ok(mapRows(res.body) { o ->
             DisputeItem(
                 id = o.optClean("id"),
@@ -342,7 +359,7 @@ class SupabaseV23Client(
         val cleanReason = reason.trim()
         val cleanDetails = details.trim()
         if (requestId.isBlank() || cleanReason.isBlank()) {
-            return V23Result.Err("Missing dispute fields", 400)
+            return V23Result.Err("CAMPOS", 400)
         }
         val payload = JSONObject().apply {
             put("request_id", requestId)
@@ -362,12 +379,12 @@ class SupabaseV23Client(
             res = client.postResult(SupabaseConfig.Tables.DISPUTES, minimal, requireAuth = true)
         }
         return if (res.isSuccess) V23Result.Ok(Unit)
-        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        else reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
     }
 
     suspend fun fetchPrivacyRequests(): V23Result<List<PrivacyRequestItem>> {
         val res = client.getResult(SupabaseConfig.Tables.PRIVACY_REQUESTS, "select=*&limit=50", requireAuth = true)
-        if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        if (!res.isSuccess) return reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
         return V23Result.Ok(mapRows(res.body) { o ->
             PrivacyRequestItem(
                 id = o.optClean("id"),
@@ -382,7 +399,7 @@ class SupabaseV23Client(
 
     suspend fun fetchVerificationSubmissions(): V23Result<List<VerificationSubmission>> {
         val res = client.getResult(SupabaseConfig.Tables.VERIFICATION_SUBMISSIONS, "select=*&limit=50", requireAuth = true)
-        if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        if (!res.isSuccess) return reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
         return V23Result.Ok(mapRows(res.body) { o ->
             VerificationSubmission(
                 id = o.optClean("id"),
@@ -397,7 +414,7 @@ class SupabaseV23Client(
 
     suspend fun fetchPushCampaigns(): V23Result<List<PushCampaign>> {
         val res = client.getResult(SupabaseConfig.Tables.PUSH_CAMPAIGNS, "select=*&limit=30", requireAuth = true)
-        if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        if (!res.isSuccess) return reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
         return V23Result.Ok(mapRows(res.body) { o ->
             PushCampaign(
                 id = o.optClean("id"),
@@ -419,35 +436,35 @@ class SupabaseV23Client(
         }.toString()
         val res = client.postResult(SupabaseConfig.Tables.PUSH_CAMPAIGNS, payload, requireAuth = true)
         return if (res.isSuccess) V23Result.Ok(Unit)
-        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        else reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
     }
 
     suspend fun updateVerificationSubmissionStatus(id: String, status: String): V23Result<Unit> {
-        if (id.isBlank()) return V23Result.Err("Invalid ID", 400)
+        if (id.isBlank()) return V23Result.Err("ID", 400)
         val payload = JSONObject().apply { put("status", status) }.toString()
         val res = client.patchResult(SupabaseConfig.Tables.VERIFICATION_SUBMISSIONS, "id=eq.$id", payload, requireAuth = true)
         return if (res.isSuccess) V23Result.Ok(Unit)
-        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        else reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
     }
 
     suspend fun resolveDispute(id: String): V23Result<Unit> {
-        if (id.isBlank()) return V23Result.Err("Invalid ID", 400)
+        if (id.isBlank()) return V23Result.Err("ID", 400)
         val payload = JSONObject().apply { put("status", "resolved") }.toString()
         val res = client.patchResult(SupabaseConfig.Tables.DISPUTES, "id=eq.$id", payload, requireAuth = true)
         return if (res.isSuccess) V23Result.Ok(Unit)
-        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        else reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
     }
 
     suspend fun resolvePrivacyRequest(id: String): V23Result<Unit> {
-        if (id.isBlank()) return V23Result.Err("Invalid ID", 400)
+        if (id.isBlank()) return V23Result.Err("ID", 400)
         val payload = JSONObject().apply { put("status", "resolved") }.toString()
         val res = client.patchResult(SupabaseConfig.Tables.PRIVACY_REQUESTS, "id=eq.$id", payload, requireAuth = true)
         return if (res.isSuccess) V23Result.Ok(Unit)
-        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        else reportErr(res, "ERR_V23_HTTP_${res.statusCode}")
     }
 
     suspend fun updatePushCampaignStatus(id: String, status: String): V23Result<Unit> {
-        if (id.isBlank()) return V23Result.Err("Invalid ID", 400)
+        if (id.isBlank()) return V23Result.Err("ID", 400)
         val payload = JSONObject().apply { put("status", status) }.toString()
         val res = client.patchResult(SupabaseConfig.Tables.PUSH_CAMPAIGNS, "id=eq.$id", payload, requireAuth = true)
         return if (res.isSuccess) V23Result.Ok(Unit)
@@ -469,16 +486,16 @@ class SupabaseV23Client(
     }
 
     suspend fun togglePartnerActive(id: String, active: Boolean): V23Result<Unit> {
-        if (id.isBlank()) return V23Result.Err("Invalid ID", 400)
+        if (id.isBlank()) return V23Result.Err("ID", 400)
         val payload = JSONObject().apply { put("active", active) }.toString()
         val res = client.patchResult(SupabaseConfig.Tables.PARTNERS, "id=eq.$id", payload, requireAuth = true)
         return if (res.isSuccess) V23Result.Ok(Unit)
-        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        else reportErr(res, "ERR_PARTNER_TOGGLE_${res.statusCode}")
     }
 
     suspend fun fetchAuditLogs(): V23Result<List<AdminAuditLog>> {
         val res = client.getResult(SupabaseConfig.Tables.ADMIN_AUDIT_LOGS, "select=*&limit=50", requireAuth = true)
-        if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        if (!res.isSuccess) return reportErr(res, "ERR_AUDIT_FETCH_${res.statusCode}")
         return V23Result.Ok(mapRows(res.body) { o ->
             AdminAuditLog(
                 id = o.optClean("id"),
@@ -505,43 +522,51 @@ class SupabaseV23Client(
         }.toString()
         val res = client.postResult(SupabaseConfig.Tables.ADMIN_AUDIT_LOGS, payload, requireAuth = true)
         return if (res.isSuccess) V23Result.Ok(Unit)
-        else V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        else reportErr(res, "ERR_AUDIT_CREATE_${res.statusCode}")
     }
 
     /**
-     * Checks Supabase `app_updates` table as an additional fallback alongside `app_versions` and Remote Config.
+     * Admin-only fetch of `app_error_reports` for the Admin "Errores" tab.
      */
-    suspend fun fetchAppUpdatesFallback(currentVersionCode: Int): AppVersionInfo? {
+    suspend fun fetchErrorReports(): V23Result<List<ErrorReportEntry>> {
         val res = client.getResult(
-            SupabaseConfig.Tables.APP_UPDATES,
-            "select=*&order=version_code.desc&limit=5",
-            requireAuth = false
+            SupabaseConfig.Tables.APP_ERROR_REPORTS,
+            "select=id,fingerprint,kind,error_code,exception_type,message,screen,device,app_version,version_code,status,created_at&order=created_at.desc&limit=200",
+            requireAuth = true
         )
-        if (!res.isSuccess) return null
-        val rows = mapRows(res.body) { o ->
-            val code = o.optInt("version_code", o.optInt("latest_version_code", 0))
-            val url = o.optClean("apk_url").ifBlank { o.optClean("download_url") }.trim()
-            if (code > currentVersionCode && url.isNotBlank()) {
-                AppVersionInfo(
-                    versionCode = code,
-                    versionName = o.optClean("version_name").ifBlank { o.optClean("latest_version_name") }.ifBlank { "$code.0" },
-                    downloadUrl = url,
-                    releaseNotesEs = o.optClean("release_notes_es").ifBlank { o.optClean("release_notes") },
-                    releaseNotesCa = o.optClean("release_notes_ca"),
-                    releaseNotesEn = o.optClean("release_notes_en").ifBlank { o.optClean("release_notes") },
-                    isMandatory = o.optBoolean("force_update", o.optBoolean("is_mandatory", false)),
-                    releaseNotesFr = o.optClean("release_notes_fr").ifBlank { o.optClean("release_notes") },
-                    apkSha256 = o.optClean("apk_sha256").ifBlank { o.optClean("sha256") }
-                )
-            } else null
-        }.filterNotNull()
-        return rows.maxWithOrNull(
-            compareBy<AppVersionInfo>(
-                { it.versionCode },
-                { it.isMandatory },
-                { it.apkSha256.isNotBlank() },
-                { it.releaseNotesEs.isNotBlank() || it.releaseNotesEn.isNotBlank() || it.releaseNotesFr.isNotBlank() }
+        if (!res.isSuccess) return reportErr(res, "ERR_ERROR_REPORTS_FETCH_${res.statusCode}")
+        return V23Result.Ok(mapRows(res.body) { o ->
+            ErrorReportEntry(
+                id = o.optClean("id"),
+                fingerprint = o.optClean("fingerprint"),
+                kind = o.optClean("kind"),
+                errorCode = o.optClean("error_code"),
+                exceptionType = o.optClean("exception_type"),
+                message = o.optClean("message"),
+                screen = o.optClean("screen"),
+                device = o.optClean("device"),
+                appVersion = o.optClean("app_version"),
+                versionCode = o.optInt("version_code", 0),
+                status = o.optClean("status", "new").ifBlank { "new" },
+                createdAt = o.optClean("created_at")
             )
+        })
+    }
+
+    suspend fun updateErrorReportStatusByFingerprint(fingerprint: String, newStatus: String): V23Result<Unit> {
+        if (fingerprint.isBlank()) return V23Result.Err("ID", 400)
+        val safeStatus = when (newStatus) {
+            "new", "investigating", "resolved", "ignored" -> newStatus
+            else -> "new"
+        }
+        val payload = JSONObject().apply { put("status", safeStatus) }.toString()
+        val res = client.patchResult(
+            SupabaseConfig.Tables.APP_ERROR_REPORTS,
+            "fingerprint=eq.${java.net.URLEncoder.encode(fingerprint, "UTF-8")}",
+            payload,
+            requireAuth = true
         )
+        return if (res.isSuccess) V23Result.Ok(Unit)
+        else reportErr(res, "ERR_ERROR_STATUS_${res.statusCode}")
     }
 }

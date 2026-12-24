@@ -180,7 +180,24 @@ data class AppVersionInfo(
     val releaseNotesEn: String,
     val isMandatory: Boolean,
     val releaseNotesFr: String = "",
-    val apkSha256: String = ""
+    val apkSha256: String = "",
+    val apkSizeBytes: Long = 0L
+)
+
+@Keep
+data class ErrorReportEntry(
+    val id: String = "",
+    val fingerprint: String = "",
+    val kind: String = "",
+    val errorCode: String = "",
+    val exceptionType: String = "",
+    val message: String = "",
+    val screen: String = "",
+    val device: String = "",
+    val appVersion: String = "",
+    val versionCode: Int = 0,
+    val status: String = "new",
+    val createdAt: String = ""
 )
 
 data class SpanishCityInfo(
