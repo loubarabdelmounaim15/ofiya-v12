@@ -55,8 +55,8 @@ import org.junit.Test
 class ExampleUnitTest {
     @Test
     fun testApkVersionBump() {
-        assertEquals(18, BuildConfig.VERSION_CODE)
-        assertEquals("1.16.0", BuildConfig.VERSION_NAME)
+        assertEquals(19, BuildConfig.VERSION_CODE)
+        assertEquals("1.17.0", BuildConfig.VERSION_NAME)
         assertEquals("com.aistudio.ofiya.kxmpzq", BuildConfig.APPLICATION_ID)
     }
 
@@ -867,7 +867,7 @@ class ExampleUnitTest {
         assertTrue(raw.contains("apksigner"))
         assertTrue(raw.contains("google-services.json"))
         assertTrue(raw.contains("737874273671-vpdeg9b64js2hhnik56bb2qpb0d8ilnt.apps.googleusercontent.com"))
-        assertTrue(raw.contains("v1.16.0"))
+        assertTrue(raw.contains("v1.17.0"))
         assertFalse("CI must never generate a throwaway keystore", raw.contains("keytool -genkeypair"))
         assertFalse("CI must not rely on evictable keystore cache", raw.contains("ofiya-debug-keystore"))
 

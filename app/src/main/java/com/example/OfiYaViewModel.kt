@@ -720,6 +720,12 @@ class OfiYaViewModel(
         }
     }
 
+    fun updateUserRole(newRole: String) {
+        viewModelScope.launch {
+            authManager.updateUserRole(newRole)
+        }
+    }
+
     fun updateNotificationPreferences(newPrefs: NotificationPreferences) {
         notifPrefsStore.save(newPrefs)
         _notificationPrefs.value = newPrefs

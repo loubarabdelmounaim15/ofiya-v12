@@ -1,9 +1,9 @@
-# OfiYa (Europa / España) — Marketplace de Profesionales y Oficios (v1.16.0)
+# OfiYa (Europa / España) — Marketplace de Profesionales y Oficios (v1.17.0)
 
-Aplicación Android nativa (Kotlin + Jetpack Compose, `applicationId = com.aistudio.ofiya.kxmpzq`, versión **`1.16.0`** / **`versionCode = 18`**).
+Aplicación Android nativa (Kotlin + Jetpack Compose, `applicationId = com.aistudio.ofiya.kxmpzq`, versión **`1.17.0`** / **`versionCode = 19`**).
 
-## Release (v1.16.0)
-- **Secuencia de versiones:** `1.0` (`2`) → `1.1` (`3`) → `1.2.0` (`4`) → `1.3.0` (`5`) → `1.4.0` (`6`) → `1.5.0` (`7`) → `1.6.0` (`8`) → `1.7.0` (`9`) → `1.8.0` (`10`) → `1.9.0` (`11`) → `1.10.0` (`12`) → `1.11.0` (`13`) → `1.12.0` (`14`) → `1.13.0` (`15`) → `1.14.0` (`16`) → `1.15.0` (`17`) → **`1.16.0` (`18`)**.
+## Release (v1.17.0)
+- **Secuencia de versiones:** `1.0` (`2`) → ... → `1.16.0` (`18`) → **`1.17.0` (`19`)**.
 - **Autenticación conservada intacta desde v1.14.0/v1.15.0:** Google Web Client ID `737874273671-vpdeg9b64js2hhnik56bb2qpb0d8ilnt.apps.googleusercontent.com`, PKCE sin `state` personalizado, rechazo de `#access_token` implícito, autoconfirm y modo invitado.
 - **Compilación Release optimizada (`assembleRelease`):**
   - `isDebuggable = false`, `isMinifyEnabled = true`, `isShrinkResources = true`.

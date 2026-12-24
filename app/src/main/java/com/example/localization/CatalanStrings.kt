@@ -656,6 +656,11 @@ object CatalanStrings : TranslationStrings {
     override val langPickerSubFr = "Interface en français"
     override val genericUserFallback = "Usuari"
 
+    override val postLoginRolePromptTitle = "Selecciona el teu perfil a OfiYa"
+    override val postLoginRolePromptDesc = "Tria si vols utilitzar l'app com a Client o com a Professional. Podràs canviar-ho posteriorment des d'Ajustos."
+    override val switchProfileTypeBtn = "Canviar / Convertir-me en Professional"
+    override val roleSwitchSuccessMsg = "Perfil actualitzat correctament."
+
     override val cancel = "Cancel·lar"
     override val save = "Desar"
     override val back = "Tornar"

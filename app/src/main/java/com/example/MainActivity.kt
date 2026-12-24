@@ -22,6 +22,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +49,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -202,6 +204,25 @@ fun OfiYaApp(
     val authErrorDetail by viewModel.authErrorDetail.collectAsState()
     val authNeedsEmailCheck by viewModel.authInfoNeedsEmailCheck.collectAsState()
     val isGuestMode by viewModel.isGuestMode.collectAsState()
+
+    val tokenStore = remember { com.example.auth.SessionTokenStore(context) }
+    val user = currentUser
+    var showPostLoginRoleChoice by remember(user?.id) {
+        mutableStateOf(user != null && !tokenStore.hasCompletedRoleChoice(user.id))
+    }
+    if (showPostLoginRoleChoice && user != null) {
+        PostSignInRoleChoiceDialog(
+            onSelectRole = { chosenRole ->
+                viewModel.updateUserRole(chosenRole)
+                tokenStore.setRoleChoiceCompleted(user.id, true)
+                showPostLoginRoleChoice = false
+                if (chosenRole == "craftsman") {
+                    viewModel.selectTab(3)
+                    viewModel.navigateTo(NavRoute.ProV23Hub(initialTab = "verify"))
+                }
+            }
+        )
+    }
 
     val isCatalogLoading by viewModel.isCatalogLoading.collectAsState()
     val hasCatalogError by viewModel.hasCatalogError.collectAsState()
@@ -958,6 +979,9 @@ fun OfiYaApp(
                                         onUpdateUserProfile = { name, city, cp, phone ->
                                             viewModel.authManager.updateUserProfile(name, city, cp, phone)
                                         },
+                                        onUpdateUserRole = { role ->
+                                            viewModel.updateUserRole(role)
+                                        },
                                         onToggleNotifications = { enabled ->
                                             viewModel.authManager.toggleNotifications(enabled)
                                             viewModel.updateNotificationPreferences(notificationPrefs.copy(globalEnabled = enabled))
@@ -1671,3 +1695,70 @@ private fun AppUpdateDialog(
         }
     )
 }
+
+@Composable
+fun PostSignInRoleChoiceDialog(
+    onSelectRole: (String) -> Unit
+) {
+    val strings = LocalStrings.current
+    var selected by remember { mutableStateOf("client") }
+    AlertDialog(
+        onDismissRequest = {},
+        title = {
+            Text(strings.postLoginRolePromptTitle, fontWeight = FontWeight.Bold, color = Charcoal900)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(strings.postLoginRolePromptDesc, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected == "client") AmberPrimary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(2.dp, if (selected == "client") AmberPrimary else Color.Transparent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { selected = "client" }
+                        .testTag("role_client_dialog_card")
+                ) {
+                    Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = selected == "client", onClick = { selected = "client" })
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(strings.roleClientTitle, fontWeight = FontWeight.Bold, color = Charcoal900)
+                            Text(strings.roleClientDesc, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected == "craftsman") AmberPrimary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(2.dp, if (selected == "craftsman") AmberPrimary else Color.Transparent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { selected = "craftsman" }
+                        .testTag("role_craftsman_dialog_card")
+                ) {
+                    Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = selected == "craftsman", onClick = { selected = "craftsman" })
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(strings.roleCraftsmanTitle, fontWeight = FontWeight.Bold, color = Charcoal900)
+                            Text(strings.roleCraftsmanDesc, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSelectRole(selected) },
+                colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                modifier = Modifier.testTag("confirm_role_choice_btn")
+            ) {
+                Text(strings.onboardingStart, color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
+}
+

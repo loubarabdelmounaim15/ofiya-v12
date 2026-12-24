@@ -675,6 +675,11 @@ object FrenchStrings : TranslationStrings {
     override val langPickerSubFr = "Interface en français"
     override val genericUserFallback = "Utilisateur"
 
+    override val postLoginRolePromptTitle = "Sélectionnez votre profil sur OfiYa"
+    override val postLoginRolePromptDesc = "Choisissez si vous souhaitez utiliser l'application en tant que Client ou Artisan / Pro. Vous pourrez le modifier plus tard dans Paramètres."
+    override val switchProfileTypeBtn = "Changer / Devenir artisan"
+    override val roleSwitchSuccessMsg = "Profil mis à jour avec succès."
+
     override val cancel = "Annuler"
     override val save = "Enregistrer"
     override val back = "Retour"

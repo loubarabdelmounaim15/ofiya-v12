@@ -741,6 +741,12 @@ interface TranslationStrings {
     val langPickerSubFr: String
     val genericUserFallback: String
 
+    // V1.17.0 Role Choice & Profile Switching
+    val postLoginRolePromptTitle: String
+    val postLoginRolePromptDesc: String
+    val switchProfileTypeBtn: String
+    val roleSwitchSuccessMsg: String
+
     // Common
     val cancel: String
     val save: String

@@ -175,13 +175,19 @@ class SupabaseOfiYaRepository(
         if (cachedCraftsmen.isNotEmpty()) {
             craftsmenState.value = cachedCraftsmen
             _isShowingCachedData.value = true
+        } else {
+            craftsmenState.value = SeedSpanishCraftsmen.ALL_24_SEED_PROS
+            _isShowingCachedData.value = true
         }
     }
 
     override suspend fun refreshPublicCatalog() {
         if (!SupabaseConfig.isConfigured) {
-            _hasLoadError.value = craftsmenState.value.isEmpty()
-            _isShowingCachedData.value = craftsmenState.value.isNotEmpty()
+            if (craftsmenState.value.isEmpty()) {
+                craftsmenState.value = SeedSpanishCraftsmen.ALL_24_SEED_PROS
+            }
+            _hasLoadError.value = false
+            _isShowingCachedData.value = true
             return
         }
         _isLoading.value = true
@@ -202,7 +208,7 @@ class SupabaseOfiYaRepository(
             } else {
                 if (craftsmenState.value.isEmpty()) {
                     val cached = offlineCache.loadCraftsmen()
-                    if (cached.isNotEmpty()) craftsmenState.value = cached
+                    craftsmenState.value = if (cached.isNotEmpty()) cached else SeedSpanishCraftsmen.ALL_24_SEED_PROS
                 }
                 _hasLoadError.value = craftsmenState.value.isEmpty()
                 _isShowingCachedData.value = craftsmenState.value.isNotEmpty()
@@ -211,7 +217,7 @@ class SupabaseOfiYaRepository(
             Log.e("OfiYaRepo", "refreshPublicCatalog error: ${e.message}", e)
             if (craftsmenState.value.isEmpty()) {
                 val cached = offlineCache.loadCraftsmen()
-                if (cached.isNotEmpty()) craftsmenState.value = cached
+                craftsmenState.value = if (cached.isNotEmpty()) cached else SeedSpanishCraftsmen.ALL_24_SEED_PROS
             }
             _hasLoadError.value = craftsmenState.value.isEmpty()
             _isShowingCachedData.value = craftsmenState.value.isNotEmpty()

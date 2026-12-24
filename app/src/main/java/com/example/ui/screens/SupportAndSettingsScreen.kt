@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Image
@@ -137,6 +139,7 @@ fun SupportAndSettingsScreen(
     onCheckUpdates: () -> Unit = {},
     onLanguageChange: (AppLanguage) -> Unit,
     onUpdateUserProfile: (displayName: String, city: String, postalCode: String, phone: String) -> Unit = { _, _, _, _ -> },
+    onUpdateUserRole: (String) -> Unit = {},
     onToggleNotifications: (Boolean) -> Unit = {},
     notificationPrefs: NotificationPreferences = NotificationPreferences(),
     onUpdateNotificationPrefs: (NotificationPreferences) -> Unit = {},
@@ -321,6 +324,29 @@ fun SupportAndSettingsScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                val newRole = if (currentUser.role == "craftsman") "client" else "craftsman"
+                                onUpdateUserRole(newRole)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = AmberLight),
+                            border = BorderStroke(1.dp, AmberPrimary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("switch_profile_type_button")
+                        ) {
+                            Icon(imageVector = Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (currentUser.role == "craftsman") "Cambiar a modo Cliente" else strings.switchProfileTypeBtn,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     } else {

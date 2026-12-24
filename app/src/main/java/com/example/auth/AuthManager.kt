@@ -215,6 +215,14 @@ class SessionTokenStore(context: Context) {
             .apply()
     }
 
+    fun hasCompletedRoleChoice(userId: String): Boolean {
+        return prefs.getBoolean("role_choice_completed_$userId", false)
+    }
+
+    fun setRoleChoiceCompleted(userId: String, completed: Boolean) {
+        prefs.edit().putBoolean("role_choice_completed_$userId", completed).apply()
+    }
+
     data class PendingOAuth(
         val codeVerifier: String,
         val role: String
@@ -1214,6 +1222,39 @@ class AuthManager(
         scope.launch {
             val payload = JSONObject().apply { put("notifications_opt_out", !enabled) }.toString()
             supabaseClient.patchResult(SupabaseConfig.Tables.PROFILES, "id=eq.${user.id}", payload, requireAuth = true)
+        }
+    }
+
+    suspend fun updateUserRole(newRole: String): Result<Unit> {
+        val user = _currentUser.value ?: return Result.failure(IllegalStateException("No signed in user"))
+        val safeRole = if (newRole == "craftsman") "craftsman" else "client"
+        val updated = user.copy(role = safeRole)
+        _currentUser.value = updated
+        tokenStore.saveCachedUser(updated)
+        tokenStore.setRoleChoiceCompleted(user.id, true)
+
+        return try {
+            val payload = JSONObject().apply { put("role", safeRole) }.toString()
+            val res = supabaseClient.patchResult(
+                table = SupabaseConfig.Tables.PROFILES,
+                filterQuery = "id=eq.${user.id}",
+                jsonPayload = payload,
+                requireAuth = true
+            )
+            if (safeRole == "craftsman") {
+                ensureCraftsmanAndTrialRows(
+                    uid = user.id,
+                    name = user.displayName.ifBlank { "Profesional OfiYa" },
+                    craft = "plumber",
+                    hourlyRate = 35.0,
+                    city = user.city,
+                    postalCode = user.postalCode,
+                    phone = user.phoneNumber
+                )
+            }
+            if (res.isSuccess) Result.success(Unit) else Result.failure(IllegalStateException(res.errorMessage ?: "role_update_failed"))
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 
