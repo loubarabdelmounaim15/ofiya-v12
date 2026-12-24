@@ -3,6 +3,9 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,18 +25,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -42,6 +53,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -78,6 +91,8 @@ import com.example.model.ServiceRequest
 import com.example.model.SupportTicket
 import com.example.model.UserAccount
 import com.example.ui.components.OfiYaBrandLogo
+import com.example.ui.theme.AmberContainer
+import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberLight
 import com.example.ui.theme.AmberPrimary
 import com.example.ui.theme.Charcoal600
@@ -89,9 +104,16 @@ import com.example.ui.theme.Cream300
 import com.example.ui.theme.Cream50
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
+import com.example.ui.theme.StatusWarning
 import com.example.update.ManualUpdateCheckStatus
+import com.example.v5.ChatAttachmentHelper
 import com.example.v5.OfiYaPrivacyExporter
 import com.example.v5.OfiYaV5Features
+import com.example.v5.PreparedPhotoAttachment
+import com.example.v5.SupportTicketHelper
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -100,12 +122,21 @@ fun SupportAndSettingsScreen(
     currentUser: UserAccount?,
     userRequests: List<ServiceRequest> = emptyList(),
     favouriteIds: Set<String> = emptySet(),
+    supportTickets: List<SupportTicket> = emptyList(),
+    isSupportLoading: Boolean = false,
+    hasSupportLoadError: Boolean = false,
     manualUpdateStatus: ManualUpdateCheckStatus = ManualUpdateCheckStatus.IDLE,
     onCheckUpdates: () -> Unit = {},
     onLanguageChange: (AppLanguage) -> Unit,
     onUpdateUserProfile: (displayName: String, city: String, postalCode: String, phone: String) -> Unit = { _, _, _, _ -> },
     onToggleNotifications: (Boolean) -> Unit = {},
     onSubmitTicket: suspend (SupportTicket) -> Result<Unit>,
+    onRefreshSupportTickets: () -> Unit = {},
+    onRetryPendingTickets: () -> Unit = {},
+    onUploadSupportPhoto: suspend (PreparedPhotoAttachment) -> Result<String> = {
+        Result.failure(IllegalStateException("unsupported"))
+    },
+    onReplyToTicket: suspend (ticketId: String, body: String) -> Result<Unit> = { _, _ -> Result.success(Unit) },
     onRequestAccountDeletion: suspend (String) -> Result<Unit> = { Result.success(Unit) },
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
@@ -115,11 +146,47 @@ fun SupportAndSettingsScreen(
     val currentLang = LocalLanguage.current
     val scope = rememberCoroutineScope()
 
+    var supportCategory by remember { mutableStateOf("technical") }
     var supportSubject by remember { mutableStateOf("") }
     var supportMessage by remember { mutableStateOf("") }
+    var pickedSupportPhoto by remember { mutableStateOf<PreparedPhotoAttachment?>(null) }
     var isSendingTicket by remember { mutableStateOf(false) }
     var ticketSentSuccess by remember { mutableStateOf(false) }
+    var ticketQueuedOffline by remember { mutableStateOf(false) }
     var ticketErrorMsg by remember { mutableStateOf<String?>(null) }
+
+    var ticketFilter by remember { mutableStateOf("all") }
+    var expandedTicketId by remember { mutableStateOf<String?>(null) }
+
+    val supportPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val prepared = ChatAttachmentHelper.preparePickedPhoto(context, uri)
+            if (prepared.isSuccess) {
+                pickedSupportPhoto = prepared.getOrNull()
+                ticketErrorMsg = null
+            } else {
+                val reason = prepared.exceptionOrNull()?.message.orEmpty()
+                ticketErrorMsg = when (reason) {
+                    "too_large" -> strings.photoTooLargeError
+                    "unsupported_mime" -> strings.photoUnsupportedFormatError
+                    else -> strings.photoUploadError
+                }
+            }
+        }
+    }
+
+    val categoryLabel: (String) -> String = { cat ->
+        when (cat.lowercase()) {
+            "booking" -> strings.supportCatBooking
+            "payments" -> strings.supportCatPayments
+            "account" -> strings.supportCatAccount
+            "abuse" -> strings.supportCatAbuse
+            "other" -> strings.supportCatOther
+            else -> strings.supportCatTechnical
+        }
+    }
 
     var expandedFaqIndex by remember { mutableStateOf<Int?>(null) }
     var showEditProfileDialog by remember { mutableStateOf(false) }
@@ -513,82 +580,262 @@ fun SupportAndSettingsScreen(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("support_form_card")
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.SupportAgent,
+                            contentDescription = null,
+                            tint = AmberPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = strings.contactSupportTitle,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+
                     Text(
-                        text = strings.contactSupportTitle,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        text = strings.supportCategoryLabel,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(SupportTicketHelper.CATEGORIES, key = { it }) { cat ->
+                            val selected = supportCategory == cat
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    supportCategory = cat
+                                    ticketErrorMsg = null
+                                },
+                                label = {
+                                    Text(
+                                        text = categoryLabel(cat),
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = AmberPrimary,
+                                    selectedLabelColor = Color.White
+                                ),
+                                modifier = Modifier.testTag("support_cat_$cat")
+                            )
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(10.dp))
 
                     OutlinedTextField(
                         value = supportSubject,
-                        onValueChange = { supportSubject = it; ticketErrorMsg = null; ticketSentSuccess = false },
+                        onValueChange = {
+                            supportSubject = it.take(SupportTicketHelper.MAX_SUBJECT_LEN)
+                            ticketErrorMsg = null
+                            ticketSentSuccess = false
+                            ticketQueuedOffline = false
+                        },
                         placeholder = { Text(strings.subjectLabel, fontSize = 12.sp) },
                         singleLine = true,
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("support_subject_input")
                     )
 
                     Spacer(modifier = Modifier.height(8.dp))
 
                     OutlinedTextField(
                         value = supportMessage,
-                        onValueChange = { supportMessage = it; ticketErrorMsg = null; ticketSentSuccess = false },
+                        onValueChange = {
+                            supportMessage = it.take(SupportTicketHelper.MAX_MESSAGE_LEN)
+                            ticketErrorMsg = null
+                            ticketSentSuccess = false
+                            ticketQueuedOffline = false
+                        },
                         placeholder = { Text(strings.messageLabel, fontSize = 12.sp) },
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 85.dp)
+                            .heightIn(min = 90.dp)
+                            .testTag("support_message_input")
                     )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    val photo = pickedSupportPhoto
+                    if (photo != null) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = AmberContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Image,
+                                    contentDescription = null,
+                                    tint = AmberDark,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "${strings.supportPhotoAttachedBadge} (${ChatAttachmentHelper.formatFileSizeLabel(photo.sizeBytes)})",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = AmberDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = { pickedSupportPhoto = null },
+                                    modifier = Modifier.testTag("support_remove_photo_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = strings.supportRemovePhotoBtn,
+                                        tint = AmberDark,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = {
+                                supportPhotoLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            enabled = !isSendingTicket,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("support_attach_photo_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AttachFile,
+                                contentDescription = null,
+                                tint = AmberPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = strings.attachPhotoBtn,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
 
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Button(
                         onClick = {
-                            val user = currentUser
-                            if (user != null && supportSubject.isNotBlank() && supportMessage.isNotBlank()) {
-                                scope.launch {
-                                    isSendingTicket = true
-                                    ticketErrorMsg = null
-                                    ticketSentSuccess = false
-                                    val res = onSubmitTicket(
-                                        SupportTicket(
-                                            userId = user.id,
-                                            userName = user.displayName,
-                                            userEmail = user.email,
-                                            subject = supportSubject.trim(),
-                                            message = supportMessage.trim()
-                                        )
+                            val user = currentUser ?: return@Button
+                            val validation = SupportTicketHelper.validateTicket(
+                                category = supportCategory,
+                                subject = supportSubject,
+                                message = supportMessage
+                            )
+                            if (!validation.isValid) {
+                                ticketErrorMsg = when (validation.errorKey) {
+                                    "empty_subject", "subject_too_short", "subject_too_long" ->
+                                        strings.supportValidationSubjectShort
+                                    else -> strings.supportValidationMessageShort
+                                }
+                                return@Button
+                            }
+                            scope.launch {
+                                isSendingTicket = true
+                                ticketErrorMsg = null
+                                ticketSentSuccess = false
+                                ticketQueuedOffline = false
+                                var uploadedPhotoUrl = ""
+                                val localPhoto = pickedSupportPhoto
+                                if (localPhoto != null) {
+                                    val uploadRes = onUploadSupportPhoto(localPhoto)
+                                    if (uploadRes.isSuccess) {
+                                        uploadedPhotoUrl = uploadRes.getOrDefault("")
+                                    } else {
+                                        ticketErrorMsg = strings.photoUploadError
+                                        isSendingTicket = false
+                                        return@launch
+                                    }
+                                }
+                                val res = onSubmitTicket(
+                                    SupportTicket(
+                                        userId = user.id,
+                                        userName = user.displayName,
+                                        userEmail = user.email,
+                                        category = supportCategory,
+                                        subject = supportSubject.trim(),
+                                        message = supportMessage.trim(),
+                                        photoUrl = uploadedPhotoUrl
                                     )
-                                    if (res.isSuccess) {
+                                )
+                                when {
+                                    res.isSuccess -> {
                                         ticketSentSuccess = true
                                         supportSubject = ""
                                         supportMessage = ""
-                                    } else {
+                                        pickedSupportPhoto = null
+                                    }
+                                    res.exceptionOrNull()?.message == "queued_offline" -> {
+                                        ticketQueuedOffline = true
+                                        supportSubject = ""
+                                        supportMessage = ""
+                                        pickedSupportPhoto = null
+                                    }
+                                    else -> {
                                         ticketErrorMsg = strings.errorSaveFailed
                                     }
-                                    isSendingTicket = false
                                 }
+                                isSendingTicket = false
                             }
                         },
-                        enabled = !isSendingTicket && currentUser != null && supportSubject.isNotBlank() && supportMessage.isNotBlank(),
+                        enabled = !isSendingTicket && currentUser != null,
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
+                            .testTag("support_submit_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        if (isSendingTicket) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        } else {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
                         Text(
                             text = strings.sendMessage,
                             fontWeight = FontWeight.Bold,
@@ -602,8 +849,37 @@ fun SupportAndSettingsScreen(
                             text = err,
                             fontSize = 11.sp,
                             color = StatusError,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.testTag("support_error_text")
                         )
+                    }
+
+                    if (ticketQueuedOffline) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = StatusWarning.copy(alpha = 0.14f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CloudOff,
+                                    contentDescription = null,
+                                    tint = StatusWarning,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = strings.supportOfflineQueuedMsg,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
                     }
 
                     if (ticketSentSuccess) {
@@ -611,8 +887,366 @@ fun SupportAndSettingsScreen(
                         Text(
                             text = strings.messageSent,
                             fontSize = 11.sp,
-                            color = StatusSuccess
+                            color = StatusSuccess,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("support_sent_success_text")
                         )
+                    }
+                }
+            }
+        }
+
+        // My Support Tickets List & Thread Replies
+        item {
+            val myTickets = remember(supportTickets, currentUser?.id, currentUser?.role) {
+                val uid = currentUser?.id.orEmpty()
+                if (currentUser?.role == "admin") supportTickets
+                else supportTickets.filter { it.userId == uid || it.userId.isBlank() }
+            }
+            val pendingSyncCount = remember(myTickets) { myTickets.count { it.pendingSync } }
+            val filteredTickets = remember(myTickets, ticketFilter) {
+                SupportTicketHelper.filterTickets(myTickets, ticketFilter)
+            }
+            val dateFmt = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
+
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("support_my_tickets_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "${strings.supportMyTicketsTitle} (${myTickets.size})",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        IconButton(
+                            onClick = onRefreshSupportTickets,
+                            modifier = Modifier.testTag("support_refresh_tickets_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = strings.retryBtn,
+                                tint = AmberPrimary
+                            )
+                        }
+                    }
+
+                    if (pendingSyncCount > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = StatusWarning.copy(alpha = 0.14f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "${strings.supportPendingBadge}: $pendingSyncCount",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = onRetryPendingTickets,
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("support_retry_pending_btn")
+                                ) {
+                                    Text(
+                                        text = strings.supportRetryPendingBtn,
+                                        color = AmberPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (hasSupportLoadError) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = StatusError.copy(alpha = 0.1f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = strings.errorNetwork,
+                                    fontSize = 12.sp,
+                                    color = StatusError,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = onRefreshSupportTickets,
+                                    modifier = Modifier.height(48.dp)
+                                ) {
+                                    Text(strings.retryBtn, color = AmberPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(
+                            listOf(
+                                "all" to strings.filterAllLabel,
+                                "open" to strings.filterPendingLabel,
+                                "resolved" to strings.filterResolvedLabel
+                            )
+                        ) { (key, label) ->
+                            FilterChip(
+                                selected = ticketFilter == key,
+                                onClick = { ticketFilter = key },
+                                label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = AmberPrimary,
+                                    selectedLabelColor = Color.White
+                                ),
+                                modifier = Modifier.testTag("support_filter_$key")
+                            )
+                        }
+                    }
+
+                    if (isSupportLoading && myTickets.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 18.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(color = AmberPrimary, modifier = Modifier.size(28.dp))
+                        }
+                    } else if (filteredTickets.isEmpty()) {
+                        Text(
+                            text = strings.supportEmptyTickets,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 10.dp)
+                        )
+                    } else {
+                        filteredTickets.forEach { ticket ->
+                            val isExpanded = expandedTicketId == ticket.id
+                            val isResolved = ticket.status == "resolved"
+                            var replyText by remember(ticket.id) { mutableStateOf("") }
+                            var replyError by remember(ticket.id) { mutableStateOf<String?>(null) }
+                            var isSendingReply by remember(ticket.id) { mutableStateOf(false) }
+
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("support_ticket_item_${ticket.id}")
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .minimumInteractiveComponentSize()
+                                            .clickable {
+                                                expandedTicketId = if (isExpanded) null else ticket.id
+                                            },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = ticket.subject,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            val ts = if (ticket.createdAtMillis > 0L) {
+                                                " · ${dateFmt.format(Date(ticket.createdAtMillis))}"
+                                            } else ""
+                                            Text(
+                                                text = "${categoryLabel(ticket.category)}$ts",
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        val badgeBg = when {
+                                            ticket.pendingSync -> StatusWarning.copy(alpha = 0.18f)
+                                            isResolved -> StatusSuccess.copy(alpha = 0.15f)
+                                            ticket.replies.isNotEmpty() -> AmberContainer
+                                            else -> AmberContainer
+                                        }
+                                        val badgeFg = when {
+                                            ticket.pendingSync -> StatusWarning
+                                            isResolved -> StatusSuccess
+                                            else -> AmberDark
+                                        }
+                                        val badgeText = when {
+                                            ticket.pendingSync -> strings.supportPendingBadge
+                                            isResolved -> strings.adminResolvedBadge
+                                            ticket.replies.isNotEmpty() -> strings.supportInReviewBadge
+                                            else -> strings.statusPending
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = badgeBg
+                                        ) {
+                                            Text(
+                                                text = badgeText,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = badgeFg,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+
+                                    if (ticket.photoUrl.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Default.Image,
+                                                contentDescription = null,
+                                                tint = AmberPrimary,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = strings.supportPhotoAttachedBadge,
+                                                fontSize = 11.sp,
+                                                color = AmberDark,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                    }
+
+                                    AnimatedVisibility(visible = isExpanded) {
+                                        Column(
+                                            modifier = Modifier.padding(top = 8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = ticket.message,
+                                                fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                lineHeight = 17.sp
+                                            )
+
+                                            if (ticket.replies.isNotEmpty()) {
+                                                Text(
+                                                    text = "${strings.supportRepliesLabel} (${ticket.replies.size})",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                ticket.replies.forEach { reply ->
+                                                    val isAdminReply = reply.authorRole == "admin"
+                                                    Surface(
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        color = if (isAdminReply) AmberContainer else MaterialTheme.colorScheme.surface,
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Column(modifier = Modifier.padding(8.dp)) {
+                                                            Text(
+                                                                text = if (isAdminReply) "${reply.authorName} · OfiYa" else reply.authorName,
+                                                                fontSize = 10.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = if (isAdminReply) AmberDark else MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                            Text(
+                                                                text = reply.body,
+                                                                fontSize = 12.sp,
+                                                                color = MaterialTheme.colorScheme.onSurface
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            if (!ticket.pendingSync) {
+                                                OutlinedTextField(
+                                                    value = replyText,
+                                                    onValueChange = {
+                                                        replyText = it.take(SupportTicketHelper.MAX_REPLY_LEN)
+                                                        replyError = null
+                                                    },
+                                                    placeholder = { Text(strings.supportReplyPlaceholder, fontSize = 11.sp) },
+                                                    singleLine = false,
+                                                    maxLines = 3,
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .testTag("support_reply_input_${ticket.id}")
+                                                )
+                                                replyError?.let { err ->
+                                                    Text(text = err, fontSize = 11.sp, color = StatusError)
+                                                }
+                                                Button(
+                                                    onClick = {
+                                                        val v = SupportTicketHelper.validateReply(replyText)
+                                                        if (!v.isValid) {
+                                                            replyError = strings.supportValidationReplyEmpty
+                                                            return@Button
+                                                        }
+                                                        scope.launch {
+                                                            isSendingReply = true
+                                                            val res = onReplyToTicket(ticket.id, replyText.trim())
+                                                            if (res.isSuccess) {
+                                                                replyText = ""
+                                                                replyError = null
+                                                            } else {
+                                                                replyError = strings.errorSaveFailed
+                                                            }
+                                                            isSendingReply = false
+                                                        }
+                                                    },
+                                                    enabled = !isSendingReply,
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                                                    modifier = Modifier
+                                                        .height(48.dp)
+                                                        .testTag("support_reply_btn_${ticket.id}")
+                                                ) {
+                                                    if (isSendingReply) {
+                                                        CircularProgressIndicator(
+                                                            color = Color.White,
+                                                            strokeWidth = 2.dp,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    } else {
+                                                        Text(
+                                                            text = strings.supportReplyBtn,
+                                                            color = Color.White,
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

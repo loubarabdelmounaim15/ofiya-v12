@@ -135,6 +135,15 @@ data class ChatConversation(
 )
 
 @Keep
+data class SupportTicketReply(
+    val id: String = "",
+    val authorName: String = "",
+    val authorRole: String = "user", // "user" or "admin"
+    val body: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@Keep
 data class SupportTicket(
     val id: String = "",
     val userId: String = "",
@@ -144,6 +153,9 @@ data class SupportTicket(
     val category: String = "technical",
     val message: String = "",
     val status: String = "open", // "open", "in_review", "resolved"
+    val photoUrl: String = "",
+    val replies: List<SupportTicketReply> = emptyList(),
+    val pendingSync: Boolean = false,
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 

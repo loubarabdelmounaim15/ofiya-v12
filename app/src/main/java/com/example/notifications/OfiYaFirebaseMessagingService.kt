@@ -20,11 +20,32 @@ import com.google.firebase.installations.FirebaseInstallationsException
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import android.os.Handler
+import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+
+enum class FcmTokenState {
+    IDLE,
+    FETCHING,
+    READY,
+    PERMISSION_DENIED,
+    PLAY_SERVICES_MISSING,
+    CONFIG_ERROR,
+    NETWORK_ERROR,
+    UNAVAILABLE
+}
+
+data class FcmDiagnostics(
+    val state: FcmTokenState = FcmTokenState.IDLE,
+    val retryCount: Int = 0,
+    val lastErrorCode: String? = null,
+    val lastUpdatedMillis: Long = 0L,
+    val backendSyncState: String = "idle" // "idle", "syncing", "synced", "failed"
+)
 
 @Keep
 data class OfiYaNotification(
@@ -50,6 +71,7 @@ object NotificationCenter {
     const val CHANNEL_REQUESTS = "ofiya_channel_requests"
     const val CHANNEL_MESSAGES = "ofiya_channel_messages"
     const val CHANNEL_SUBSCRIPTIONS = "ofiya_channel_subscriptions"
+    const val CHANNEL_SUPPORT = "ofiya_channel_support"
 
     const val EXTRA_PUSH_TYPE = "ofiya_push_type"
     const val EXTRA_REQUEST_ID = "ofiya_request_id"
@@ -57,17 +79,65 @@ object NotificationCenter {
     const val EXTRA_SENDER_NAME = "ofiya_sender_name"
     const val EXTRA_SENDER_PHONE = "ofiya_sender_phone"
 
+    private const val MAX_AUTO_RETRIES = 3
+
     private val _notifications = MutableStateFlow<List<OfiYaNotification>>(emptyList())
     val notifications: StateFlow<List<OfiYaNotification>> = _notifications.asStateFlow()
 
     private val _fcmToken = MutableStateFlow("")
     val fcmToken: StateFlow<String> = _fcmToken.asStateFlow()
 
+    private val _fcmDiagnostics = MutableStateFlow(FcmDiagnostics())
+    val fcmDiagnostics: StateFlow<FcmDiagnostics> = _fcmDiagnostics.asStateFlow()
+
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+    private var pendingRetryRunnable: Runnable? = null
+
     fun updateToken(token: String) {
         val clean = token.trim()
         if (clean.isNotBlank() && clean != "null") {
             _fcmToken.value = clean
+            _fcmDiagnostics.value = _fcmDiagnostics.value.copy(
+                state = FcmTokenState.READY,
+                retryCount = 0,
+                lastErrorCode = null,
+                lastUpdatedMillis = System.currentTimeMillis()
+            )
             Log.i("NotificationCenter", "FCM token updated")
+        }
+    }
+
+    fun updateBackendSyncState(syncState: String, errorCode: String? = null) {
+        _fcmDiagnostics.value = _fcmDiagnostics.value.copy(
+            backendSyncState = syncState,
+            lastErrorCode = errorCode ?: _fcmDiagnostics.value.lastErrorCode
+        )
+    }
+
+    fun maskTokenForDisplay(token: String): String {
+        val clean = token.trim()
+        if (clean.length <= 12) return if (clean.isBlank()) "" else "••••••"
+        return "${clean.take(6)}…${clean.takeLast(6)}"
+    }
+
+    internal fun computeRetryBackoffMs(attempt: Int): Long {
+        val clamped = attempt.coerceIn(0, 4)
+        return (2_000L shl clamped).coerceAtMost(30_000L)
+    }
+
+    internal fun classifyFcmError(message: String?): Pair<FcmTokenState, String> {
+        val upper = message?.uppercase().orEmpty()
+        return when {
+            isBadConfigMessage(upper) -> FcmTokenState.CONFIG_ERROR to "BAD_CONFIG"
+            upper.contains("GOOGLE_PLAY_SERVICES") || upper.contains("MISSING_INSTANCEID_SERVICE") ||
+                upper.contains("PLAY SERVICES") || upper.contains("SERVICE_INVALID") ->
+                FcmTokenState.PLAY_SERVICES_MISSING to "PLAY_SERVICES_MISSING"
+            upper.contains("SERVICE_NOT_AVAILABLE") || upper.contains("TIMEOUT") ||
+                upper.contains("IOEXCEPTION") || upper.contains("UNKNOWNHOST") ||
+                upper.contains("NETWORK") || upper.contains("CONNECTION") ->
+                FcmTokenState.NETWORK_ERROR to "NETWORK_ERROR"
+            upper.contains("PERMISSION") -> FcmTokenState.PERMISSION_DENIED to "PERMISSION_DENIED"
+            else -> FcmTokenState.UNAVAILABLE to (if (upper.isBlank()) "FCM_ERROR" else "FCM_UNAVAILABLE")
         }
     }
 
@@ -191,17 +261,39 @@ object NotificationCenter {
         return false
     }
 
-    fun initFcm(context: Context, forceRefresh: Boolean = false) {
-        createNotificationChannels(context)
-        if (!forceRefresh && _fcmToken.value.isNotBlank()) return
-        if (!forceRefresh && lastConfigFailureLogged) return
+    fun initFcm(context: Context, forceRefresh: Boolean = false, attempt: Int = 0) {
+        val appContext = context.applicationContext
+        createNotificationChannels(appContext)
+        if (!forceRefresh && attempt == 0 && _fcmToken.value.isNotBlank()) return
+        if (!forceRefresh && attempt == 0 && lastConfigFailureLogged) {
+            _fcmDiagnostics.value = _fcmDiagnostics.value.copy(
+                state = FcmTokenState.CONFIG_ERROR,
+                lastErrorCode = "BAD_CONFIG"
+            )
+            return
+        }
+        if (forceRefresh && attempt == 0) {
+            lastConfigFailureLogged = false
+            pendingRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+            pendingRetryRunnable = null
+        }
         if (!fcmTokenRequestInFlight.compareAndSet(false, true)) return
 
+        _fcmDiagnostics.value = _fcmDiagnostics.value.copy(
+            state = FcmTokenState.FETCHING,
+            retryCount = attempt
+        )
+
         try {
-            val app = ensureFirebaseApp(context)
+            val app = ensureFirebaseApp(appContext)
             val opts = app?.options
             if (app == null || !hasValidFirebaseOptions(opts)) {
                 fcmTokenRequestInFlight.set(false)
+                _fcmDiagnostics.value = _fcmDiagnostics.value.copy(
+                    state = FcmTokenState.CONFIG_ERROR,
+                    lastErrorCode = "FIREBASE_OPTIONS_MISSING",
+                    lastUpdatedMillis = System.currentTimeMillis()
+                )
                 return
             }
 
@@ -213,26 +305,76 @@ object NotificationCenter {
                 fcmTokenRequestInFlight.set(false)
                 if (task.isSuccessful) {
                     lastConfigFailureLogged = false
-                    updateToken(task.result.orEmpty())
+                    val tokenVal = task.result.orEmpty()
+                    if (tokenVal.isNotBlank()) {
+                        updateToken(tokenVal)
+                    } else {
+                        _fcmDiagnostics.value = _fcmDiagnostics.value.copy(
+                            state = FcmTokenState.UNAVAILABLE,
+                            lastErrorCode = "EMPTY_TOKEN",
+                            lastUpdatedMillis = System.currentTimeMillis()
+                        )
+                    }
                 } else {
                     val ex = task.exception
-                    if (isBadConfigFailure(ex)) {
+                    val (classifiedState, errCode) = if (isBadConfigFailure(ex)) {
+                        FcmTokenState.CONFIG_ERROR to "BAD_CONFIG"
+                    } else {
+                        classifyFcmError(ex?.message)
+                    }
+                    if (classifiedState == FcmTokenState.CONFIG_ERROR) {
                         lastConfigFailureLogged = true
                         Log.w(
                             "NotificationCenter",
                             "FCM registration rejected by Firebase Installations (BAD_CONFIG) for " +
-                                "project=${opts?.projectId}, package=${context.packageName}. " +
-                                "Verify Firebase Installations API is enabled and API key restrictions " +
-                                "allow ${context.packageName} + signing SHA-1."
+                                "project=${opts?.projectId}, package=${appContext.packageName}."
                         )
                     } else {
-                        Log.w("NotificationCenter", "Fetching FCM token failed: ${ex?.message}")
+                        Log.w("NotificationCenter", "Fetching FCM token failed ($errCode): ${ex?.message}")
+                    }
+                    _fcmDiagnostics.value = _fcmDiagnostics.value.copy(
+                        state = classifiedState,
+                        retryCount = attempt,
+                        lastErrorCode = errCode,
+                        lastUpdatedMillis = System.currentTimeMillis()
+                    )
+                    if (classifiedState == FcmTokenState.NETWORK_ERROR && attempt < MAX_AUTO_RETRIES) {
+                        val delayMs = computeRetryBackoffMs(attempt)
+                        val runnable = Runnable { initFcm(appContext, forceRefresh = false, attempt = attempt + 1) }
+                        pendingRetryRunnable = runnable
+                        mainHandler.postDelayed(runnable, delayMs)
                     }
                 }
             }
         } catch (e: Exception) {
             fcmTokenRequestInFlight.set(false)
-            Log.w("NotificationCenter", "FirebaseMessaging unavailable: ${e.message}")
+            val (classifiedState, errCode) = classifyFcmError(e.message)
+            _fcmDiagnostics.value = _fcmDiagnostics.value.copy(
+                state = classifiedState,
+                retryCount = attempt,
+                lastErrorCode = errCode,
+                lastUpdatedMillis = System.currentTimeMillis()
+            )
+            Log.w("NotificationCenter", "FirebaseMessaging unavailable ($errCode): ${e.message}")
+        }
+    }
+
+    fun deleteTokenOnLogout(context: Context) {
+        pendingRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingRetryRunnable = null
+        val appContext = context.applicationContext
+        _fcmToken.value = ""
+        _fcmDiagnostics.value = FcmDiagnostics(state = FcmTokenState.IDLE, backendSyncState = "idle")
+        runCatching {
+            if (ensureFirebaseApp(appContext) != null) {
+                FirebaseMessaging.getInstance().deleteToken().addOnCompleteListener { task ->
+                    if (!task.isSuccessful) {
+                        Log.w("NotificationCenter", "FCM deleteToken on logout failed: ${task.exception?.message}")
+                    }
+                }
+            }
+        }.onFailure { err ->
+            Log.w("NotificationCenter", "FCM deleteToken skipped: ${err.message}")
         }
     }
 
@@ -242,17 +384,17 @@ object NotificationCenter {
 
             val reqChannel = NotificationChannel(
                 CHANNEL_REQUESTS,
-                "Solicitudes y Presupuestos OfiYa",
+                "Solicitudes y presupuestos OfiYa",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Notificaciones de solicitudes de clientes y confirmaciones de artesanos"
+                description = "Notificaciones de solicitudes de clientes y confirmaciones de profesionales"
                 enableLights(true)
                 enableVibration(true)
             }
 
             val msgChannel = NotificationChannel(
                 CHANNEL_MESSAGES,
-                "Mensajes y Chat OfiYa",
+                "Mensajes y chat OfiYa",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "Mensajes directos entre clientes y profesionales"
@@ -260,15 +402,24 @@ object NotificationCenter {
 
             val subChannel = NotificationChannel(
                 CHANNEL_SUBSCRIPTIONS,
-                "Suscripciones y Pagos OfiYa",
+                "Suscripciones y planes OfiYa",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Avisos de periodo de prueba de 14 días y cuota mensual de 3 €"
+                description = "Avisos de periodo de prueba de 14 días y plan mensual de 3 €"
+            }
+
+            val supportChannel = NotificationChannel(
+                CHANNEL_SUPPORT,
+                "Soporte y avisos OfiYa",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Respuestas del equipo de soporte técnico y avisos importantes"
             }
 
             manager.createNotificationChannel(reqChannel)
             manager.createNotificationChannel(msgChannel)
             manager.createNotificationChannel(subChannel)
+            manager.createNotificationChannel(supportChannel)
         }
     }
 
@@ -365,6 +516,7 @@ class OfiYaFirebaseMessagingService : FirebaseMessagingService() {
         val channelId = when (type) {
             "message" -> NotificationCenter.CHANNEL_MESSAGES
             "subscription" -> NotificationCenter.CHANNEL_SUBSCRIPTIONS
+            "support" -> NotificationCenter.CHANNEL_SUPPORT
             else -> NotificationCenter.CHANNEL_REQUESTS
         }
 

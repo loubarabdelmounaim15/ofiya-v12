@@ -29,6 +29,7 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -59,6 +61,7 @@ enum class AuthErrorKey {
     GOOGLE_DEVELOPER_ERROR,
     GOOGLE_CANCELLED,
     GOOGLE_NONCE_MISMATCH,
+    TIMEOUT,
     SUPABASE_NOT_CONFIGURED,
     CHECK_EMAIL_CONFIRMATION,
     NETWORK,
@@ -333,7 +336,12 @@ class AuthManager(
 
         _isLoading.value = true
         return try {
-            val res = supabaseClient.authSignInWithPassword(email, password)
+            val res = withTimeoutOrNull(AUTH_TIMEOUT_MS) {
+                supabaseClient.authSignInWithPassword(email, password)
+            } ?: run {
+                setAuthErrorDetail(AuthErrorKey.TIMEOUT, "Timeout [email_login]: >35s")
+                return Result.failure(IllegalStateException("timeout"))
+            }
             handleAuthHttpResponse(
                 res = res,
                 fallbackRole = "client",
@@ -345,6 +353,9 @@ class AuthManager(
                 craft = "plumber",
                 hourlyRate = 35.0
             )
+        } catch (ce: CancellationException) {
+            setAuthErrorDetail(AuthErrorKey.GOOGLE_CANCELLED, "Cancelled")
+            throw ce
         } finally {
             _isLoading.value = false
         }
@@ -465,34 +476,40 @@ class AuthManager(
             val noncePair = GoogleAuthHelper.generateNoncePair()
             Log.i("AuthManager", "Starting Google Credential Manager sign-in (client=${serverClientId.take(18)}...)")
 
-            val result = try {
-                val googleIdOption = GetGoogleIdOption.Builder()
-                    .setFilterByAuthorizedAccounts(false)
-                    .setAutoSelectEnabled(false)
-                    .setServerClientId(serverClientId)
-                    .setNonce(noncePair.hashedNonce)
-                    .build()
-                val req = GetCredentialRequest.Builder()
-                    .addCredentialOption(googleIdOption)
-                    .build()
-                credentialManager.getCredential(activity, req)
-            } catch (primaryErr: Exception) {
-                val shouldFallbackToSignInOption =
-                    primaryErr is NoCredentialException ||
-                        primaryErr is GetCredentialUnsupportedException ||
-                        primaryErr is GetCredentialCustomException
-                if (!shouldFallbackToSignInOption) throw primaryErr
-                Log.w(
-                    "AuthManager",
-                    "Primary GetGoogleIdOption failed (${primaryErr.javaClass.simpleName}: ${primaryErr.message}); retrying with GetSignInWithGoogleOption"
-                )
-                val signInButtonOption = GetSignInWithGoogleOption.Builder(serverClientId)
-                    .setNonce(noncePair.hashedNonce)
-                    .build()
-                val fallbackReq = GetCredentialRequest.Builder()
-                    .addCredentialOption(signInButtonOption)
-                    .build()
-                credentialManager.getCredential(activity, fallbackReq)
+            val result = withTimeoutOrNull(AUTH_TIMEOUT_MS) {
+                try {
+                    val googleIdOption = GetGoogleIdOption.Builder()
+                        .setFilterByAuthorizedAccounts(false)
+                        .setAutoSelectEnabled(false)
+                        .setServerClientId(serverClientId)
+                        .setNonce(noncePair.hashedNonce)
+                        .build()
+                    val req = GetCredentialRequest.Builder()
+                        .addCredentialOption(googleIdOption)
+                        .build()
+                    credentialManager.getCredential(activity, req)
+                } catch (primaryErr: Exception) {
+                    if (primaryErr is CancellationException) throw primaryErr
+                    val shouldFallbackToSignInOption =
+                        primaryErr is NoCredentialException ||
+                            primaryErr is GetCredentialUnsupportedException ||
+                            primaryErr is GetCredentialCustomException
+                    if (!shouldFallbackToSignInOption) throw primaryErr
+                    Log.w(
+                        "AuthManager",
+                        "Primary GetGoogleIdOption failed (${primaryErr.javaClass.simpleName}: ${primaryErr.message}); retrying with GetSignInWithGoogleOption"
+                    )
+                    val signInButtonOption = GetSignInWithGoogleOption.Builder(serverClientId)
+                        .setNonce(noncePair.hashedNonce)
+                        .build()
+                    val fallbackReq = GetCredentialRequest.Builder()
+                        .addCredentialOption(signInButtonOption)
+                        .build()
+                    credentialManager.getCredential(activity, fallbackReq)
+                }
+            } ?: run {
+                setAuthErrorDetail(AuthErrorKey.TIMEOUT, "Timeout [credential_manager]: >35s")
+                return Result.failure(IllegalStateException("timeout"))
             }
 
             val idToken = try {
@@ -516,7 +533,12 @@ class AuthManager(
                 return Result.failure(IllegalStateException("empty_google_token"))
             }
 
-            val res = supabaseClient.authSignInWithGoogleIdToken(idToken, rawNonce = noncePair.rawNonce)
+            val res = withTimeoutOrNull(AUTH_TIMEOUT_MS) {
+                supabaseClient.authSignInWithGoogleIdToken(idToken, rawNonce = noncePair.rawNonce)
+            } ?: run {
+                setAuthErrorDetail(AuthErrorKey.TIMEOUT, "Timeout [supabase_google_exchange]: >35s")
+                return Result.failure(IllegalStateException("timeout"))
+            }
             handleAuthHttpResponse(
                 res = res,
                 fallbackRole = safeRole,
@@ -528,6 +550,9 @@ class AuthManager(
                 craft = "plumber",
                 hourlyRate = 35.0
             )
+        } catch (ce: CancellationException) {
+            setAuthErrorDetail(AuthErrorKey.GOOGLE_CANCELLED, "Cancelled")
+            throw ce
         } catch (e: GetCredentialCancellationException) {
             val detail = GoogleAuthHelper.formatDetailedAuthError(e.javaClass.simpleName, e.type, e.message)
             Log.i("AuthManager", "Google sign-in cancelled: $detail")
@@ -657,7 +682,12 @@ class AuthManager(
                 }
                 _isLoading.value = true
                 try {
-                    val res = supabaseClient.authExchangeCodeForSession(parsed.code, verifier)
+                    val res = withTimeoutOrNull(AUTH_TIMEOUT_MS) {
+                        supabaseClient.authExchangeCodeForSession(parsed.code, verifier)
+                    } ?: run {
+                        setAuthErrorDetail(AuthErrorKey.TIMEOUT, "Timeout [oauth_code_exchange]: >35s")
+                        return Result.failure(IllegalStateException("timeout"))
+                    }
                     handleAuthHttpResponse(
                         res = res,
                         fallbackRole = role,
@@ -681,7 +711,12 @@ class AuthManager(
                 }
                 _isLoading.value = true
                 try {
-                    val userRes = supabaseClient.authGetUser(parsed.accessToken)
+                    val userRes = withTimeoutOrNull(AUTH_TIMEOUT_MS) {
+                        supabaseClient.authGetUser(parsed.accessToken)
+                    } ?: run {
+                        setAuthErrorDetail(AuthErrorKey.TIMEOUT, "Timeout [oauth_get_user]: >35s")
+                        return Result.failure(IllegalStateException("timeout"))
+                    }
                     if (!userRes.isSuccess || userRes.body.isNullOrBlank()) {
                         val mapped = mapSupabaseError(userRes)
                         val detail = GoogleAuthHelper.formatDetailedAuthError(
@@ -1050,6 +1085,7 @@ class AuthManager(
         val token = tokenStore.accessToken ?: ""
         tokenStore.clearSession()
         _currentUser.value = null
+        _isLoading.value = false
         clearAuthFeedback()
         scope.launch {
             runCatching {
@@ -1061,7 +1097,12 @@ class AuthManager(
         }
     }
 
+    fun resetLoadingState() {
+        _isLoading.value = false
+    }
+
     companion object {
+        const val AUTH_TIMEOUT_MS = 35_000L
         private val EMAIL_REGEX = Regex("^[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}$")
 
         fun isValidEmail(email: String): Boolean = EMAIL_REGEX.matches(email.trim())

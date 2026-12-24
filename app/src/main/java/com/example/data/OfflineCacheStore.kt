@@ -7,6 +7,8 @@ import com.example.model.Craftsman
 import com.example.model.MessageSendStatus
 import com.example.model.SavedSearch
 import com.example.model.ServiceRequest
+import com.example.model.SupportTicket
+import com.example.v5.SupportTicketHelper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -56,10 +58,34 @@ class OfflineCacheStore(context: Context? = null) {
         return deserializeMessages(raw)
     }
 
+    fun saveSupportTickets(userId: String, tickets: List<SupportTicket>) {
+        if (userId.isBlank()) return
+        writeText(ticketsFileName(userId), SupportTicketHelper.serializeTickets(tickets))
+    }
+
+    fun loadSupportTickets(userId: String): List<SupportTicket> {
+        if (userId.isBlank()) return emptyList()
+        val raw = readText(ticketsFileName(userId)) ?: return emptyList()
+        return SupportTicketHelper.deserializeTickets(raw)
+    }
+
+    fun savePendingSupportTickets(userId: String, tickets: List<SupportTicket>) {
+        if (userId.isBlank()) return
+        writeText(pendingTicketsFileName(userId), SupportTicketHelper.serializeTickets(tickets))
+    }
+
+    fun loadPendingSupportTickets(userId: String): List<SupportTicket> {
+        if (userId.isBlank()) return emptyList()
+        val raw = readText(pendingTicketsFileName(userId)) ?: return emptyList()
+        return SupportTicketHelper.deserializeTickets(raw)
+    }
+
     fun clearUserScopedCaches(userId: String?) {
         if (!userId.isNullOrBlank()) {
             runCatching { cacheDir?.let { File(it, requestsFileName(userId)).delete() } }
             runCatching { cacheDir?.let { File(it, messagesFileName(userId)).delete() } }
+            runCatching { cacheDir?.let { File(it, ticketsFileName(userId)).delete() } }
+            runCatching { cacheDir?.let { File(it, pendingTicketsFileName(userId)).delete() } }
         }
         prefs?.edit()?.remove(KEY_REQUESTS_SYNC_AT)?.apply()
     }
@@ -79,6 +105,12 @@ class OfflineCacheStore(context: Context? = null) {
 
     private fun messagesFileName(userId: String): String =
         "messages_${userId.replace(Regex("[^a-zA-Z0-9_-]"), "_")}.json"
+
+    private fun ticketsFileName(userId: String): String =
+        "support_tickets_${userId.replace(Regex("[^a-zA-Z0-9_-]"), "_")}.json"
+
+    private fun pendingTicketsFileName(userId: String): String =
+        "support_pending_${userId.replace(Regex("[^a-zA-Z0-9_-]"), "_")}.json"
 
     private fun writeText(fileName: String, content: String) {
         val dir = cacheDir ?: return

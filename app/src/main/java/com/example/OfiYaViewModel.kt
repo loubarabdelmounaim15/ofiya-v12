@@ -18,6 +18,7 @@ import com.example.model.ChatMessage
 import com.example.model.Review
 import com.example.model.ServiceRequest
 import com.example.model.SupportTicket
+import com.example.model.SupportTicketReply
 import com.example.model.UserAccount
 import com.example.notifications.NotificationCenter
 import com.example.notifications.PushDeepLink
@@ -131,6 +132,7 @@ class OfiYaViewModel(
     val pendingTradeSearch: StateFlow<String?> = _pendingTradeSearch.asStateFlow()
 
     private var chatPollingJob: Job? = null
+    private var activeAuthJob: Job? = null
     private var lastSyncedUserId: String? = null
     private var lastSyncedFcmToken: String? = null
     private val routeBackStack = ArrayDeque<NavRoute>()
@@ -370,7 +372,8 @@ class OfiYaViewModel(
     }
 
     fun signInWithGoogle(activity: Activity, role: String, clearStateFirst: Boolean = false) {
-        viewModelScope.launch {
+        activeAuthJob?.cancel()
+        activeAuthJob = viewModelScope.launch {
             val res = authManager.signInWithGoogle(activity, role, clearStateFirst = clearStateFirst)
             if (res.isSuccess) {
                 val user = res.getOrNull()
@@ -379,6 +382,13 @@ class OfiYaViewModel(
                 navigateTo(NavRoute.Main)
             }
         }
+    }
+
+    fun cancelActiveAuth() {
+        activeAuthJob?.cancel()
+        activeAuthJob = null
+        authManager.resetLoadingState()
+        authManager.clearAuthFeedback()
     }
 
     fun launchGoogleBrowserOAuth(activity: Activity, role: String): Boolean {
@@ -425,11 +435,21 @@ class OfiYaViewModel(
     }
 
     fun signOut() {
+        val uid = currentUser.value?.id.orEmpty()
+        val activeFcm = NotificationCenter.fcmToken.value.ifBlank { currentUser.value?.fcmToken.orEmpty() }
+        activeAuthJob?.cancel()
+        activeAuthJob = null
         stopChatPolling()
         realtimeClient.disconnect()
         lastSyncedUserId = null
         lastSyncedFcmToken = null
-        authManager.signOut()
+        viewModelScope.launch {
+            if (uid.isNotBlank()) {
+                runCatching { repository.unregisterFcmToken(uid, activeFcm) }
+            }
+            NotificationCenter.deleteTokenOnLogout(getApplication())
+            authManager.signOut()
+        }
         _actionErrorKey.value = null
         _pendingTradeSearch.value = null
         selectTab(0)
@@ -464,6 +484,15 @@ class OfiYaViewModel(
         }
     }
 
+    fun retryFcmTokenFetch() {
+        lastSyncedFcmToken = null
+        NotificationCenter.initFcm(getApplication(), forceRefresh = true)
+        val current = NotificationCenter.fcmToken.value
+        if (current.isNotBlank()) {
+            syncFcmTokenIfNeeded(current)
+        }
+    }
+
     fun handleDeepLink(deepLink: PushDeepLink?) {
         if (deepLink == null || currentUser.value == null) return
         viewModelScope.launch {
@@ -490,6 +519,10 @@ class OfiYaViewModel(
                 }
                 "subscription" -> {
                     navigateTo(NavRoute.CraftsmanSubscription)
+                }
+                "support" -> {
+                    selectTab(4)
+                    navigateTo(NavRoute.Main)
                 }
                 else -> {
                     navigateTo(NavRoute.Notifications)
@@ -719,8 +752,49 @@ class OfiYaViewModel(
 
     suspend fun submitSupportTicket(ticket: SupportTicket): Result<Unit> {
         val res = repository.createSupportTicket(ticket)
+        if (res.isFailure && res.exceptionOrNull()?.message != "queued_offline") {
+            _actionErrorKey.value = "save_failed"
+        }
+        return res
+    }
+
+    fun refreshSupportTickets() {
+        val user = currentUser.value ?: return
+        viewModelScope.launch {
+            repository.refreshSupportTickets(user.id, user.role)
+        }
+    }
+
+    fun retryPendingSupportTickets() {
+        val uid = currentUser.value?.id.orEmpty()
+        if (uid.isBlank()) return
+        viewModelScope.launch {
+            repository.retryPendingSupportTickets(uid)
+        }
+    }
+
+    suspend fun replyToSupportTicket(ticketId: String, body: String): Result<Unit> {
+        val user = currentUser.value ?: return Result.failure(IllegalStateException("not_authenticated"))
+        val reply = SupportTicketReply(
+            authorName = user.displayName.ifBlank { user.email.substringBefore("@").ifBlank { "Usuario" } },
+            authorRole = if (user.role == "admin") "admin" else "user",
+            body = body.trim()
+        )
+        val res = repository.replyToSupportTicket(ticketId, reply)
         if (res.isFailure) _actionErrorKey.value = "save_failed"
         return res
+    }
+
+    suspend fun uploadSupportPhoto(photo: PreparedPhotoAttachment): Result<String> {
+        val uid = currentUser.value?.id.orEmpty()
+        if (uid.isBlank()) return Result.failure(IllegalStateException("not_authenticated"))
+        val objectPath = "support/$uid/${UUID.randomUUID()}.jpg"
+        return repository.uploadImageAttachment(
+            bucket = "chat-attachments",
+            objectPath = objectPath,
+            bytes = photo.bytes,
+            mimeType = photo.mimeType
+        )
     }
 
     suspend fun submitAccountDeletionRequest(details: String): Result<Unit> {

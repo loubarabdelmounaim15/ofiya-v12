@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.ofiya.kxmpzq"
     minSdk = 24
     targetSdk = 36
-    versionCode = 13
-    versionName = "1.11.0"
+    versionCode = 14
+    versionName = "1.12.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

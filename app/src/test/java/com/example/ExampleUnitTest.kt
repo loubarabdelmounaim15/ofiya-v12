@@ -20,7 +20,10 @@ import com.example.model.ModerationReport
 import com.example.model.SavedSearch
 import com.example.model.ServiceRequest
 import com.example.model.SupportTicket
+import com.example.model.SupportTicketReply
 import com.example.model.UserAccount
+import com.example.notifications.FcmTokenState
+import com.example.notifications.NotificationCenter
 import com.example.supabase.SupabaseConfig
 import com.example.ui.components.CustomTradeGlyphMapper
 import com.example.ui.components.TradeIconsRegistry
@@ -37,6 +40,7 @@ import com.example.v5.OfiYaCsvExporter
 import com.example.v5.OfiYaPdfGenerator
 import com.example.v5.OfiYaPrivacyExporter
 import com.example.v5.OfiYaV5Features
+import com.example.v5.SupportTicketHelper
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -48,8 +52,8 @@ import org.junit.Test
 class ExampleUnitTest {
     @Test
     fun testApkVersionBump() {
-        assertEquals(13, BuildConfig.VERSION_CODE)
-        assertEquals("1.11.0", BuildConfig.VERSION_NAME)
+        assertEquals(14, BuildConfig.VERSION_CODE)
+        assertEquals("1.12.0", BuildConfig.VERSION_NAME)
         assertEquals("com.aistudio.ofiya.kxmpzq", BuildConfig.APPLICATION_ID)
     }
 
@@ -860,7 +864,7 @@ class ExampleUnitTest {
         assertTrue(raw.contains("apksigner"))
         assertTrue(raw.contains("google-services.json"))
         assertTrue(raw.contains("737874273671-vpdeg9b6jv5ehb0tujhq3u1g9n5a1l0t.apps.googleusercontent.com"))
-        assertTrue(raw.contains("v1.11.0"))
+        assertTrue(raw.contains("v1.12.0"))
         assertFalse("CI must never generate a throwaway keystore", raw.contains("keytool -genkeypair"))
         assertFalse("CI must not rely on evictable keystore cache", raw.contains("ofiya-debug-keystore"))
 
@@ -1577,5 +1581,197 @@ class ExampleUnitTest {
         assertFalse(SpanishStrings.googleBrowserFallbackBtn == EnglishStrings.googleBrowserFallbackBtn)
         assertFalse(SpanishStrings.errorGoogleNonceMismatch == FrenchStrings.errorGoogleNonceMismatch)
         assertFalse(SpanishStrings.googleRetryBtn == EnglishStrings.googleRetryBtn)
+    }
+
+    @Test
+    fun testFcmBackoffAndErrorClassification() {
+        assertEquals(2_000L, NotificationCenter.computeRetryBackoffMs(0))
+        assertEquals(4_000L, NotificationCenter.computeRetryBackoffMs(1))
+        assertEquals(8_000L, NotificationCenter.computeRetryBackoffMs(2))
+        assertEquals(16_000L, NotificationCenter.computeRetryBackoffMs(3))
+        assertEquals(30_000L, NotificationCenter.computeRetryBackoffMs(4))
+        assertEquals(30_000L, NotificationCenter.computeRetryBackoffMs(9))
+
+        assertEquals(
+            FcmTokenState.CONFIG_ERROR to "BAD_CONFIG",
+            NotificationCenter.classifyFcmError("FIS_AUTH_ERROR: BAD_CONFIG")
+        )
+        assertEquals(
+            FcmTokenState.PLAY_SERVICES_MISSING to "PLAY_SERVICES_MISSING",
+            NotificationCenter.classifyFcmError("GOOGLE_PLAY_SERVICES not available")
+        )
+        assertEquals(
+            FcmTokenState.NETWORK_ERROR to "NETWORK_ERROR",
+            NotificationCenter.classifyFcmError("SERVICE_NOT_AVAILABLE timeout")
+        )
+        assertEquals(
+            FcmTokenState.PERMISSION_DENIED to "PERMISSION_DENIED",
+            NotificationCenter.classifyFcmError("POST_NOTIFICATIONS permission denied")
+        )
+        assertEquals(
+            FcmTokenState.UNAVAILABLE to "FCM_ERROR",
+            NotificationCenter.classifyFcmError("")
+        )
+    }
+
+    @Test
+    fun testFcmTokenMasking() {
+        assertEquals("", NotificationCenter.maskTokenForDisplay("   "))
+        assertEquals("••••••", NotificationCenter.maskTokenForDisplay("short123"))
+        assertEquals("abcdef…uvwxyz", NotificationCenter.maskTokenForDisplay("abcdef1234567890uvwxyz"))
+    }
+
+    @Test
+    fun testSupportTicketValidationAndFiltering() {
+        assertFalse(SupportTicketHelper.validateTicket("unknown", "Valid subject", "Long enough message").isValid)
+        assertEquals("empty_subject", SupportTicketHelper.validateTicket("technical", "  ", "Long enough message").errorKey)
+        assertEquals("subject_too_short", SupportTicketHelper.validateTicket("technical", "Hi", "Long enough message").errorKey)
+        assertEquals("message_too_short", SupportTicketHelper.validateTicket("booking", "Reserva", "Corto").errorKey)
+        assertTrue(SupportTicketHelper.validateTicket("payments", "Duda factura", "Necesito ayuda con mi factura IVA.").isValid)
+
+        assertFalse(SupportTicketHelper.validateReply("a").isValid)
+        assertTrue(SupportTicketHelper.validateReply("Ok").isValid)
+
+        val tickets = listOf(
+            SupportTicket(id = "1", status = "open", subject = "A"),
+            SupportTicket(id = "2", status = "resolved", subject = "B"),
+            SupportTicket(id = "3", status = "in_review", subject = "C")
+        )
+        assertEquals(3, SupportTicketHelper.filterTickets(tickets, "all").size)
+        assertEquals(listOf("1", "3"), SupportTicketHelper.filterTickets(tickets, "open").map { it.id })
+        assertEquals(listOf("2"), SupportTicketHelper.filterTickets(tickets, "resolved").map { it.id })
+    }
+
+    @Test
+    fun testSupportTicketMessageEncodingAndRoundtrip() {
+        val reply = SupportTicketReply(
+            id = "r1",
+            authorName = "Soporte OfiYa",
+            authorRole = "admin",
+            body = "Estamos revisando tu caso.",
+            createdAtMillis = 1_700_000_000_000L
+        )
+        val encoded = SupportTicketHelper.encodeTicketMessage(
+            body = "La app no muestra mi factura.",
+            photoUrl = "https://example.com/support/photo.jpg",
+            replies = listOf(reply)
+        )
+        val decoded = SupportTicketHelper.decodeTicketMessage(encoded)
+        assertEquals("La app no muestra mi factura.", decoded.body)
+        assertEquals("https://example.com/support/photo.jpg", decoded.photoUrl)
+        assertEquals(1, decoded.replies.size)
+        assertEquals("admin", decoded.replies.first().authorRole)
+        assertEquals("Estamos revisando tu caso.", decoded.replies.first().body)
+
+        // Ensure unsafe schemes are stripped on encode
+        val unsafeEncoded = SupportTicketHelper.encodeTicketMessage("Hola soporte", "javascript:alert(1)")
+        assertEquals("", SupportTicketHelper.decodeTicketMessage(unsafeEncoded).photoUrl)
+
+        val ticket = SupportTicket(
+            id = "t1",
+            userId = "u1",
+            userName = "Ana",
+            userEmail = "ana@example.com",
+            category = "booking",
+            subject = "Cambio de hora",
+            message = "Necesito mover la cita.",
+            status = "open",
+            photoUrl = "https://example.com/p.jpg",
+            replies = listOf(reply),
+            pendingSync = true,
+            createdAtMillis = 1_700_000_000_000L
+        )
+        val roundtrip = SupportTicketHelper.deserializeTickets(
+            SupportTicketHelper.serializeTickets(listOf(ticket))
+        )
+        assertEquals(1, roundtrip.size)
+        assertEquals("booking", roundtrip.first().category)
+        assertTrue(roundtrip.first().pendingSync)
+        assertEquals("https://example.com/p.jpg", roundtrip.first().photoUrl)
+        assertEquals(1, roundtrip.first().replies.size)
+    }
+
+    @Test
+    fun testMapClusterCoordValidationZoomAndAccuracy() {
+        assertTrue(MapClusterHelper.isValidCoordinate(40.4168, -3.7038))
+        assertFalse(MapClusterHelper.isValidCoordinate(Double.NaN, -3.7038))
+        assertFalse(MapClusterHelper.isValidCoordinate(95.0, 0.0))
+        assertFalse(MapClusterHelper.isValidCoordinate(40.0, -190.0))
+
+        assertNull(MapClusterHelper.formatAccuracyLabel(null))
+        assertNull(MapClusterHelper.formatAccuracyLabel(0f))
+        assertEquals("±18 m", MapClusterHelper.formatAccuracyLabel(18.4f))
+        assertEquals("±1.5 km", MapClusterHelper.formatAccuracyLabel(1500f))
+
+        val mixed = listOf(
+            Craftsman(id = "ok1", name = "A", latitude = 40.4168, longitude = -3.7038),
+            Craftsman(id = "ok2", name = "B", latitude = 40.4200, longitude = -3.7050),
+            Craftsman(id = "bad1", name = "C", latitude = Double.NaN, longitude = -3.7),
+            Craftsman(id = "bad2", name = "D", latitude = 200.0, longitude = 0.0)
+        )
+        val clustered = MapClusterHelper.clusterCraftsmen(mixed, zoomLevel = 6.0)
+        assertEquals(1, clustered.size)
+        assertTrue(clustered.first().isCluster)
+        assertEquals(2, clustered.first().count)
+        assertTrue(MapClusterHelper.nextZoomForCluster(clustered.first(), 6.0) > 8.0)
+
+        val zoomedOutPins = MapClusterHelper.clusterCraftsmen(mixed, zoomLevel = 10.0)
+        assertEquals(2, zoomedOutPins.size)
+        assertTrue(zoomedOutPins.none { it.isCluster })
+    }
+
+    @Test
+    fun testV1120StringsCompletenessAndParity() {
+        val langs: List<TranslationStrings> = listOf(SpanishStrings, CatalanStrings, EnglishStrings, FrenchStrings)
+        langs.forEach { s ->
+            assertTrue(s.errorGoogleTimeout.isNotBlank())
+            assertTrue(s.cancelLoadingBtn.isNotBlank())
+            assertTrue(s.fcmDiagnosticsTitle.isNotBlank())
+            assertTrue(s.fcmPermissionGranted.isNotBlank())
+            assertTrue(s.fcmPermissionDenied.isNotBlank())
+            assertTrue(s.fcmStateIdle.isNotBlank())
+            assertTrue(s.fcmStateFetching.isNotBlank())
+            assertTrue(s.fcmStateReady.isNotBlank())
+            assertTrue(s.fcmStatePlayServicesMissing.isNotBlank())
+            assertTrue(s.fcmStateConfigError.isNotBlank())
+            assertTrue(s.fcmStateNetworkError.isNotBlank())
+            assertTrue(s.fcmStateUnavailable.isNotBlank())
+            assertTrue(s.fcmSyncSynced.isNotBlank())
+            assertTrue(s.fcmSyncSyncing.isNotBlank())
+            assertTrue(s.fcmSyncFailed.isNotBlank())
+            assertTrue(s.fcmSyncIdle.isNotBlank())
+            assertTrue(s.fcmRetryBtn.isNotBlank())
+            assertTrue(s.supportCategoryLabel.isNotBlank())
+            assertTrue(s.supportCatTechnical.isNotBlank())
+            assertTrue(s.supportCatBooking.isNotBlank())
+            assertTrue(s.supportCatPayments.isNotBlank())
+            assertTrue(s.supportCatAccount.isNotBlank())
+            assertTrue(s.supportCatAbuse.isNotBlank())
+            assertTrue(s.supportCatOther.isNotBlank())
+            assertTrue(s.supportMyTicketsTitle.isNotBlank())
+            assertTrue(s.supportEmptyTickets.isNotBlank())
+            assertTrue(s.supportOfflineQueuedMsg.isNotBlank())
+            assertTrue(s.supportRetryPendingBtn.isNotBlank())
+            assertTrue(s.supportPendingBadge.isNotBlank())
+            assertTrue(s.supportInReviewBadge.isNotBlank())
+            assertTrue(s.supportReplyPlaceholder.isNotBlank())
+            assertTrue(s.supportReplyBtn.isNotBlank())
+            assertTrue(s.supportRepliesLabel.isNotBlank())
+            assertTrue(s.supportValidationSubjectShort.isNotBlank())
+            assertTrue(s.supportValidationMessageShort.isNotBlank())
+            assertTrue(s.supportValidationReplyEmpty.isNotBlank())
+            assertTrue(s.supportPhotoAttachedBadge.isNotBlank())
+            assertTrue(s.supportRemovePhotoBtn.isNotBlank())
+            assertTrue(s.mapGpsSearching.isNotBlank())
+            assertTrue(s.mapGpsDisabled.isNotBlank())
+            assertTrue(s.mapGpsUnavailable.isNotBlank())
+            assertTrue(s.mapOpenLocationSettingsBtn.isNotBlank())
+            assertTrue(s.mapClusterZoomInBtn.isNotBlank())
+            assertTrue(s.releaseNotesV1120.contains("1.12.0"))
+            assertTrue(s.releaseNotesV1120.contains("14"))
+        }
+        assertFalse(SpanishStrings.fcmDiagnosticsTitle == EnglishStrings.fcmDiagnosticsTitle)
+        assertFalse(SpanishStrings.supportMyTicketsTitle == FrenchStrings.supportMyTicketsTitle)
+        assertFalse(SpanishStrings.mapOpenLocationSettingsBtn == CatalanStrings.mapOpenLocationSettingsBtn)
     }
 }

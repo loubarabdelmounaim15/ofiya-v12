@@ -31,7 +31,9 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -60,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.localization.LocalStrings
+import com.example.notifications.FcmTokenState
 import com.example.notifications.NotificationCenter
 import com.example.notifications.OfiYaNotification
 import com.example.ui.components.OfiYaBrandLogo
@@ -67,6 +70,8 @@ import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberPrimary
 import com.example.ui.theme.Charcoal900
+import com.example.ui.theme.StatusError
+import com.example.ui.theme.StatusSuccess
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,12 +80,14 @@ fun NotificationsScreen(
     onNotificationClick: (OfiYaNotification) -> Unit = {},
     onMarkAllRead: () -> Unit = { NotificationCenter.markAllAsRead() },
     onRequestPushPermission: () -> Unit = {},
+    onRetryFcm: () -> Unit = {},
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val strings = LocalStrings.current
     val fcmToken by NotificationCenter.fcmToken.collectAsState()
+    val fcmDiagnostics by NotificationCenter.fcmDiagnostics.collectAsState()
 
     val hasNotificationPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         ContextCompat.checkSelfPermission(
@@ -132,15 +139,46 @@ fun NotificationsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // FCM Status & Android 13+ permission banner
+            // FCM Status, Diagnostics & Android 13+ permission banner
             item {
+                val tokenStateLabel = when (fcmDiagnostics.state) {
+                    FcmTokenState.IDLE -> strings.fcmStateIdle
+                    FcmTokenState.FETCHING -> strings.fcmStateFetching
+                    FcmTokenState.READY -> strings.fcmStateReady
+                    FcmTokenState.PERMISSION_DENIED -> strings.fcmPermissionDenied
+                    FcmTokenState.PLAY_SERVICES_MISSING -> strings.fcmStatePlayServicesMissing
+                    FcmTokenState.CONFIG_ERROR -> strings.fcmStateConfigError
+                    FcmTokenState.NETWORK_ERROR -> strings.fcmStateNetworkError
+                    FcmTokenState.UNAVAILABLE -> strings.fcmStateUnavailable
+                }
+                val syncLabel = when (fcmDiagnostics.backendSyncState) {
+                    "synced" -> strings.fcmSyncSynced
+                    "syncing" -> strings.fcmSyncSyncing
+                    "failed" -> strings.fcmSyncFailed
+                    else -> strings.fcmSyncIdle
+                }
+                val maskedToken = NotificationCenter.maskTokenForDisplay(fcmToken)
+                val statusColor = when (fcmDiagnostics.state) {
+                    FcmTokenState.READY -> StatusSuccess
+                    FcmTokenState.CONFIG_ERROR,
+                    FcmTokenState.PLAY_SERVICES_MISSING,
+                    FcmTokenState.PERMISSION_DENIED,
+                    FcmTokenState.NETWORK_ERROR -> StatusError
+                    else -> AmberDark
+                }
+
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surface,
                     border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("notifications_fcm_diagnostics_card")
                 ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Surface(
                                 shape = CircleShape,
@@ -159,7 +197,7 @@ fun NotificationsScreen(
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = strings.pushActiveTitle,
+                                    text = strings.fcmDiagnosticsTitle,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -176,8 +214,48 @@ fun NotificationsScreen(
                             }
                         }
 
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "• ${if (hasNotificationPermission) strings.fcmPermissionGranted else strings.fcmPermissionDenied}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (hasNotificationPermission) StatusSuccess else StatusError
+                                )
+                                Text(
+                                    text = "• $tokenStateLabel" +
+                                        if (!fcmDiagnostics.lastErrorCode.isNullOrBlank()) " (${fcmDiagnostics.lastErrorCode})" else "",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = statusColor
+                                )
+                                if (maskedToken.isNotBlank()) {
+                                    Text(
+                                        text = "• Token: $maskedToken",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = "• $syncLabel",
+                                    fontSize = 11.sp,
+                                    color = when (fcmDiagnostics.backendSyncState) {
+                                        "synced" -> StatusSuccess
+                                        "failed" -> StatusError
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                        }
+
                         if (!hasNotificationPermission) {
-                            Spacer(modifier = Modifier.height(10.dp))
                             Button(
                                 onClick = onRequestPushPermission,
                                 shape = RoundedCornerShape(10.dp),
@@ -194,7 +272,6 @@ fun NotificationsScreen(
                                     color = Color.White
                                 )
                             }
-                            Spacer(modifier = Modifier.height(8.dp))
                             OutlinedButton(
                                 onClick = {
                                     runCatching {
@@ -225,6 +302,31 @@ fun NotificationsScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
+                        }
+
+                        OutlinedButton(
+                            onClick = onRetryFcm,
+                            enabled = fcmDiagnostics.state != FcmTokenState.FETCHING,
+                            shape = RoundedCornerShape(10.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, AmberPrimary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("notifications_retry_fcm_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = null,
+                                tint = AmberPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = strings.fcmRetryBtn,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AmberPrimary
+                            )
                         }
                     }
                 }
@@ -269,6 +371,7 @@ fun NotificationCard(
         "message" -> Icons.AutoMirrored.Filled.Chat to AmberPrimary
         "subscription" -> Icons.Default.Star to AmberDark
         "request" -> Icons.AutoMirrored.Filled.Assignment to AmberPrimary
+        "support" -> Icons.Default.SupportAgent to AmberDark
         else -> Icons.Default.Info to MaterialTheme.colorScheme.onSurfaceVariant
     }
 

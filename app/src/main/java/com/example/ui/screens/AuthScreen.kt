@@ -53,6 +53,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.runtime.Composable
@@ -100,6 +101,7 @@ fun AuthScreen(
     authErrorDetail: String? = null,
     needsEmailCheck: Boolean = false,
     onClearFeedback: () -> Unit = {},
+    onCancelAuth: () -> Unit = {},
     onGoogleSignIn: (Activity, role: String, clearStateFirst: Boolean) -> Unit,
     onGoogleBrowserSignIn: (Activity, role: String) -> Unit = { _, _ -> },
     onEmailLogin: (email: String, password: String) -> Unit,
@@ -150,6 +152,7 @@ fun AuthScreen(
         AuthErrorKey.GOOGLE_DEVELOPER_ERROR -> strings.errorGoogleDeveloperConfig
         AuthErrorKey.GOOGLE_CANCELLED -> strings.errorGoogleCancelled
         AuthErrorKey.GOOGLE_NONCE_MISMATCH -> strings.errorGoogleNonceMismatch
+        AuthErrorKey.TIMEOUT -> strings.errorGoogleTimeout
         AuthErrorKey.SUPABASE_NOT_CONFIGURED -> strings.errorSupabaseConfig
         AuthErrorKey.CHECK_EMAIL_CONFIRMATION -> strings.checkEmailNotice
         AuthErrorKey.NETWORK -> strings.errorNetwork
@@ -164,6 +167,7 @@ fun AuthScreen(
         AuthErrorKey.GOOGLE_DEVELOPER_ERROR,
         AuthErrorKey.GOOGLE_CANCELLED,
         AuthErrorKey.GOOGLE_NONCE_MISMATCH,
+        AuthErrorKey.TIMEOUT,
         AuthErrorKey.NETWORK,
         AuthErrorKey.UNKNOWN
     )
@@ -728,6 +732,23 @@ fun AuthScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+
+                if (isLoading) {
+                    TextButton(
+                        onClick = onCancelAuth,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("auth_cancel_loading_button")
+                    ) {
+                        Text(
+                            text = strings.cancelLoadingBtn,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AmberPrimary
+                        )
+                    }
                 }
             }
         }

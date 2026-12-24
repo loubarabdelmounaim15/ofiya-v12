@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -133,6 +134,8 @@ fun SpainInteractiveMap(
         mutableStateOf(hasAnyLocationPermission(context))
     }
     var permissionDeniedOnce by remember { mutableStateOf(false) }
+    var gpsStatus by remember { mutableStateOf(if (hasLocationPermission) "loading" else "permission_denied") }
+    var selectedCluster by remember { mutableStateOf<MapClusterNode?>(null) }
 
     var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
     var mapStyleRef by remember { mutableStateOf<Style?>(null) }
@@ -142,6 +145,26 @@ fun SpainInteractiveMap(
     var mapZoomLevel by remember { mutableDoubleStateOf(5.6) }
     val markerNodeMap = remember { mutableMapOf<Long, MapClusterNode>() }
 
+    val refreshGps: () -> Unit = {
+        if (!hasAnyLocationPermission(context)) {
+            gpsStatus = "permission_denied"
+        } else if (!isLocationProviderEnabled(context)) {
+            gpsStatus = "provider_disabled"
+        } else {
+            gpsStatus = "loading"
+            fetchUserGpsLocation(
+                context = context,
+                onLocationResult = { loc ->
+                    userLocation = loc
+                    gpsStatus = "ready"
+                },
+                onUnavailable = {
+                    gpsStatus = if (userLocation != null) "ready" else "unavailable"
+                }
+            )
+        }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
@@ -150,22 +173,22 @@ fun SpainInteractiveMap(
         hasLocationPermission = granted
         permissionDeniedOnce = !granted
         if (granted) {
-            fetchUserGpsLocation(context) { loc ->
-                userLocation = loc
-            }
+            refreshGps()
             val map = mapRef
             val style = mapStyleRef
             if (map != null && style != null) {
                 enableLocationPuckIfPermitted(context, map, style)
             }
+        } else {
+            gpsStatus = "permission_denied"
         }
     }
 
     LaunchedEffect(hasLocationPermission) {
         if (hasLocationPermission) {
-            fetchUserGpsLocation(context) { loc ->
-                userLocation = loc
-            }
+            refreshGps()
+        } else {
+            gpsStatus = "permission_denied"
         }
     }
 
@@ -318,7 +341,9 @@ fun SpainInteractiveMap(
                 val node = markerNodeMap[marker.id]
                 if (node != null) {
                     if (node.isCluster) {
-                        val nextZoom = (map.cameraPosition.zoom + 2.4).coerceAtMost(12.0)
+                        val nextZoom = MapClusterHelper.nextZoomForCluster(node, map.cameraPosition.zoom)
+                        selectedCluster = node
+                        focusedCraftsman = null
                         map.animateCamera(
                             CameraUpdateFactory.newLatLngZoom(
                                 LatLng(node.latitude, node.longitude),
@@ -326,8 +351,8 @@ fun SpainInteractiveMap(
                             ),
                             if (reducedMotion) 0 else 650
                         )
-                        focusedCraftsman = node.primaryCraftsman
                     } else {
+                        selectedCluster = null
                         focusedCraftsman = node.primaryCraftsman
                     }
                 } else {
@@ -336,7 +361,10 @@ fun SpainInteractiveMap(
                             kotlin.math.abs(it.latitude - marker.position.latitude) < 0.01 &&
                             kotlin.math.abs(it.longitude - marker.position.longitude) < 0.01
                     }
-                    if (fallback != null) focusedCraftsman = fallback
+                    if (fallback != null) {
+                        selectedCluster = null
+                        focusedCraftsman = fallback
+                    }
                 }
                 true
             }
@@ -422,6 +450,55 @@ fun SpainInteractiveMap(
                             maxLines = 1,
                             softWrap = false
                         )
+                    }
+                }
+            }
+        } else if (gpsStatus == "provider_disabled" || gpsStatus == "unavailable") {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("map_gps_status_banner")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LocationOn,
+                        contentDescription = null,
+                        tint = AmberDark,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (gpsStatus == "provider_disabled") strings.mapGpsDisabled else strings.mapGpsUnavailable,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (gpsStatus == "provider_disabled") {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("map_open_location_settings_button")
+                        ) {
+                            Text(
+                                text = strings.mapOpenLocationSettingsBtn,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
@@ -562,12 +639,18 @@ fun SpainInteractiveMap(
                             maxLines = 1,
                             softWrap = false
                         )
+                        val accuracyText = MapClusterHelper.formatAccuracyLabel(userLocation?.accuracy)
+                        val subtitleLine = when {
+                            gpsStatus == "loading" -> strings.mapGpsSearching
+                            accuracyText != null -> "${sortedCraftsmen.size} ${strings.mapActiveProsCount} • GPS $accuracyText"
+                            else -> "${sortedCraftsmen.size} ${strings.mapActiveProsCount}"
+                        }
                         Text(
-                            text = "${sortedCraftsmen.size} ${strings.mapActiveProsCount}",
+                            text = subtitleLine,
                             fontSize = 11.sp,
                             color = Cream200,
                             maxLines = 1,
-                            softWrap = false
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -577,17 +660,29 @@ fun SpainInteractiveMap(
             if (hasLocationPermission) {
                 FloatingActionButton(
                     onClick = {
-                        fetchUserGpsLocation(context) { loc ->
-                            userLocation = loc
-                            mapRef?.let { map ->
-                                map.animateCamera(
-                                    CameraUpdateFactory.newLatLngZoom(
-                                        LatLng(loc.latitude, loc.longitude),
-                                        11.0
-                                    ),
-                                    if (reducedMotion) 0 else 900
-                                )
-                            }
+                        if (!isLocationProviderEnabled(context)) {
+                            gpsStatus = "provider_disabled"
+                        } else {
+                            gpsStatus = "loading"
+                            fetchUserGpsLocation(
+                                context = context,
+                                onLocationResult = { loc ->
+                                    userLocation = loc
+                                    gpsStatus = "ready"
+                                    runCatching {
+                                        mapRef?.animateCamera(
+                                            CameraUpdateFactory.newLatLngZoom(
+                                                LatLng(loc.latitude, loc.longitude),
+                                                11.0
+                                            ),
+                                            if (reducedMotion) 0 else 900
+                                        )
+                                    }
+                                },
+                                onUnavailable = {
+                                    gpsStatus = if (userLocation != null) "ready" else "unavailable"
+                                }
+                            )
                         }
                     },
                     containerColor = Charcoal900,
@@ -673,13 +768,85 @@ fun SpainInteractiveMap(
                 }
             }
 
-            // Bottom Selected Craftsman Preview Card
+            // Bottom Selected Cluster Summary or Craftsman Preview Card
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(16.dp)
                     .fillMaxWidth()
             ) {
+                val activeCluster = selectedCluster
+                if (activeCluster != null && focusedCraftsman == null) {
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, AmberPrimary.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                            .testTag("map_cluster_summary_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "${activeCluster.count} ${strings.mapActiveProsCount}",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            activeCluster.craftsmen.take(3).forEach { pro ->
+                                Text(
+                                    text = "• ${pro.name} — ${pro.city} (${pro.pricePerHour.toInt()} €/h)",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            selectedCluster = null
+                                            focusedCraftsman = pro
+                                        }
+                                        .padding(vertical = 2.dp)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { selectedCluster = null },
+                                    modifier = Modifier.weight(1f).height(48.dp)
+                                ) {
+                                    Text(strings.close, fontSize = 12.sp, maxLines = 1)
+                                }
+                                Button(
+                                    onClick = {
+                                        runCatching {
+                                            mapRef?.let { map ->
+                                                val z = MapClusterHelper.nextZoomForCluster(activeCluster, map.cameraPosition.zoom)
+                                                map.animateCamera(
+                                                    CameraUpdateFactory.newLatLngZoom(
+                                                        LatLng(activeCluster.latitude, activeCluster.longitude),
+                                                        z
+                                                    ),
+                                                    if (reducedMotion) 0 else 650
+                                                )
+                                            }
+                                        }
+                                        selectedCluster = null
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                                    modifier = Modifier.weight(1f).height(48.dp)
+                                ) {
+                                    Text(strings.mapClusterZoomInBtn, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
                 AnimatedVisibility(
                     visible = focusedCraftsman != null,
                     enter = if (reducedMotion) fadeIn(tween(0)) else slideInVertically(initialOffsetY = { it }) + fadeIn(),
@@ -868,9 +1035,25 @@ private fun fetchLastKnownFromLocationManager(context: Context): Location? {
     }.getOrNull()
 }
 
+private fun isLocationProviderEnabled(context: Context): Boolean {
+    return runCatching {
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return false
+        val gpsOn = runCatching { lm.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)
+        val netOn = runCatching { lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)
+        gpsOn || netOn
+    }.getOrDefault(false)
+}
+
 @SuppressLint("MissingPermission")
-private fun fetchUserGpsLocation(context: Context, onLocationResult: (Location) -> Unit) {
-    if (!hasAnyLocationPermission(context)) return
+private fun fetchUserGpsLocation(
+    context: Context,
+    onLocationResult: (Location) -> Unit,
+    onUnavailable: () -> Unit = {}
+) {
+    if (!hasAnyLocationPermission(context)) {
+        onUnavailable()
+        return
+    }
     runCatching {
         val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
         fusedLocationClient.lastLocation
@@ -884,19 +1067,23 @@ private fun fetchUserGpsLocation(context: Context, onLocationResult: (Location) 
                             if (fresh != null) {
                                 onLocationResult(fresh)
                             } else {
-                                fetchLastKnownFromLocationManager(context)?.let(onLocationResult)
+                                val lmLoc = fetchLastKnownFromLocationManager(context)
+                                if (lmLoc != null) onLocationResult(lmLoc) else onUnavailable()
                             }
                         }
                         .addOnFailureListener {
-                            fetchLastKnownFromLocationManager(context)?.let(onLocationResult)
+                            val lmLoc = fetchLastKnownFromLocationManager(context)
+                            if (lmLoc != null) onLocationResult(lmLoc) else onUnavailable()
                         }
                 }
             }
             .addOnFailureListener {
-                fetchLastKnownFromLocationManager(context)?.let(onLocationResult)
+                val lmLoc = fetchLastKnownFromLocationManager(context)
+                if (lmLoc != null) onLocationResult(lmLoc) else onUnavailable()
             }
     }.onFailure {
-        fetchLastKnownFromLocationManager(context)?.let(onLocationResult)
+        val lmLoc = fetchLastKnownFromLocationManager(context)
+        if (lmLoc != null) onLocationResult(lmLoc) else onUnavailable()
     }
 }
 

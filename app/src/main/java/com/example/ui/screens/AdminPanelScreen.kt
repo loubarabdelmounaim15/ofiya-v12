@@ -18,28 +18,33 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,6 +63,7 @@ import com.example.ui.components.AnimatedCraftIcon
 import com.example.ui.components.CsvExportActionCard
 import com.example.ui.components.OfiYaBrandLogo
 import com.example.v5.AdminAnalyticsAggregator
+import com.example.v5.SupportTicketHelper
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberPrimary
@@ -70,8 +76,10 @@ import com.example.ui.theme.Cream100
 import com.example.ui.theme.Cream200
 import com.example.ui.theme.Cream300
 import com.example.ui.theme.Cream50
+import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusWarning
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,12 +92,14 @@ fun AdminPanelScreen(
     openDisputesCount: Int = 0,
     onVerifyCraftsman: (craftsmanId: String, verified: Boolean) -> Unit,
     onResolveTicket: (ticketId: String) -> Unit = {},
+    onReplyToTicket: suspend (ticketId: String, body: String) -> Result<Unit> = { _, _ -> Result.success(Unit) },
     onResolveReport: (reportId: String) -> Unit = {},
     onOpenAdminQueues: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
     val currentLanguage = LocalLanguage.current
+    val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableStateOf("verification") }
     var ticketStatusFilter by remember { mutableStateOf("all") }
     var reportStatusFilter by remember { mutableStateOf("all") }
@@ -551,13 +561,30 @@ fun AdminPanelScreen(
                     } else {
                         items(visibleTickets, key = { it.id }, contentType = { "ticket" }) { ticket ->
                             val isResolved = ticket.status == "resolved"
+                            var adminReply by remember(ticket.id) { mutableStateOf("") }
+                            var adminReplyError by remember(ticket.id) { mutableStateOf<String?>(null) }
+                            var isSendingAdminReply by remember(ticket.id) { mutableStateOf(false) }
+                            val catLabel = when (ticket.category.lowercase()) {
+                                "booking" -> strings.supportCatBooking
+                                "payments" -> strings.supportCatPayments
+                                "account" -> strings.supportCatAccount
+                                "abuse" -> strings.supportCatAbuse
+                                "other" -> strings.supportCatOther
+                                else -> strings.supportCatTechnical
+                            }
+
                             Card(
                                 shape = RoundedCornerShape(14.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("admin_ticket_card_${ticket.id}")
                             ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -588,18 +615,155 @@ fun AdminPanelScreen(
                                             )
                                         }
                                     }
-                                    Text(text = "${ticket.userName} (${ticket.userEmail})", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(text = ticket.message, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
-                                    if (!isResolved) {
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Button(
-                                            onClick = { onResolveTicket(ticket.id) },
-                                            shape = RoundedCornerShape(8.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
-                                            modifier = Modifier.height(48.dp)
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant
                                         ) {
-                                            Text(strings.adminResolveBtn, fontSize = 12.sp, color = Color.White, maxLines = 1, softWrap = false)
+                                            Text(
+                                                text = catLabel,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                        if (ticket.photoUrl.isNotBlank()) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Image,
+                                                    contentDescription = null,
+                                                    tint = AmberPrimary,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(3.dp))
+                                                Text(
+                                                    text = strings.supportPhotoAttachedBadge,
+                                                    fontSize = 10.sp,
+                                                    color = AmberDark,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = "${ticket.userName} (${ticket.userEmail})",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(text = ticket.message, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+
+                                    if (ticket.replies.isNotEmpty()) {
+                                        Text(
+                                            text = "${strings.supportRepliesLabel} (${ticket.replies.size})",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        ticket.replies.forEach { reply ->
+                                            val isAdminReply = reply.authorRole == "admin"
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = if (isAdminReply) AmberContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Column(modifier = Modifier.padding(8.dp)) {
+                                                    Text(
+                                                        text = if (isAdminReply) "${reply.authorName} · OfiYa" else reply.authorName,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (isAdminReply) AmberDark else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                    Text(text = reply.body, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (!isResolved) {
+                                        OutlinedTextField(
+                                            value = adminReply,
+                                            onValueChange = {
+                                                adminReply = it.take(SupportTicketHelper.MAX_REPLY_LEN)
+                                                adminReplyError = null
+                                            },
+                                            placeholder = { Text(strings.supportReplyPlaceholder, fontSize = 11.sp) },
+                                            maxLines = 3,
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("admin_reply_input_${ticket.id}")
+                                        )
+                                        adminReplyError?.let { err ->
+                                            Text(text = err, fontSize = 11.sp, color = StatusError)
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val v = SupportTicketHelper.validateReply(adminReply)
+                                                    if (!v.isValid) {
+                                                        adminReplyError = strings.supportValidationReplyEmpty
+                                                        return@OutlinedButton
+                                                    }
+                                                    scope.launch {
+                                                        isSendingAdminReply = true
+                                                        val res = onReplyToTicket(ticket.id, adminReply.trim())
+                                                        if (res.isSuccess) {
+                                                            adminReply = ""
+                                                            adminReplyError = null
+                                                        } else {
+                                                            adminReplyError = strings.errorSaveFailed
+                                                        }
+                                                        isSendingAdminReply = false
+                                                    }
+                                                },
+                                                enabled = !isSendingAdminReply,
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(48.dp)
+                                                    .testTag("admin_reply_btn_${ticket.id}")
+                                            ) {
+                                                if (isSendingAdminReply) {
+                                                    CircularProgressIndicator(
+                                                        color = AmberPrimary,
+                                                        strokeWidth = 2.dp,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                } else {
+                                                    Text(
+                                                        text = strings.supportReplyBtn,
+                                                        fontSize = 12.sp,
+                                                        color = AmberPrimary,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                }
+                                            }
+                                            Button(
+                                                onClick = { onResolveTicket(ticket.id) },
+                                                shape = RoundedCornerShape(8.dp),
+                                                colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(48.dp)
+                                                    .testTag("admin_resolve_btn_${ticket.id}")
+                                            ) {
+                                                Text(
+                                                    text = strings.adminResolveBtn,
+                                                    fontSize = 12.sp,
+                                                    color = Color.White,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
                                         }
                                     }
                                 }

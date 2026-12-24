@@ -221,6 +221,8 @@ fun OfiYaApp(
     val requests by viewModel.repository.observeAllRequests().collectAsState(initial = emptyList())
     val users by viewModel.repository.observeUsers().collectAsState(initial = emptyList())
     val supportTickets by viewModel.repository.observeSupportTickets().collectAsState(initial = emptyList())
+    val supportLoading by viewModel.repository.observeSupportLoading().collectAsState(initial = false)
+    val supportLoadError by viewModel.repository.observeSupportLoadError().collectAsState(initial = false)
     val moderationReports by viewModel.repository.observeModerationReports().collectAsState(initial = emptyList())
     val favouriteIds by viewModel.repository.observeFavourites().collectAsState(initial = emptySet())
     val allReviews by viewModel.repository.observeAllReviews().collectAsState(initial = emptyList())
@@ -372,6 +374,9 @@ fun OfiYaApp(
                         },
                         onLanguageChange = { lang ->
                             viewModel.authManager.setLanguage(lang)
+                        },
+                        onCancelAuth = {
+                            viewModel.cancelActiveAuth()
                         }
                     )
                 }
@@ -777,6 +782,9 @@ fun OfiYaApp(
                                             onResolveTicket = { ticketId ->
                                                 viewModel.resolveSupportTicket(ticketId)
                                             },
+                                            onReplyToTicket = { ticketId, body ->
+                                                viewModel.replyToSupportTicket(ticketId, body)
+                                            },
                                             onResolveReport = { reportId ->
                                                 viewModel.resolveModerationReport(reportId)
                                             },
@@ -801,6 +809,9 @@ fun OfiYaApp(
                                         currentUser = currentUser,
                                         userRequests = userRequests,
                                         favouriteIds = favouriteIds,
+                                        supportTickets = supportTickets,
+                                        isSupportLoading = supportLoading,
+                                        hasSupportLoadError = supportLoadError,
                                         manualUpdateStatus = manualUpdateCheckStatus,
                                         onCheckUpdates = { viewModel.checkUpdatesManually() },
                                         onLanguageChange = { lang ->
@@ -815,6 +826,18 @@ fun OfiYaApp(
                                         },
                                         onSubmitTicket = { ticket ->
                                             viewModel.submitSupportTicket(ticket)
+                                        },
+                                        onRefreshSupportTickets = {
+                                            viewModel.refreshSupportTickets()
+                                        },
+                                        onRetryPendingTickets = {
+                                            viewModel.retryPendingSupportTickets()
+                                        },
+                                        onUploadSupportPhoto = { photo ->
+                                            viewModel.uploadSupportPhoto(photo)
+                                        },
+                                        onReplyToTicket = { ticketId, body ->
+                                            viewModel.replyToSupportTicket(ticketId, body)
                                         },
                                         onRequestAccountDeletion = { reason ->
                                             viewModel.submitAccountDeletionRequest(reason)
@@ -1049,11 +1072,16 @@ fun OfiYaApp(
                                 "subscription" -> {
                                     viewModel.navigateTo(NavRoute.CraftsmanSubscription)
                                 }
+                                "support" -> {
+                                    viewModel.selectTab(4)
+                                    viewModel.navigateTo(NavRoute.Main)
+                                }
                                 else -> Unit
                             }
                         },
                         onMarkAllRead = { viewModel.markAllNotificationsRead() },
                         onRequestPushPermission = requestPushPermissionIfNeeded,
+                        onRetryFcm = { viewModel.retryFcmTokenFetch() },
                         onBackClick = { viewModel.navigateBack() }
                     )
                 }

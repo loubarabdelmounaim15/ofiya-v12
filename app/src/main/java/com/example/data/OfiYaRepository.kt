@@ -12,9 +12,11 @@ import com.example.model.ModerationReport
 import com.example.model.Review
 import com.example.model.ServiceRequest
 import com.example.model.SupportTicket
+import com.example.model.SupportTicketReply
 import com.example.model.UserAccount
 import com.example.notifications.NotificationCenter
 import com.example.notifications.OfiYaNotification
+import com.example.v5.SupportTicketHelper
 import com.example.supabase.SupabaseClient
 import com.example.supabase.SupabaseConfig
 import kotlinx.coroutines.flow.Flow
@@ -80,6 +82,11 @@ interface OfiYaRepository {
 
     suspend fun createSupportTicket(ticket: SupportTicket): Result<Unit>
     fun observeSupportTickets(): Flow<List<SupportTicket>>
+    fun observeSupportLoading(): Flow<Boolean>
+    fun observeSupportLoadError(): Flow<Boolean>
+    suspend fun refreshSupportTickets(userId: String, role: String)
+    suspend fun replyToSupportTicket(ticketId: String, reply: SupportTicketReply): Result<Unit>
+    suspend fun retryPendingSupportTickets(userId: String): Int
     suspend fun resolveSupportTicket(ticketId: String): Result<Unit>
 
     fun observeModerationReports(): Flow<List<ModerationReport>>
@@ -96,6 +103,7 @@ interface OfiYaRepository {
     suspend fun markNotificationRead(userId: String, notificationId: String): Result<Unit>
     suspend fun markAllNotificationsRead(userId: String): Result<Unit>
     suspend fun saveFcmTokenToProfile(userId: String, token: String): Result<Unit>
+    suspend fun unregisterFcmToken(userId: String, token: String): Result<Unit>
 
     suspend fun refreshPublicCatalog()
     suspend fun refreshUserWorkspace(userId: String, role: String)
@@ -129,6 +137,8 @@ class SupabaseOfiYaRepository(
     private val reviewsState = MutableStateFlow<List<Review>>(emptyList())
     private val usersState = MutableStateFlow<List<UserAccount>>(emptyList())
     private val ticketsState = MutableStateFlow<List<SupportTicket>>(emptyList())
+    private val supportLoadingState = MutableStateFlow(false)
+    private val supportLoadErrorState = MutableStateFlow(false)
     private val reportsState = MutableStateFlow<List<ModerationReport>>(emptyList())
     private val favouritesState = MutableStateFlow<Set<String>>(emptySet())
     private val chatMessagesState = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
@@ -276,6 +286,8 @@ class SupabaseOfiYaRepository(
                 reviewsState.value = parsedReviews + reviewsState.value.filter { !existingIds.contains(it.id) }
             }
 
+            refreshSupportTickets(userId, role)
+
             if (role == "admin") {
                 refreshAdminData()
             }
@@ -316,6 +328,8 @@ class SupabaseOfiYaRepository(
         reviewsState.value = emptyList()
         usersState.value = emptyList()
         ticketsState.value = emptyList()
+        supportLoadingState.value = false
+        supportLoadErrorState.value = false
         reportsState.value = emptyList()
         favouritesState.value = emptySet()
         chatMessagesState.value = emptyMap()
@@ -891,7 +905,16 @@ class SupabaseOfiYaRepository(
 
     override suspend fun createSupportTicket(ticket: SupportTicket): Result<Unit> {
         val ticketId = if (ticket.id.isNotBlank()) ticket.id else UUID.randomUUID().toString()
-        val toSave = ticket.copy(id = ticketId)
+        val encodedMessage = SupportTicketHelper.encodeTicketMessage(
+            body = ticket.message,
+            photoUrl = ticket.photoUrl,
+            replies = ticket.replies
+        )
+        val toSave = ticket.copy(
+            id = ticketId,
+            message = ticket.message.trim(),
+            pendingSync = false
+        )
 
         val payload = JSONObject().apply {
             put("id", ticketId)
@@ -900,20 +923,159 @@ class SupabaseOfiYaRepository(
             put("user_email", toSave.userEmail)
             put("subject", toSave.subject)
             put("category", toSave.category)
-            put("message", toSave.message)
+            put("message", encodedMessage)
             put("status", toSave.status)
         }.toString()
 
         val res = supabaseClient.postResult(SupabaseConfig.Tables.SUPPORT_TICKETS, payload, requireAuth = true)
         return if (res.isSuccess) {
-            ticketsState.value = listOf(toSave) + ticketsState.value
+            val updated = listOf(toSave) + ticketsState.value.filterNot { it.id == ticketId }
+            ticketsState.value = updated
+            if (toSave.userId.isNotBlank()) {
+                offlineCache.saveSupportTickets(toSave.userId, updated.filterNot { it.pendingSync })
+            }
             Result.success(Unit)
         } else {
-            Result.failure(IllegalStateException(res.errorMessage ?: "Ticket creation failed"))
+            val isOfflineOrNetwork = res.errorCode == "network" || res.statusCode <= 0
+            if (isOfflineOrNetwork && toSave.userId.isNotBlank()) {
+                val queued = toSave.copy(pendingSync = true)
+                val currentPending = offlineCache.loadPendingSupportTickets(toSave.userId)
+                offlineCache.savePendingSupportTickets(
+                    toSave.userId,
+                    listOf(queued) + currentPending.filterNot { it.id == ticketId }
+                )
+                ticketsState.value = listOf(queued) + ticketsState.value.filterNot { it.id == ticketId }
+                Result.failure(IllegalStateException("queued_offline"))
+            } else {
+                Result.failure(IllegalStateException(res.errorMessage ?: "Ticket creation failed"))
+            }
         }
     }
 
     override fun observeSupportTickets(): Flow<List<SupportTicket>> = ticketsState.asStateFlow()
+
+    override fun observeSupportLoading(): Flow<Boolean> = supportLoadingState.asStateFlow()
+
+    override fun observeSupportLoadError(): Flow<Boolean> = supportLoadErrorState.asStateFlow()
+
+    override suspend fun refreshSupportTickets(userId: String, role: String) {
+        if (userId.isBlank()) return
+        supportLoadingState.value = true
+        supportLoadErrorState.value = false
+        val pending = offlineCache.loadPendingSupportTickets(userId)
+        val cached = offlineCache.loadSupportTickets(userId)
+        if (ticketsState.value.isEmpty() && (pending.isNotEmpty() || cached.isNotEmpty())) {
+            ticketsState.value = pending + cached.filterNot { c -> pending.any { p -> p.id == c.id } }
+        }
+        try {
+            val query = if (role == "admin") {
+                "select=*&order=created_at.desc&limit=100"
+            } else {
+                "user_id=eq.$userId&select=*&order=created_at.desc&limit=100"
+            }
+            val res = supabaseClient.getResult(
+                table = SupabaseConfig.Tables.SUPPORT_TICKETS,
+                queryParams = query,
+                requireAuth = true
+            )
+            if (res.isSuccess && !res.body.isNullOrBlank()) {
+                val remote = parseTicketsJson(res.body)
+                if (role != "admin") {
+                    offlineCache.saveSupportTickets(userId, remote)
+                }
+                ticketsState.value = pending + remote.filterNot { r -> pending.any { p -> p.id == r.id } }
+            } else {
+                supportLoadErrorState.value = true
+            }
+        } catch (e: Exception) {
+            Log.w("OfiYaRepo", "refreshSupportTickets error: ${e.message}")
+            supportLoadErrorState.value = true
+        } finally {
+            supportLoadingState.value = false
+        }
+    }
+
+    override suspend fun replyToSupportTicket(ticketId: String, reply: SupportTicketReply): Result<Unit> {
+        val current = ticketsState.value.firstOrNull { it.id == ticketId }
+            ?: return Result.failure(IllegalStateException("ticket_not_found"))
+        val cleanBody = reply.body.trim()
+        if (cleanBody.isBlank()) return Result.failure(IllegalArgumentException("empty_reply"))
+        val finalReply = reply.copy(
+            id = reply.id.ifBlank { UUID.randomUUID().toString() },
+            body = cleanBody,
+            createdAtMillis = System.currentTimeMillis()
+        )
+        val updatedReplies = current.replies + finalReply
+        val nextStatus = if (finalReply.authorRole == "admin" && current.status == "open") "in_review" else current.status
+        val encodedMessage = SupportTicketHelper.encodeTicketMessage(
+            body = current.message,
+            photoUrl = current.photoUrl,
+            replies = updatedReplies
+        )
+        val payload = JSONObject().apply {
+            put("message", encodedMessage)
+            put("status", nextStatus)
+        }.toString()
+        val res = supabaseClient.patchResult(
+            table = SupabaseConfig.Tables.SUPPORT_TICKETS,
+            filterQuery = "id=eq.$ticketId",
+            jsonPayload = payload,
+            requireAuth = true
+        )
+        return if (res.isSuccess) {
+            val updatedList = ticketsState.value.map {
+                if (it.id == ticketId) it.copy(replies = updatedReplies, status = nextStatus) else it
+            }
+            ticketsState.value = updatedList
+            activeCacheUserId?.let { uid ->
+                offlineCache.saveSupportTickets(uid, updatedList.filterNot { it.pendingSync })
+            }
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalStateException(res.errorMessage ?: "Ticket reply failed"))
+        }
+    }
+
+    override suspend fun retryPendingSupportTickets(userId: String): Int {
+        if (userId.isBlank()) return 0
+        val pending = offlineCache.loadPendingSupportTickets(userId)
+        if (pending.isEmpty()) return 0
+        val stillPending = mutableListOf<SupportTicket>()
+        var syncedCount = 0
+        for (ticket in pending) {
+            val encodedMessage = SupportTicketHelper.encodeTicketMessage(
+                body = ticket.message,
+                photoUrl = ticket.photoUrl,
+                replies = ticket.replies
+            )
+            val payload = JSONObject().apply {
+                put("id", ticket.id)
+                put("user_id", ticket.userId)
+                put("user_name", ticket.userName)
+                put("user_email", ticket.userEmail)
+                put("subject", ticket.subject)
+                put("category", ticket.category)
+                put("message", encodedMessage)
+                put("status", ticket.status)
+            }.toString()
+            val res = supabaseClient.postResult(SupabaseConfig.Tables.SUPPORT_TICKETS, payload, requireAuth = true)
+            if (res.isSuccess) {
+                syncedCount++
+            } else {
+                stillPending += ticket
+            }
+        }
+        offlineCache.savePendingSupportTickets(userId, stillPending)
+        val syncedIds = pending.filterNot { p -> stillPending.any { it.id == p.id } }.map { it.id }.toSet()
+        if (syncedIds.isNotEmpty()) {
+            val updated = ticketsState.value.map { t ->
+                if (t.id in syncedIds) t.copy(pendingSync = false) else t
+            }
+            ticketsState.value = updated
+            offlineCache.saveSupportTickets(userId, updated.filterNot { it.pendingSync })
+        }
+        return syncedCount
+    }
 
     override suspend fun resolveSupportTicket(ticketId: String): Result<Unit> {
         val payload = JSONObject().apply { put("status", "resolved") }.toString()
@@ -921,6 +1083,9 @@ class SupabaseOfiYaRepository(
         return if (res.isSuccess) {
             ticketsState.value = ticketsState.value.map {
                 if (it.id == ticketId) it.copy(status = "resolved") else it
+            }
+            activeCacheUserId?.let { uid ->
+                offlineCache.saveSupportTickets(uid, ticketsState.value.filterNot { it.pendingSync })
             }
             Result.success(Unit)
         } else {
@@ -1136,6 +1301,7 @@ class SupabaseOfiYaRepository(
 
     override suspend fun saveFcmTokenToProfile(userId: String, token: String): Result<Unit> {
         if (userId.isBlank() || token.isBlank()) return Result.success(Unit)
+        NotificationCenter.updateBackendSyncState("syncing")
         val profilePayload = JSONObject().apply { put("fcm_token", token) }.toString()
         val profileRes = supabaseClient.patchResult(
             SupabaseConfig.Tables.PROFILES,
@@ -1174,8 +1340,37 @@ class SupabaseOfiYaRepository(
             )
         }
 
-        return if (profileRes.isSuccess || deviceRes.isSuccess) Result.success(Unit)
-        else Result.failure(IllegalStateException(profileRes.errorMessage ?: deviceRes.errorMessage ?: "FCM token update failed"))
+        return if (profileRes.isSuccess || deviceRes.isSuccess) {
+            NotificationCenter.updateBackendSyncState("synced")
+            Result.success(Unit)
+        } else {
+            val code = "HTTP_${profileRes.statusCode.takeIf { it > 0 } ?: deviceRes.statusCode}"
+            NotificationCenter.updateBackendSyncState("failed", code)
+            Result.failure(IllegalStateException(profileRes.errorMessage ?: deviceRes.errorMessage ?: "FCM token update failed"))
+        }
+    }
+
+    override suspend fun unregisterFcmToken(userId: String, token: String): Result<Unit> {
+        if (userId.isBlank()) return Result.success(Unit)
+        val clearProfile = JSONObject().apply { put("fcm_token", "") }.toString()
+        val profileRes = supabaseClient.patchResult(
+            SupabaseConfig.Tables.PROFILES,
+            "id=eq.$userId",
+            clearProfile,
+            requireAuth = true
+        )
+        val deleteDeviceOk = if (token.isNotBlank()) {
+            supabaseClient.deleteResult(
+                table = SupabaseConfig.Tables.DEVICE_TOKENS,
+                filterQuery = "user_id=eq.$userId&token=eq.${java.net.URLEncoder.encode(token, "UTF-8")}",
+                requireAuth = true
+            ).isSuccess
+        } else true
+        return if (profileRes.isSuccess || deleteDeviceOk) {
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalStateException("FCM unregister failed"))
+        }
     }
 
     override suspend fun checkAppUpdate(currentVersionCode: Int): AppVersionInfo? {
@@ -1547,6 +1742,7 @@ class SupabaseOfiYaRepository(
         val result = mutableListOf<SupportTicket>()
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
+            val decoded = SupportTicketHelper.decodeTicketMessage(obj.optNonNullString("message"))
             result.add(
                 SupportTicket(
                     id = obj.optNonNullString("id"),
@@ -1555,8 +1751,11 @@ class SupabaseOfiYaRepository(
                     userEmail = obj.optNonNullString("user_email"),
                     subject = obj.optNonNullString("subject"),
                     category = obj.optNonNullString("category", "technical").ifBlank { "technical" },
-                    message = obj.optNonNullString("message"),
+                    message = decoded.body,
                     status = obj.optNonNullString("status", "open").ifBlank { "open" },
+                    photoUrl = decoded.photoUrl,
+                    replies = decoded.replies,
+                    pendingSync = false,
                     createdAtMillis = IsoDateUtil.parseIsoToMillis(obj.optNonNullString("created_at"))
                 )
             )

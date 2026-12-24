@@ -542,6 +542,52 @@ interface TranslationStrings {
     val reviewPhotoAttachedLabel: String
     val releaseNotesV1110: String
 
+    // V1.12.0 Auth timeout/cancel, FCM diagnostics, full support ticket flow & map GPS/clustering
+    val errorGoogleTimeout: String
+    val cancelLoadingBtn: String
+    val fcmDiagnosticsTitle: String
+    val fcmPermissionGranted: String
+    val fcmPermissionDenied: String
+    val fcmStateIdle: String
+    val fcmStateFetching: String
+    val fcmStateReady: String
+    val fcmStatePlayServicesMissing: String
+    val fcmStateConfigError: String
+    val fcmStateNetworkError: String
+    val fcmStateUnavailable: String
+    val fcmSyncSynced: String
+    val fcmSyncSyncing: String
+    val fcmSyncFailed: String
+    val fcmSyncIdle: String
+    val fcmRetryBtn: String
+    val supportCategoryLabel: String
+    val supportCatTechnical: String
+    val supportCatBooking: String
+    val supportCatPayments: String
+    val supportCatAccount: String
+    val supportCatAbuse: String
+    val supportCatOther: String
+    val supportMyTicketsTitle: String
+    val supportEmptyTickets: String
+    val supportOfflineQueuedMsg: String
+    val supportRetryPendingBtn: String
+    val supportPendingBadge: String
+    val supportInReviewBadge: String
+    val supportReplyPlaceholder: String
+    val supportReplyBtn: String
+    val supportRepliesLabel: String
+    val supportValidationSubjectShort: String
+    val supportValidationMessageShort: String
+    val supportValidationReplyEmpty: String
+    val supportPhotoAttachedBadge: String
+    val supportRemovePhotoBtn: String
+    val mapGpsSearching: String
+    val mapGpsDisabled: String
+    val mapGpsUnavailable: String
+    val mapOpenLocationSettingsBtn: String
+    val mapClusterZoomInBtn: String
+    val releaseNotesV1120: String
+
     // Common
     val cancel: String
     val save: String
