@@ -7,6 +7,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.example.auth.AuthErrorKey
 import com.example.auth.AuthManager
+import com.example.auth.GoogleSignInOutcome
 import com.example.auth.SessionTokenStore
 import com.example.data.OfiYaRepository
 import com.example.data.SupabaseOfiYaRepository
@@ -133,6 +134,8 @@ class OfiYaViewModel(
 
     private var chatPollingJob: Job? = null
     private var activeAuthJob: Job? = null
+    @Volatile
+    private var googleBrowserFallbackUsedForAttempt = false
     private var lastSyncedUserId: String? = null
     private var lastSyncedFcmToken: String? = null
     private val routeBackStack = ArrayDeque<NavRoute>()
@@ -372,14 +375,34 @@ class OfiYaViewModel(
     }
 
     fun signInWithGoogle(activity: Activity, role: String, clearStateFirst: Boolean = false) {
-        activeAuthJob?.cancel()
+        if (activeAuthJob?.isActive == true) return
+        googleBrowserFallbackUsedForAttempt = false
         activeAuthJob = viewModelScope.launch {
-            val res = authManager.signInWithGoogle(activity, role, clearStateFirst = clearStateFirst)
-            if (res.isSuccess) {
-                val user = res.getOrNull()
-                val tab = if (user?.role == "craftsman" || user?.role == "admin") 3 else 0
-                selectTab(tab)
-                navigateTo(NavRoute.Main)
+            when (val outcome = authManager.signInWithGoogle(
+                activity = activity,
+                role = role,
+                clearStateFirst = clearStateFirst,
+                allowBrowserFallback = true
+            )) {
+                is GoogleSignInOutcome.Success -> {
+                    googleBrowserFallbackUsedForAttempt = false
+                    val tab = if (outcome.user.role == "craftsman" || outcome.user.role == "admin") 3 else 0
+                    selectTab(tab)
+                    navigateTo(NavRoute.Main, clearBackStack = true)
+                }
+                GoogleSignInOutcome.FallbackToBrowser -> {
+                    if (!googleBrowserFallbackUsedForAttempt) {
+                        googleBrowserFallbackUsedForAttempt = true
+                        launchGoogleBrowserOAuth(activity, role)
+                    } else {
+                        authManager.setAuthErrorDetail(
+                            AuthErrorKey.GOOGLE_UNAVAILABLE,
+                            "Browser fallback already attempted for this sign-in"
+                        )
+                    }
+                }
+                GoogleSignInOutcome.CancelledByCaller -> Unit
+                is GoogleSignInOutcome.Failed -> Unit
             }
         }
     }
@@ -387,11 +410,13 @@ class OfiYaViewModel(
     fun cancelActiveAuth() {
         activeAuthJob?.cancel()
         activeAuthJob = null
+        googleBrowserFallbackUsedForAttempt = false
         authManager.resetLoadingState()
         authManager.clearAuthFeedback()
     }
 
     fun launchGoogleBrowserOAuth(activity: Activity, role: String): Boolean {
+        authManager.clearAuthFeedback()
         val intent = authManager.buildGoogleBrowserOAuthIntent(role) ?: return false
         return try {
             activity.startActivity(intent)
@@ -408,11 +433,7 @@ class OfiYaViewModel(
             } catch (e2: Exception) {
                 authManager.setAuthErrorDetail(
                     AuthErrorKey.GOOGLE_UNAVAILABLE,
-                    com.example.auth.GoogleAuthHelper.formatDetailedAuthError(
-                        exceptionType = e2.javaClass.simpleName,
-                        errorCode = "no_browser",
-                        detail = e2.message ?: "No browser available for OAuth fallback"
-                    )
+                    "No browser available for OAuth fallback: ${e2.javaClass.simpleName}: ${e2.message}"
                 )
                 false
             }
@@ -421,7 +442,9 @@ class OfiYaViewModel(
 
     fun handleOAuthCallbackUri(rawUri: String?) {
         if (rawUri.isNullOrBlank()) return
-        viewModelScope.launch {
+        googleBrowserFallbackUsedForAttempt = false
+        activeAuthJob?.cancel()
+        activeAuthJob = viewModelScope.launch {
             val res = authManager.handleOAuthRedirectUri(rawUri) ?: return@launch
             if (res.isSuccess) {
                 val user = res.getOrNull()

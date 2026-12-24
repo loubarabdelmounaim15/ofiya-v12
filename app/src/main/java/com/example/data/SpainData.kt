@@ -71,6 +71,84 @@ object SpainData {
         return prefix in 1..52
     }
 
+    enum class RegistrationValidationError {
+        MISSING_FIELDS,
+        INVALID_EMAIL,
+        WEAK_PASSWORD,
+        INVALID_CITY,
+        INVALID_POSTAL_CODE,
+        INVALID_PHONE
+    }
+
+    /**
+     * Normalizes Spanish phone input with a single `+34 ` prefix, preventing duplication
+     * such as `+34 +34 612...` or `+34 0034 612...` while preserving non-Spanish `+<cc>` numbers.
+     */
+    fun normalizeSpanishPhoneInput(raw: String): String {
+        val trimmed = raw.trimStart()
+        if (trimmed.isEmpty()) return "+34 "
+        if (trimmed.startsWith("+") && !trimmed.startsWith("+34")) {
+            return trimmed
+        }
+        val compact = trimmed.replace(Regex("[^+\\d]"), "")
+        var digits = when {
+            compact.startsWith("+34") -> compact.removePrefix("+34")
+            compact.startsWith("0034") -> compact.removePrefix("0034")
+            else -> compact
+        }.filter { it.isDigit() }
+        // Strip accidental repeated country prefix right after +34
+        while (digits.startsWith("0034") || (digits.startsWith("34") && digits.length >= 11)) {
+            digits = if (digits.startsWith("0034")) {
+                digits.removePrefix("0034")
+            } else {
+                digits.removePrefix("34")
+            }
+        }
+        digits = digits.take(12)
+        return if (digits.isEmpty()) "+34 " else "+34 $digits"
+    }
+
+    fun isValidOptionalSpanishPhone(rawPhone: String): Boolean {
+        val normalized = normalizeSpanishPhoneInput(rawPhone).trim()
+        if (normalized == "+34" || normalized.isEmpty()) return true
+        val digitsAfterPrefix = normalized.removePrefix("+34").filter { it.isDigit() }
+        if (normalized.startsWith("+34")) {
+            return digitsAfterPrefix.length in 9..12
+        }
+        return normalized.filter { it.isDigit() }.length in 8..15
+    }
+
+    private val SIMPLE_EMAIL_REGEX = Regex("^[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}$")
+
+    fun validateRegistrationForm(
+        fullName: String,
+        email: String,
+        password: String,
+        phone: String,
+        city: String,
+        postalCode: String
+    ): RegistrationValidationError? {
+        val cleanName = fullName.trim()
+        val cleanEmail = email.trim()
+        val cleanCity = city.trim()
+        val cleanPostal = postalCode.trim()
+        return when {
+            cleanName.isBlank() || cleanEmail.isBlank() || password.isBlank() ->
+                RegistrationValidationError.MISSING_FIELDS
+            !SIMPLE_EMAIL_REGEX.matches(cleanEmail) ->
+                RegistrationValidationError.INVALID_EMAIL
+            password.length < 6 ->
+                RegistrationValidationError.WEAK_PASSWORD
+            cleanCity.length < 2 ->
+                RegistrationValidationError.INVALID_CITY
+            !isValidSpanishPostalCode(cleanPostal) ->
+                RegistrationValidationError.INVALID_POSTAL_CODE
+            !isValidOptionalSpanishPhone(phone) ->
+                RegistrationValidationError.INVALID_PHONE
+            else -> null
+        }
+    }
+
     fun calculateDistanceKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
         val r = 6371.0
         val dLat = Math.toRadians(lat2 - lat1)

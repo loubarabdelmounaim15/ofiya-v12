@@ -14,6 +14,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.installations.FirebaseInstallationsException
@@ -285,6 +287,20 @@ object NotificationCenter {
         )
 
         try {
+            val gmsAvailable = runCatching {
+                GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(appContext) == ConnectionResult.SUCCESS
+            }.getOrDefault(false)
+            if (!gmsAvailable) {
+                fcmTokenRequestInFlight.set(false)
+                Log.i("NotificationCenter", "Google Play Services unavailable; skipping FCM registration gracefully.")
+                _fcmDiagnostics.value = _fcmDiagnostics.value.copy(
+                    state = FcmTokenState.PLAY_SERVICES_MISSING,
+                    lastErrorCode = null,
+                    lastUpdatedMillis = System.currentTimeMillis()
+                )
+                return
+            }
+
             val app = ensureFirebaseApp(appContext)
             val opts = app?.options
             if (app == null || !hasValidFirebaseOptions(opts)) {

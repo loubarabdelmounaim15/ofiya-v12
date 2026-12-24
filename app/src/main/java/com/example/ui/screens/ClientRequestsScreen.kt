@@ -300,7 +300,8 @@ fun ClientRequestsScreen(
                                 }
                                 context.startActivity(Intent.createChooser(share, strings.shareQuotePdfBtn))
                             } catch (e: Exception) {
-                                Toast.makeText(context, e.localizedMessage ?: strings.errorGenericLoad, Toast.LENGTH_SHORT).show()
+                                android.util.Log.w("ClientRequestsScreen", "PDF share failed: ${e.message}")
+                                Toast.makeText(context, strings.errorGenericLoad, Toast.LENGTH_SHORT).show()
                             }
                         },
                         onLeaveReview = { reviewDialogRequest = req },

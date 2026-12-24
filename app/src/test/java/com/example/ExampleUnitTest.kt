@@ -4,6 +4,7 @@ import com.example.auth.GoogleAuthHelper
 import com.example.data.EuCountries
 import com.example.data.OfflineCacheStore
 import com.example.data.SpainData
+import com.example.data.SpainData.RegistrationValidationError
 import com.example.data.SupabaseOfiYaRepository
 import com.example.data.TradeCatalog
 import com.example.localization.AppLanguage
@@ -12,6 +13,7 @@ import com.example.localization.EnglishStrings
 import com.example.localization.FrenchStrings
 import com.example.localization.SpanishStrings
 import com.example.localization.TranslationStrings
+import com.example.localization.resolveAppLanguage
 import com.example.model.ChatMessage
 import com.example.model.CraftType
 import com.example.model.Craftsman
@@ -52,8 +54,8 @@ import org.junit.Test
 class ExampleUnitTest {
     @Test
     fun testApkVersionBump() {
-        assertEquals(14, BuildConfig.VERSION_CODE)
-        assertEquals("1.12.0", BuildConfig.VERSION_NAME)
+        assertEquals(15, BuildConfig.VERSION_CODE)
+        assertEquals("1.13.0", BuildConfig.VERSION_NAME)
         assertEquals("com.aistudio.ofiya.kxmpzq", BuildConfig.APPLICATION_ID)
     }
 
@@ -864,7 +866,7 @@ class ExampleUnitTest {
         assertTrue(raw.contains("apksigner"))
         assertTrue(raw.contains("google-services.json"))
         assertTrue(raw.contains("737874273671-vpdeg9b6jv5ehb0tujhq3u1g9n5a1l0t.apps.googleusercontent.com"))
-        assertTrue(raw.contains("v1.12.0"))
+        assertTrue(raw.contains("v1.13.0"))
         assertFalse("CI must never generate a throwaway keystore", raw.contains("keytool -genkeypair"))
         assertFalse("CI must not rely on evictable keystore cache", raw.contains("ofiya-debug-keystore"))
 
@@ -1773,5 +1775,186 @@ class ExampleUnitTest {
         assertFalse(SpanishStrings.fcmDiagnosticsTitle == EnglishStrings.fcmDiagnosticsTitle)
         assertFalse(SpanishStrings.supportMyTicketsTitle == FrenchStrings.supportMyTicketsTitle)
         assertFalse(SpanishStrings.mapOpenLocationSettingsBtn == CatalanStrings.mapOpenLocationSettingsBtn)
+    }
+
+    @Test
+    fun testGoogleAuthFallbackDecisionLogic() {
+        assertEquals(
+            GoogleAuthHelper.GoogleAuthNextStep.LAUNCH_BROWSER_OAUTH,
+            GoogleAuthHelper.decideInitialGoogleStep(isPlayServicesAvailable = false)
+        )
+        assertEquals(
+            GoogleAuthHelper.GoogleAuthNextStep.USE_CREDENTIAL_MANAGER,
+            GoogleAuthHelper.decideInitialGoogleStep(isPlayServicesAvailable = true)
+        )
+
+        val cancelKind = GoogleAuthHelper.classifyCredentialException(
+            exceptionClassName = "GetCredentialCancellationException",
+            exceptionType = "android.credentials.GetCredentialException.TYPE_USER_CANCELED",
+            message = "activity is cancelled by the user."
+        )
+        assertEquals(GoogleAuthHelper.GoogleCredentialFailureKind.CANCELLATION, cancelKind)
+
+        val noCredKind = GoogleAuthHelper.classifyCredentialException(
+            exceptionClassName = "NoCredentialException",
+            exceptionType = "TYPE_NO_CREDENTIAL",
+            message = "No credentials available"
+        )
+        assertEquals(GoogleAuthHelper.GoogleCredentialFailureKind.NO_CREDENTIAL, noCredKind)
+
+        val gmsKind = GoogleAuthHelper.classifyCredentialException(
+            exceptionClassName = "ApiException",
+            exceptionType = null,
+            message = "Google Play Services SERVICE_VERSION_UPDATE_REQUIRED"
+        )
+        assertEquals(GoogleAuthHelper.GoogleCredentialFailureKind.PLAY_SERVICES_UNAVAILABLE, gmsKind)
+
+        val otherKind = GoogleAuthHelper.classifyCredentialException(
+            exceptionClassName = "IllegalStateException",
+            exceptionType = null,
+            message = "Unexpected failure"
+        )
+        assertEquals(GoogleAuthHelper.GoogleCredentialFailureKind.OTHER_ERROR, otherKind)
+
+        // First failure/cancel must auto-fallback to browser OAuth without showing error
+        assertEquals(
+            GoogleAuthHelper.GoogleAuthNextStep.LAUNCH_BROWSER_OAUTH,
+            GoogleAuthHelper.decideAfterCredentialResult(
+                succeeded = false,
+                failureKind = cancelKind,
+                alreadyUsedBrowserFallback = false
+            )
+        )
+        // Fallback-once guard: if browser fallback already used, show calm error (no loop)
+        assertEquals(
+            GoogleAuthHelper.GoogleAuthNextStep.SHOW_ERROR,
+            GoogleAuthHelper.decideAfterCredentialResult(
+                succeeded = false,
+                failureKind = cancelKind,
+                alreadyUsedBrowserFallback = true
+            )
+        )
+        // Success completes cleanly with no fallback
+        assertEquals(
+            GoogleAuthHelper.GoogleAuthNextStep.DONE,
+            GoogleAuthHelper.decideAfterCredentialResult(
+                succeeded = true,
+                failureKind = null,
+                alreadyUsedBrowserFallback = false
+            )
+        )
+        assertEquals(
+            GoogleAuthHelper.GoogleAuthNextStep.DONE,
+            GoogleAuthHelper.decideAfterBrowserOAuthResult(succeeded = true)
+        )
+        assertEquals(
+            GoogleAuthHelper.GoogleAuthNextStep.SHOW_ERROR,
+            GoogleAuthHelper.decideAfterBrowserOAuthResult(succeeded = false)
+        )
+    }
+
+    @Test
+    fun testUserFacingAuthAndFcmStringsHaveNoTechnicalJargon() {
+        val locales = listOf(SpanishStrings, CatalanStrings, EnglishStrings, FrenchStrings)
+        locales.forEach { s ->
+            val messages = listOf(
+                s.errorGoogleUnavailable,
+                s.errorGoogleNoAccount,
+                s.errorGoogleClientIdMissing,
+                s.errorGoogleProviderDisabled,
+                s.errorGoogleDeveloperConfig,
+                s.errorGoogleCancelled,
+                s.errorGoogleNonceMismatch,
+                s.errorGoogleTimeout,
+                s.fcmStateIdle,
+                s.fcmStateFetching,
+                s.fcmStateReady,
+                s.fcmStatePlayServicesMissing,
+                s.fcmStateConfigError,
+                s.fcmStateNetworkError,
+                s.fcmStateUnavailable,
+                s.errorCityRequired,
+                s.errorInvalidPhone
+            )
+            messages.forEach { msg ->
+                assertTrue("Expected non-blank user message", msg.isNotBlank())
+                assertFalse(
+                    "User-facing message must not contain technical jargon: '$msg'",
+                    GoogleAuthHelper.containsTechnicalJargon(msg)
+                )
+            }
+        }
+    }
+
+    @Test
+    fun testSpanishDefaultLocaleResolution() {
+        // First launch / blank / unknown must ALWAYS resolve to Spanish regardless of device locale
+        assertEquals(AppLanguage.ES, resolveAppLanguage(savedLanguageCode = null, deviceLocaleTag = "en-US"))
+        assertEquals(AppLanguage.ES, resolveAppLanguage(savedLanguageCode = "", deviceLocaleTag = "fr-FR"))
+        assertEquals(AppLanguage.ES, resolveAppLanguage(savedLanguageCode = "   ", deviceLocaleTag = "ca-ES"))
+        assertEquals(AppLanguage.ES, resolveAppLanguage(savedLanguageCode = "unknown", deviceLocaleTag = "en-GB"))
+
+        // Explicit user-saved preference is honored regardless of device locale
+        assertEquals(AppLanguage.EN, resolveAppLanguage(savedLanguageCode = "en", deviceLocaleTag = "es-ES"))
+        assertEquals(AppLanguage.FR, resolveAppLanguage(savedLanguageCode = "fr", deviceLocaleTag = "es-ES"))
+        assertEquals(AppLanguage.CA, resolveAppLanguage(savedLanguageCode = "ca", deviceLocaleTag = "en-US"))
+        assertEquals(AppLanguage.ES, resolveAppLanguage(savedLanguageCode = "es", deviceLocaleTag = "en-US"))
+    }
+
+    @Test
+    fun testRegistrationValidationAndSpanishPhoneNormalization() {
+        assertEquals("+34 ", SpainData.normalizeSpanishPhoneInput(""))
+        assertEquals("+34 612345678", SpainData.normalizeSpanishPhoneInput("+34 +34 612345678"))
+        assertEquals("+34 612345678", SpainData.normalizeSpanishPhoneInput("+34 0034 612345678"))
+        assertEquals("+34 612345678", SpainData.normalizeSpanishPhoneInput("612345678"))
+        assertEquals("+33612345678", SpainData.normalizeSpanishPhoneInput("+33612345678"))
+
+        assertEquals(
+            RegistrationValidationError.MISSING_FIELDS,
+            SpainData.validateRegistrationForm("", "a@b.es", "123456", "+34 ", "Madrid", "28001")
+        )
+        assertEquals(
+            RegistrationValidationError.INVALID_EMAIL,
+            SpainData.validateRegistrationForm("Ana", "bad", "123456", "+34 ", "Madrid", "28001")
+        )
+        assertEquals(
+            RegistrationValidationError.WEAK_PASSWORD,
+            SpainData.validateRegistrationForm("Ana", "a@b.es", "123", "+34 ", "Madrid", "28001")
+        )
+        assertEquals(
+            RegistrationValidationError.INVALID_CITY,
+            SpainData.validateRegistrationForm("Ana", "a@b.es", "123456", "+34 ", "M", "28001")
+        )
+        assertEquals(
+            RegistrationValidationError.INVALID_POSTAL_CODE,
+            SpainData.validateRegistrationForm("Ana", "a@b.es", "123456", "+34 ", "Madrid", "280")
+        )
+        assertEquals(
+            RegistrationValidationError.INVALID_PHONE,
+            SpainData.validateRegistrationForm("Ana", "a@b.es", "123456", "+34 612", "Madrid", "28001")
+        )
+        // Optional blank phone is valid
+        assertNull(
+            SpainData.validateRegistrationForm("Ana", "a@b.es", "123456", "+34 ", "Madrid", "28001")
+        )
+        assertNull(
+            SpainData.validateRegistrationForm("Ana", "a@b.es", "123456", "+34 612345678", "Madrid", "28001")
+        )
+    }
+
+    @Test
+    fun testV1130StringsCompletenessAndParity() {
+        listOf(SpanishStrings, CatalanStrings, EnglishStrings, FrenchStrings).forEach { s ->
+            assertTrue(s.errorCityRequired.isNotBlank())
+            assertTrue(s.errorInvalidPhone.isNotBlank())
+            assertTrue(s.releaseNotesV1130.contains("1.13.0"))
+            assertTrue(s.releaseNotesV1130.contains("15"))
+        }
+        assertEquals("Nombre completo", SpanishStrings.fullNameLabel)
+        assertEquals("Correo electrónico", SpanishStrings.emailLabel)
+        assertEquals("Contraseña", SpanishStrings.passwordLabel)
+        assertEquals("Teléfono", SpanishStrings.phoneLabel)
+        assertEquals("Ciudad", SpanishStrings.cityLabel)
+        assertEquals("Código postal", SpanishStrings.postalCodeLabel)
     }
 }

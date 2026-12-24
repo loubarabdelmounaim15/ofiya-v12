@@ -205,7 +205,7 @@ fun AdminV23QueuesScreen(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("${strings.errorGenericLoad}: $err", color = StatusError, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    Text(strings.errorGenericLoad, color = StatusError, fontSize = 12.sp, modifier = Modifier.weight(1f))
                     TextButton(onClick = { loadTab(selectedTab) }) {
                         Text(strings.retryBtn, color = AmberPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }

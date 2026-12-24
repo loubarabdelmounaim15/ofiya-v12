@@ -230,8 +230,7 @@ fun NotificationsScreen(
                                     color = if (hasNotificationPermission) StatusSuccess else StatusError
                                 )
                                 Text(
-                                    text = "• $tokenStateLabel" +
-                                        if (!fcmDiagnostics.lastErrorCode.isNullOrBlank()) " (${fcmDiagnostics.lastErrorCode})" else "",
+                                    text = "• $tokenStateLabel",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = statusColor

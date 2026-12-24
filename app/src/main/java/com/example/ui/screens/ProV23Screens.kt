@@ -236,7 +236,7 @@ fun ProV23HubScreen(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("${strings.errorGenericLoad}: $err", color = StatusError, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    Text(strings.errorGenericLoad, color = StatusError, fontSize = 12.sp, modifier = Modifier.weight(1f))
                     if (selectedTab != "verify" && selectedTab != "pdf") {
                         TextButton(onClick = { loadTab(selectedTab) }) {
                             Text(strings.retryBtn, color = AmberPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -629,7 +629,8 @@ fun ProV23HubScreen(
                                                 }
                                                 context.startActivity(Intent.createChooser(share, strings.pdfExportTab))
                                             } catch (e: Exception) {
-                                                Toast.makeText(context, e.localizedMessage ?: strings.errorGenericLoad, Toast.LENGTH_SHORT).show()
+                                                android.util.Log.w("ProV23Screens", "PDF export failed: ${e.message}")
+                                                Toast.makeText(context, strings.errorGenericLoad, Toast.LENGTH_SHORT).show()
                                             }
                                         },
                                         colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),

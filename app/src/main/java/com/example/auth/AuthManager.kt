@@ -17,14 +17,19 @@ import androidx.credentials.exceptions.GetCredentialCustomException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
+import com.example.auth.GoogleAuthHelper.GoogleAuthNextStep
+import com.example.auth.GoogleAuthHelper.GoogleCredentialFailureKind
 import com.example.auth.GoogleAuthHelper.OAuthCallbackResult
 import com.example.data.SpainData
 import com.example.localization.AppLanguage
+import com.example.localization.resolveAppLanguage
 import com.example.model.UserAccount
 import com.example.notifications.NotificationCenter
 import com.example.supabase.SupabaseClient
 import com.example.supabase.SupabaseConfig
 import com.example.supabase.SupabaseHttpResult
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -68,6 +73,13 @@ enum class AuthErrorKey {
     UNKNOWN
 }
 
+sealed class GoogleSignInOutcome {
+    data class Success(val user: UserAccount) : GoogleSignInOutcome()
+    data object FallbackToBrowser : GoogleSignInOutcome()
+    data object CancelledByCaller : GoogleSignInOutcome()
+    data class Failed(val errorKey: AuthErrorKey) : GoogleSignInOutcome()
+}
+
 class SessionTokenStore(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences("ofiya_prefs", Context.MODE_PRIVATE)
@@ -94,8 +106,10 @@ class SessionTokenStore(context: Context) {
             prefs.edit().putBoolean(KEY_ONBOARDING, value).apply()
         }
 
+    fun getSavedLanguageCode(): String? = prefs.getString(KEY_LANGUAGE, null)
+
     var languageCode: String
-        get() = prefs.getString(KEY_LANGUAGE, AppLanguage.ES.code) ?: AppLanguage.ES.code
+        get() = resolveAppLanguage(getSavedLanguageCode()).code
         set(value) {
             prefs.edit().putString(KEY_LANGUAGE, value).apply()
         }
@@ -231,7 +245,7 @@ class AuthManager(
     val currentUser: StateFlow<UserAccount?> = _currentUser.asStateFlow()
 
     private val _currentLanguage = MutableStateFlow(
-        AppLanguage.entries.firstOrNull { it.code == tokenStore.languageCode } ?: AppLanguage.ES
+        resolveAppLanguage(tokenStore.getSavedLanguageCode())
     )
     val currentLanguage: StateFlow<AppLanguage> = _currentLanguage.asStateFlow()
 
@@ -257,9 +271,17 @@ class AuthManager(
     }
 
     fun setAuthErrorDetail(key: AuthErrorKey, detail: String?) {
+        // Technical details are strictly for internal Logcat diagnostics — never exposed in UI.
+        if (!detail.isNullOrBlank()) {
+            Log.w("AuthManager", "Auth error [$key]: ${GoogleAuthHelper.scrubSensitiveTokens(detail).take(240)}")
+        }
         _authError.value = key
-        _authErrorDetail.value = detail?.let { GoogleAuthHelper.scrubSensitiveTokens(it).take(240) }
+        _authErrorDetail.value = null
     }
+
+    fun isGooglePlayServicesAvailable(): Boolean = runCatching {
+        GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
+    }.getOrDefault(false)
 
     fun completeOnboarding() {
         tokenStore.hasSeenOnboarding = true
@@ -443,21 +465,39 @@ class AuthManager(
     suspend fun signInWithGoogle(
         activity: Activity,
         role: String = "client",
-        clearStateFirst: Boolean = false
-    ): Result<UserAccount> {
+        clearStateFirst: Boolean = false,
+        allowBrowserFallback: Boolean = true
+    ): GoogleSignInOutcome {
         clearAuthFeedback()
         if (!SupabaseConfig.isConfigured) {
             setAuthErrorDetail(AuthErrorKey.SUPABASE_NOT_CONFIGURED, "Supabase anon key missing")
-            return Result.failure(IllegalStateException("supabase_not_configured"))
+            return GoogleSignInOutcome.Failed(AuthErrorKey.SUPABASE_NOT_CONFIGURED)
+        }
+
+        // Check Play Services first (e.g., Huawei / stripped ROMs): skip straight to browser OAuth.
+        if (GoogleAuthHelper.decideInitialGoogleStep(isGooglePlayServicesAvailable()) ==
+            GoogleAuthNextStep.LAUNCH_BROWSER_OAUTH
+        ) {
+            Log.i("AuthManager", "Google Play Services unavailable; routing directly to browser OAuth.")
+            return if (allowBrowserFallback) {
+                clearAuthFeedback()
+                GoogleSignInOutcome.FallbackToBrowser
+            } else {
+                setAuthErrorDetail(AuthErrorKey.GOOGLE_UNAVAILABLE, "Play Services unavailable and fallback disabled")
+                GoogleSignInOutcome.Failed(AuthErrorKey.GOOGLE_UNAVAILABLE)
+            }
         }
 
         val serverClientId = SupabaseConfig.resolveGoogleWebClientId(context).trim()
         if (!GoogleAuthHelper.isValidGoogleWebClientId(serverClientId)) {
-            setAuthErrorDetail(
-                AuthErrorKey.GOOGLE_CLIENT_ID_MISSING,
-                "Invalid GOOGLE_WEB_CLIENT_ID format"
-            )
-            return Result.failure(IllegalStateException("google_client_id_missing"))
+            Log.w("AuthManager", "Invalid GOOGLE_WEB_CLIENT_ID format; checking browser fallback.")
+            return if (allowBrowserFallback) {
+                clearAuthFeedback()
+                GoogleSignInOutcome.FallbackToBrowser
+            } else {
+                setAuthErrorDetail(AuthErrorKey.GOOGLE_CLIENT_ID_MISSING, "Invalid GOOGLE_WEB_CLIENT_ID format")
+                GoogleSignInOutcome.Failed(AuthErrorKey.GOOGLE_CLIENT_ID_MISSING)
+            }
         }
 
         val safeRole = if (role == "craftsman") "craftsman" else "client"
@@ -508,8 +548,19 @@ class AuthManager(
                     credentialManager.getCredential(activity, fallbackReq)
                 }
             } ?: run {
-                setAuthErrorDetail(AuthErrorKey.TIMEOUT, "Timeout [credential_manager]: >35s")
-                return Result.failure(IllegalStateException("timeout"))
+                Log.w("AuthManager", "Timeout [credential_manager]: >35s")
+                return if (GoogleAuthHelper.decideAfterCredentialResult(
+                        succeeded = false,
+                        failureKind = GoogleCredentialFailureKind.OTHER_ERROR,
+                        alreadyUsedBrowserFallback = !allowBrowserFallback
+                    ) == GoogleAuthNextStep.LAUNCH_BROWSER_OAUTH
+                ) {
+                    clearAuthFeedback()
+                    GoogleSignInOutcome.FallbackToBrowser
+                } else {
+                    setAuthErrorDetail(AuthErrorKey.TIMEOUT, "Timeout [credential_manager]: >35s")
+                    GoogleSignInOutcome.Failed(AuthErrorKey.TIMEOUT)
+                }
             }
 
             val idToken = try {
@@ -522,24 +573,28 @@ class AuthManager(
             }
 
             if (idToken.isBlank()) {
-                setAuthErrorDetail(
-                    AuthErrorKey.GOOGLE_UNAVAILABLE,
-                    GoogleAuthHelper.formatDetailedAuthError(
-                        exceptionType = result.credential.type,
-                        errorCode = "empty_id_token",
-                        detail = "Google returned empty id_token"
-                    )
-                )
-                return Result.failure(IllegalStateException("empty_google_token"))
+                Log.w("AuthManager", "Google returned empty id_token (type=${result.credential.type})")
+                return if (GoogleAuthHelper.decideAfterCredentialResult(
+                        succeeded = false,
+                        failureKind = GoogleCredentialFailureKind.OTHER_ERROR,
+                        alreadyUsedBrowserFallback = !allowBrowserFallback
+                    ) == GoogleAuthNextStep.LAUNCH_BROWSER_OAUTH
+                ) {
+                    clearAuthFeedback()
+                    GoogleSignInOutcome.FallbackToBrowser
+                } else {
+                    setAuthErrorDetail(AuthErrorKey.GOOGLE_UNAVAILABLE, "Google returned empty id_token")
+                    GoogleSignInOutcome.Failed(AuthErrorKey.GOOGLE_UNAVAILABLE)
+                }
             }
 
             val res = withTimeoutOrNull(AUTH_TIMEOUT_MS) {
                 supabaseClient.authSignInWithGoogleIdToken(idToken, rawNonce = noncePair.rawNonce)
             } ?: run {
                 setAuthErrorDetail(AuthErrorKey.TIMEOUT, "Timeout [supabase_google_exchange]: >35s")
-                return Result.failure(IllegalStateException("timeout"))
+                return GoogleSignInOutcome.Failed(AuthErrorKey.TIMEOUT)
             }
-            handleAuthHttpResponse(
+            val authResult = handleAuthHttpResponse(
                 res = res,
                 fallbackRole = safeRole,
                 fallbackName = "Usuario OfiYa",
@@ -550,28 +605,48 @@ class AuthManager(
                 craft = "plumber",
                 hourlyRate = 35.0
             )
+            val user = authResult.getOrNull()
+            if (authResult.isSuccess && user != null) {
+                GoogleSignInOutcome.Success(user)
+            } else {
+                val mappedKey = _authError.value
+                val shouldBrowserRetry = allowBrowserFallback &&
+                    (mappedKey == AuthErrorKey.GOOGLE_NONCE_MISMATCH ||
+                        mappedKey == AuthErrorKey.GOOGLE_DEVELOPER_ERROR)
+                if (shouldBrowserRetry) {
+                    Log.i("AuthManager", "ID token exchange hit $mappedKey; falling back to browser PKCE OAuth.")
+                    clearAuthFeedback()
+                    GoogleSignInOutcome.FallbackToBrowser
+                } else {
+                    GoogleSignInOutcome.Failed(mappedKey)
+                }
+            }
         } catch (ce: CancellationException) {
-            setAuthErrorDetail(AuthErrorKey.GOOGLE_CANCELLED, "Cancelled")
+            Log.i("AuthManager", "Google sign-in coroutine cancelled by caller")
             throw ce
         } catch (e: GetCredentialCancellationException) {
-            val detail = GoogleAuthHelper.formatDetailedAuthError(e.javaClass.simpleName, e.type, e.message)
-            Log.i("AuthManager", "Google sign-in cancelled: $detail")
-            setAuthErrorDetail(AuthErrorKey.GOOGLE_CANCELLED, detail)
-            Result.failure(e)
+            handleCredentialManagerFailure(
+                exception = e,
+                exceptionType = e.type,
+                fallbackErrorKey = AuthErrorKey.GOOGLE_CANCELLED,
+                allowBrowserFallback = allowBrowserFallback
+            )
         } catch (e: NoCredentialException) {
-            val detail = GoogleAuthHelper.formatDetailedAuthError(e.javaClass.simpleName, e.type, e.message)
-            Log.w("AuthManager", "No Google credentials found: $detail", e)
-            setAuthErrorDetail(AuthErrorKey.GOOGLE_NO_ACCOUNT, detail)
-            Result.failure(e)
+            handleCredentialManagerFailure(
+                exception = e,
+                exceptionType = e.type,
+                fallbackErrorKey = AuthErrorKey.GOOGLE_NO_ACCOUNT,
+                allowBrowserFallback = allowBrowserFallback
+            )
         } catch (e: GoogleIdTokenParsingException) {
-            val detail = GoogleAuthHelper.formatDetailedAuthError(e.javaClass.simpleName, "parse_error", e.message)
-            Log.w("AuthManager", "Google ID token parse error: $detail", e)
-            setAuthErrorDetail(AuthErrorKey.GOOGLE_UNAVAILABLE, detail)
-            Result.failure(e)
+            handleCredentialManagerFailure(
+                exception = e,
+                exceptionType = "parse_error",
+                fallbackErrorKey = AuthErrorKey.GOOGLE_UNAVAILABLE,
+                allowBrowserFallback = allowBrowserFallback
+            )
         } catch (e: GetCredentialException) {
             val rawMsg = e.message.orEmpty()
-            val detail = GoogleAuthHelper.formatDetailedAuthError(e.javaClass.simpleName, e.type, rawMsg)
-            Log.w("AuthManager", "Google GetCredentialException: $detail", e)
             val key = if (GoogleAuthHelper.isDeveloperConsoleMisconfig(rawMsg) ||
                 GoogleAuthHelper.isDeveloperConsoleMisconfig(e.type)
             ) {
@@ -579,21 +654,58 @@ class AuthManager(
             } else {
                 AuthErrorKey.GOOGLE_UNAVAILABLE
             }
-            setAuthErrorDetail(key, detail)
-            Result.failure(e)
+            handleCredentialManagerFailure(
+                exception = e,
+                exceptionType = e.type,
+                fallbackErrorKey = key,
+                allowBrowserFallback = allowBrowserFallback
+            )
         } catch (e: Exception) {
             val rawMsg = e.message.orEmpty()
-            val detail = GoogleAuthHelper.formatDetailedAuthError(e.javaClass.simpleName, null, rawMsg)
-            Log.w("AuthManager", "Google sign-in unexpected failure: $detail", e)
             val key = if (GoogleAuthHelper.isDeveloperConsoleMisconfig(rawMsg)) {
                 AuthErrorKey.GOOGLE_DEVELOPER_ERROR
             } else {
                 AuthErrorKey.GOOGLE_UNAVAILABLE
             }
-            setAuthErrorDetail(key, detail)
-            Result.failure(e)
+            handleCredentialManagerFailure(
+                exception = e,
+                exceptionType = null,
+                fallbackErrorKey = key,
+                allowBrowserFallback = allowBrowserFallback
+            )
         } finally {
             _isLoading.value = false
+        }
+    }
+
+    private fun handleCredentialManagerFailure(
+        exception: Exception,
+        exceptionType: String?,
+        fallbackErrorKey: AuthErrorKey,
+        allowBrowserFallback: Boolean
+    ): GoogleSignInOutcome {
+        val detail = GoogleAuthHelper.formatDetailedAuthError(
+            exceptionType = exception.javaClass.simpleName,
+            errorCode = exceptionType,
+            detail = exception.message
+        )
+        val kind = GoogleAuthHelper.classifyCredentialException(
+            exceptionClassName = exception.javaClass.simpleName,
+            exceptionType = exceptionType,
+            message = exception.message
+        )
+        val next = GoogleAuthHelper.decideAfterCredentialResult(
+            succeeded = false,
+            failureKind = kind,
+            alreadyUsedBrowserFallback = !allowBrowserFallback
+        )
+        return if (next == GoogleAuthNextStep.LAUNCH_BROWSER_OAUTH) {
+            Log.i("AuthManager", "Credential Manager $kind ($detail); auto-falling back to browser OAuth.")
+            clearAuthFeedback()
+            GoogleSignInOutcome.FallbackToBrowser
+        } else {
+            setAuthErrorDetail(fallbackErrorKey, detail)
+            GoogleSignInOutcome.Failed(fallbackErrorKey)
         }
     }
 

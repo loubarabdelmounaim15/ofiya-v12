@@ -232,6 +232,97 @@ object GoogleAuthHelper {
         )
     }
 
+    enum class GoogleCredentialFailureKind {
+        CANCELLATION,
+        NO_CREDENTIAL,
+        PLAY_SERVICES_UNAVAILABLE,
+        DEVELOPER_MISCONFIG,
+        OTHER_ERROR
+    }
+
+    enum class GoogleAuthNextStep {
+        DONE,
+        USE_CREDENTIAL_MANAGER,
+        LAUNCH_BROWSER_OAUTH,
+        SHOW_ERROR
+    }
+
+    fun decideInitialGoogleStep(isPlayServicesAvailable: Boolean): GoogleAuthNextStep {
+        return if (isPlayServicesAvailable) {
+            GoogleAuthNextStep.USE_CREDENTIAL_MANAGER
+        } else {
+            GoogleAuthNextStep.LAUNCH_BROWSER_OAUTH
+        }
+    }
+
+    fun decideAfterCredentialResult(
+        succeeded: Boolean,
+        failureKind: GoogleCredentialFailureKind?,
+        alreadyUsedBrowserFallback: Boolean
+    ): GoogleAuthNextStep {
+        if (succeeded) return GoogleAuthNextStep.DONE
+        if (alreadyUsedBrowserFallback) return GoogleAuthNextStep.SHOW_ERROR
+        return if (failureKind != null) {
+            GoogleAuthNextStep.LAUNCH_BROWSER_OAUTH
+        } else {
+            GoogleAuthNextStep.SHOW_ERROR
+        }
+    }
+
+    fun decideAfterBrowserOAuthResult(succeeded: Boolean): GoogleAuthNextStep {
+        return if (succeeded) GoogleAuthNextStep.DONE else GoogleAuthNextStep.SHOW_ERROR
+    }
+
+    fun classifyCredentialException(
+        exceptionClassName: String?,
+        exceptionType: String?,
+        message: String?
+    ): GoogleCredentialFailureKind {
+        val combined = listOfNotNull(exceptionClassName, exceptionType, message)
+            .joinToString(" ")
+            .lowercase(Locale.ROOT)
+        return when {
+            combined.contains("cancellationexception") ||
+                combined.contains("type_user_canceled") ||
+                combined.contains("user_canceled") ||
+                combined.contains("cancelled") ||
+                combined.contains("canceled") -> GoogleCredentialFailureKind.CANCELLATION
+            combined.contains("nocredentialexception") ||
+                combined.contains("type_no_credential") ||
+                combined.contains("no credential") -> GoogleCredentialFailureKind.NO_CREDENTIAL
+            combined.contains("play services") ||
+                combined.contains("service_missing") ||
+                combined.contains("service_version_update_required") ||
+                combined.contains("service_disabled") ||
+                combined.contains("service_invalid") ||
+                combined.contains("gms") -> GoogleCredentialFailureKind.PLAY_SERVICES_UNAVAILABLE
+            isDeveloperConsoleMisconfig(combined) -> GoogleCredentialFailureKind.DEVELOPER_MISCONFIG
+            else -> GoogleCredentialFailureKind.OTHER_ERROR
+        }
+    }
+
+    private val TECHNICAL_JARGON_TOKENS = listOf(
+        "exception",
+        "type_user_canceled",
+        "android.credentials",
+        "bad_config",
+        "sha-1",
+        "sha1",
+        "oauth",
+        "nonce",
+        "supabase",
+        "stacktrace",
+        "technical detail",
+        "detalle técnico",
+        "http 4",
+        "http 5"
+    )
+
+    fun containsTechnicalJargon(userMessage: String): Boolean {
+        val lower = userMessage.lowercase(Locale.ROOT)
+        return TECHNICAL_JARGON_TOKENS.any { lower.contains(it) }
+    }
+
     private fun parseQueryParams(raw: String): Map<String, String> {
         if (raw.isBlank()) return emptyMap()
         val out = linkedMapOf<String, String>()

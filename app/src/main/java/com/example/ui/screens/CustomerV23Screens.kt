@@ -230,7 +230,7 @@ fun CustomerV23HubScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${strings.errorGenericLoad}: $err",
+                        text = strings.errorGenericLoad,
                         color = StatusError,
                         fontSize = 12.sp,
                         modifier = Modifier.weight(1f)

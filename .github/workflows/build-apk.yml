@@ -163,7 +163,7 @@ jobs:
           fi
           sha256sum OfiYa.apk | tee OfiYa.apk.sha256
           {
-            echo "### OfiYa v1.12.0 APK"
+            echo "### OfiYa v1.13.0 APK"
             echo "- Verified APK SHA-1: \`$EXPECTED_SHA1\`"
             echo "- Verified APK SHA-256: \`$EXPECTED_SHA256\`"
             echo '```'
@@ -174,17 +174,17 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OfiYa-v1.12.0-APK
+          name: OfiYa-v1.13.0-APK
           path: |
             OfiYa.apk
             OfiYa.apk.sha256
 
-      - name: Publish or update GitHub Release v1.12.0
+      - name: Publish or update GitHub Release v1.13.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v1.12.0 >/dev/null 2>&1 || \
-            gh release create v1.12.0 \
-              --title "OfiYa v1.12.0" \
-              --notes "OfiYa 1.12.0 (versionCode 14). Auth timeout/cancel hardening, FCM diagnostics + backoff + logout cleanup, full support tickets with categories/photos/offline queue/replies, GPS & smart map clustering. Installs over v1.11.0 with permanent keystore."
-          gh release upload v1.12.0 OfiYa.apk OfiYa.apk.sha256 --clobber
+          gh release view v1.13.0 >/dev/null 2>&1 || \
+            gh release create v1.13.0 \
+              --title "OfiYa v1.13.0" \
+              --notes "OfiYa 1.13.0 (versionCode 15). Automatic Google browser OAuth fallback for Huawei/non-GMS devices, strict Spanish default regardless of device locale, registration form layout/validation polish, friendly jargon-free errors, and graceful FCM guard. Installs over v1.12.0 with permanent keystore."
+          gh release upload v1.13.0 OfiYa.apk OfiYa.apk.sha256 --clobber

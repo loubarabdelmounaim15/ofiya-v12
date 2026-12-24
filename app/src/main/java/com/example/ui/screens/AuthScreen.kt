@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -55,7 +56,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.auth.AuthErrorKey
 import com.example.auth.findActivity
+import com.example.data.SpainData.RegistrationValidationError
 import com.example.data.SpainData
 import com.example.localization.AppLanguage
 import com.example.localization.LocalLanguage
@@ -159,18 +160,6 @@ fun AuthScreen(
         AuthErrorKey.UNKNOWN -> strings.errorGenericLoad
     }
     val displayedError = localError ?: serverErrorText
-    val isGoogleRelatedError = localError == null && authError in setOf(
-        AuthErrorKey.GOOGLE_UNAVAILABLE,
-        AuthErrorKey.GOOGLE_NO_ACCOUNT,
-        AuthErrorKey.GOOGLE_CLIENT_ID_MISSING,
-        AuthErrorKey.GOOGLE_PROVIDER_DISABLED,
-        AuthErrorKey.GOOGLE_DEVELOPER_ERROR,
-        AuthErrorKey.GOOGLE_CANCELLED,
-        AuthErrorKey.GOOGLE_NONCE_MISMATCH,
-        AuthErrorKey.TIMEOUT,
-        AuthErrorKey.NETWORK,
-        AuthErrorKey.UNKNOWN
-    )
 
     LazyColumn(
         modifier = modifier
@@ -178,6 +167,7 @@ fun AuthScreen(
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .imePadding()
             .padding(horizontal = 20.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -428,34 +418,47 @@ fun AuthScreen(
                     if (isSignUpMode) {
                         OutlinedTextField(
                             value = phone,
-                            onValueChange = { phone = it },
-                            label = { Text(strings.phoneLabel, fontSize = 12.sp) },
+                            onValueChange = {
+                                phone = SpainData.normalizeSpanishPhoneInput(it)
+                                localError = null
+                            },
+                            label = { Text(strings.phoneLabel, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                             singleLine = true,
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("signup_phone_input")
                         )
 
-                        Row(
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             OutlinedTextField(
                                 value = city,
-                                onValueChange = { city = it },
-                                label = { Text(strings.cityLabel, fontSize = 12.sp) },
+                                onValueChange = { city = it; localError = null },
+                                label = { Text(strings.cityLabel, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("signup_city_input")
                             )
                             OutlinedTextField(
                                 value = postalCode,
-                                onValueChange = { if (it.length <= 5) postalCode = it },
-                                label = { Text(strings.postalCodeLabel, fontSize = 12.sp) },
+                                onValueChange = {
+                                    val digits = it.filter { ch -> ch.isDigit() }.take(5)
+                                    postalCode = digits
+                                    localError = null
+                                },
+                                label = { Text(strings.postalCodeLabel, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("signup_postal_input")
                             )
                         }
 
@@ -515,80 +518,13 @@ fun AuthScreen(
                                 .fillMaxWidth()
                                 .testTag("auth_error_card")
                         ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = displayedError,
-                                    fontSize = 12.sp,
-                                    color = StatusError,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                if (localError == null && !authErrorDetail.isNullOrBlank()) {
-                                    Text(
-                                        text = "${strings.authErrorDetailPrefix}: $authErrorDetail",
-                                        fontSize = 11.sp,
-                                        lineHeight = 14.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.testTag("auth_error_detail_text")
-                                    )
-                                }
-                                if (isGoogleRelatedError) {
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        OutlinedButton(
-                                            enabled = !isLoading,
-                                            onClick = {
-                                                val activity = context.findActivity()
-                                                if (activity != null) {
-                                                    localError = null
-                                                    onGoogleSignIn(activity, selectedRole, true)
-                                                }
-                                            },
-                                            modifier = Modifier
-                                                .height(48.dp)
-                                                .testTag("auth_retry_google_button"),
-                                            shape = RoundedCornerShape(10.dp)
-                                        ) {
-                                            Text(
-                                                text = strings.googleRetryBtn,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        Button(
-                                            enabled = !isLoading,
-                                            onClick = {
-                                                val activity = context.findActivity()
-                                                if (activity != null) {
-                                                    localError = null
-                                                    onGoogleBrowserSignIn(activity, selectedRole)
-                                                }
-                                            },
-                                            modifier = Modifier
-                                                .height(48.dp)
-                                                .testTag("google_browser_oauth_button"),
-                                            shape = RoundedCornerShape(10.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = Charcoal900)
-                                        ) {
-                                            Text(
-                                                text = strings.googleBrowserFallbackBtn,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = Color.White,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                            Text(
+                                text = displayedError,
+                                fontSize = 12.sp,
+                                color = StatusError,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(12.dp)
+                            )
                         }
                     }
 
@@ -602,28 +538,44 @@ fun AuthScreen(
                             val cleanPostal = postalCode.trim()
                             val isEmailValid = Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()
                             if (isSignUpMode) {
-                                when {
-                                    cleanName.isBlank() || cleanEmail.isBlank() || password.isBlank() -> {
+                                when (
+                                    SpainData.validateRegistrationForm(
+                                        fullName = cleanName,
+                                        email = cleanEmail,
+                                        password = password,
+                                        phone = cleanPhone,
+                                        city = cleanCity,
+                                        postalCode = cleanPostal
+                                    )
+                                ) {
+                                    RegistrationValidationError.MISSING_FIELDS -> {
                                         localError = strings.errorMissingFields
                                     }
-                                    !isEmailValid -> {
+                                    RegistrationValidationError.INVALID_EMAIL -> {
                                         localError = strings.errorInvalidEmail
                                     }
-                                    password.length < 6 -> {
+                                    RegistrationValidationError.WEAK_PASSWORD -> {
                                         localError = strings.errorWeakPassword
                                     }
-                                    !SpainData.isValidSpanishPostalCode(cleanPostal) -> {
+                                    RegistrationValidationError.INVALID_CITY -> {
+                                        localError = strings.errorCityRequired
+                                    }
+                                    RegistrationValidationError.INVALID_POSTAL_CODE -> {
                                         localError = strings.invalidPostalCodeError
                                     }
-                                    else -> {
+                                    RegistrationValidationError.INVALID_PHONE -> {
+                                        localError = strings.errorInvalidPhone
+                                    }
+                                    null -> {
                                         localError = null
                                         val rate = hourlyRateInput.trim().toDoubleOrNull() ?: 35.0
+                                        val submitPhone = if (cleanPhone == "+34") "" else cleanPhone
                                         onEmailSignUp(
                                             selectedRole,
                                             cleanName,
                                             cleanEmail,
                                             password,
-                                            cleanPhone,
+                                            submitPhone,
                                             cleanCity,
                                             cleanPostal,
                                             selectedCraft,

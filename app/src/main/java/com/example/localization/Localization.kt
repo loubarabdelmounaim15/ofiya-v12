@@ -11,6 +11,19 @@ enum class AppLanguage(val code: String, val displayName: String, val flag: Stri
     CA("ca", "Català", "🏴")
 }
 
+/**
+ * Resolves the active app language from an explicitly persisted user preference.
+ * Device locale is intentionally ignored so first launch always defaults to Spanish.
+ */
+fun resolveAppLanguage(
+    savedLanguageCode: String?,
+    @Suppress("UNUSED_PARAMETER") deviceLocaleTag: String? = null
+): AppLanguage {
+    if (savedLanguageCode.isNullOrBlank()) return AppLanguage.ES
+    val normalized = savedLanguageCode.trim().lowercase(java.util.Locale.ROOT)
+    return AppLanguage.entries.firstOrNull { it.code == normalized } ?: AppLanguage.ES
+}
+
 interface TranslationStrings {
     // App & Branding
     val appName: String
@@ -587,6 +600,11 @@ interface TranslationStrings {
     val mapOpenLocationSettingsBtn: String
     val mapClusterZoomInBtn: String
     val releaseNotesV1120: String
+
+    // V1.13.0 Automatic browser OAuth fallback, Spanish default enforcement, registration polish & friendly errors
+    val errorCityRequired: String
+    val errorInvalidPhone: String
+    val releaseNotesV1130: String
 
     // Common
     val cancel: String
