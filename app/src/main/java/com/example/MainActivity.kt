@@ -191,6 +191,7 @@ fun OfiYaApp(
     val authError by viewModel.authError.collectAsState()
     val authErrorDetail by viewModel.authErrorDetail.collectAsState()
     val authNeedsEmailCheck by viewModel.authInfoNeedsEmailCheck.collectAsState()
+    val isGuestMode by viewModel.isGuestMode.collectAsState()
 
     val isCatalogLoading by viewModel.isCatalogLoading.collectAsState()
     val hasCatalogError by viewModel.hasCatalogError.collectAsState()
@@ -379,6 +380,9 @@ fun OfiYaApp(
                         },
                         onCancelAuth = {
                             viewModel.cancelActiveAuth()
+                        },
+                        onExploreAsGuest = {
+                            viewModel.enterGuestMode()
                         }
                     )
                 }
@@ -617,26 +621,50 @@ fun OfiYaApp(
                                             viewModel.navigateTo(NavRoute.CraftsmanDetail(craftsman.id))
                                         },
                                         onBookServiceClick = { craftsman ->
-                                            viewModel.navigateTo(NavRoute.NewBooking(craftsman.id))
+                                            if (isGuestMode || currentUser == null) {
+                                                viewModel.exitGuestModeToAuth()
+                                            } else {
+                                                viewModel.navigateTo(NavRoute.NewBooking(craftsman.id))
+                                            }
                                         },
                                         onOpenNotifications = {
-                                            viewModel.navigateTo(NavRoute.Notifications)
+                                            if (isGuestMode || currentUser == null) {
+                                                viewModel.exitGuestModeToAuth()
+                                            } else {
+                                                viewModel.navigateTo(NavRoute.Notifications)
+                                            }
                                         },
                                         onOpenMessages = {
-                                            viewModel.navigateTo(NavRoute.Conversations)
+                                            if (isGuestMode || currentUser == null) {
+                                                viewModel.exitGuestModeToAuth()
+                                            } else {
+                                                viewModel.navigateTo(NavRoute.Conversations)
+                                            }
                                         },
                                         onOpenFavourites = {
-                                            viewModel.navigateTo(NavRoute.Favourites)
+                                            if (isGuestMode || currentUser == null) {
+                                                viewModel.exitGuestModeToAuth()
+                                            } else {
+                                                viewModel.navigateTo(NavRoute.Favourites)
+                                            }
                                         },
                                         onOpenTradesDirectory = {
                                             viewModel.navigateTo(NavRoute.TradesDirectory)
                                         },
                                         onOpenCustomerHub = {
-                                            viewModel.navigateTo(NavRoute.CustomerV23Hub)
+                                            if (isGuestMode || currentUser == null) {
+                                                viewModel.exitGuestModeToAuth()
+                                            } else {
+                                                viewModel.navigateTo(NavRoute.CustomerV23Hub)
+                                            }
                                         },
                                         favouriteIds = favouriteIds,
                                         onToggleFavourite = { craftsmanId ->
-                                            viewModel.toggleFavourite(craftsmanId)
+                                            if (isGuestMode || currentUser == null) {
+                                                viewModel.exitGuestModeToAuth()
+                                            } else {
+                                                viewModel.toggleFavourite(craftsmanId)
+                                            }
                                         },
                                         pendingTradeSearch = pendingTradeSearch,
                                         onPendingTradeSearchConsumed = {
@@ -862,6 +890,9 @@ fun OfiYaApp(
                                         },
                                         onSignOut = {
                                             viewModel.signOut()
+                                        },
+                                        onSignOutAllSessions = {
+                                            viewModel.signOutAllSessions()
                                         }
                                     )
                                 }
@@ -894,25 +925,48 @@ fun OfiYaApp(
                     } else {
                         val reviews by viewModel.repository.observeReviewsForCraftsman(detailCraftsman.id)
                             .collectAsState(initial = emptyList())
+                        val hasAcceptedBooking = remember(requests, uid, detailCraftsman.id) {
+                            uid.isNotBlank() && requests.any { req ->
+                                req.clientId == uid &&
+                                    req.craftsmanId == detailCraftsman.id &&
+                                    req.status in setOf("accepted", "in_progress", "completed")
+                            }
+                        }
 
                         CraftsmanProfileScreen(
                             craftsman = detailCraftsman,
                             reviews = reviews,
                             isFavourite = favouriteIds.contains(detailCraftsman.id),
-                            onToggleFavourite = { viewModel.toggleFavourite(detailCraftsman.id) },
+                            isGuest = isGuestMode || currentUser == null,
+                            hasAcceptedBooking = hasAcceptedBooking,
+                            onToggleFavourite = {
+                                if (isGuestMode || currentUser == null) {
+                                    viewModel.exitGuestModeToAuth()
+                                } else {
+                                    viewModel.toggleFavourite(detailCraftsman.id)
+                                }
+                            },
                             onBackClick = { viewModel.navigateBack() },
                             onChatClick = { c ->
-                                viewModel.navigateTo(
-                                    NavRoute.Chat(
-                                        reqId = "direct_${c.id}_${currentUser?.id.orEmpty()}",
-                                        title = c.name,
-                                        phone = c.phone,
-                                        peerId = c.userId.ifBlank { c.id }
+                                if (isGuestMode || currentUser == null) {
+                                    viewModel.exitGuestModeToAuth()
+                                } else {
+                                    viewModel.navigateTo(
+                                        NavRoute.Chat(
+                                            reqId = "direct_${c.id}_${currentUser?.id.orEmpty()}",
+                                            title = c.name,
+                                            phone = if (hasAcceptedBooking) c.phone else "",
+                                            peerId = c.userId.ifBlank { c.id }
+                                        )
                                     )
-                                )
+                                }
                             },
                             onBookServiceClick = { c ->
-                                viewModel.navigateTo(NavRoute.NewBooking(c.id))
+                                if (isGuestMode || currentUser == null) {
+                                    viewModel.exitGuestModeToAuth()
+                                } else {
+                                    viewModel.navigateTo(NavRoute.NewBooking(c.id))
+                                }
                             },
                             onOpenMapClick = {
                                 viewModel.selectTab(1)

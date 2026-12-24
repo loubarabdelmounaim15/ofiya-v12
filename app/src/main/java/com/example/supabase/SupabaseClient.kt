@@ -307,6 +307,22 @@ class SupabaseClient(
         }
     }
 
+    suspend fun authSignOutGlobal(accessToken: String): Boolean = withContext(Dispatchers.IO) {
+        if (!SupabaseConfig.isConfigured || accessToken.isBlank()) return@withContext false
+        return@withContext try {
+            val request = Request.Builder()
+                .url("${SupabaseConfig.SUPABASE_URL}/auth/v1/logout?scope=global")
+                .header("apikey", SupabaseConfig.SUPABASE_ANON_KEY)
+                .header("Authorization", "Bearer $accessToken")
+                .post("{}".toRequestBody(jsonMedia))
+                .build()
+            client.newCall(request).execute().use { it.isSuccessful }
+        } catch (e: Exception) {
+            Log.w("SupabaseClient", "authSignOutGlobal error: ${e.message}")
+            false
+        }
+    }
+
     // --- PostgREST Endpoints (Always sends JWT session when authenticated) ---
 
     suspend fun getResult(
@@ -391,6 +407,50 @@ class SupabaseClient(
             .header("Content-Type", contentType)
             .post(body)
             .build()
+    }
+
+    suspend fun rpcResult(
+        functionName: String,
+        jsonPayload: String = "{}",
+        requireAuth: Boolean = true
+    ): SupabaseHttpResult = executeWithRetry(requireAuth) { headers ->
+        val cleanFn = functionName.trim().trim('/')
+        val url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/rpc/$cleanFn"
+        Request.Builder()
+            .url(url)
+            .apply { headers.forEach { (k, v) -> header(k, v) } }
+            .header("Content-Type", "application/json")
+            .post(jsonPayload.toRequestBody(jsonMedia))
+            .build()
+    }
+
+    suspend fun storageCreateSignedUrl(
+        bucket: String,
+        objectPath: String,
+        expiresInSeconds: Int = 3600
+    ): String? {
+        val cleanBucket = bucket.trim().trim('/')
+        val cleanPath = objectPath.trim().trim('/')
+        if (cleanBucket.isBlank() || cleanPath.isBlank()) return null
+        val payload = JSONObject().put("expiresIn", expiresInSeconds.coerceIn(60, 86400)).toString()
+        val res = executeWithRetry(requireAuth = true) { headers ->
+            val url = "${SupabaseConfig.SUPABASE_URL}/storage/v1/object/sign/$cleanBucket/$cleanPath"
+            Request.Builder()
+                .url(url)
+                .apply { headers.forEach { (k, v) -> header(k, v) } }
+                .header("Content-Type", "application/json")
+                .post(payload.toRequestBody(jsonMedia))
+                .build()
+        }
+        if (!res.isSuccess || res.body.isNullOrBlank()) return null
+        return runCatching {
+            val signedPath = JSONObject(res.body).optString("signedURL", "")
+            when {
+                signedPath.startsWith("https://") -> signedPath
+                signedPath.startsWith("/") -> "${SupabaseConfig.SUPABASE_URL}/storage/v1$signedPath"
+                else -> null
+            }
+        }.getOrNull()
     }
 
     private suspend fun executeWithRetry(

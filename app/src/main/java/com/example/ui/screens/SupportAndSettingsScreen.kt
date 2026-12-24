@@ -109,6 +109,7 @@ import com.example.ui.theme.StatusWarning
 import com.example.update.ManualUpdateCheckStatus
 import com.example.v5.ChatAttachmentHelper
 import com.example.v5.OfiYaPrivacyExporter
+import com.example.v5.OfiYaV115Features
 import com.example.v5.OfiYaV5Features
 import com.example.v5.PreparedPhotoAttachment
 import com.example.v5.SupportTicketHelper
@@ -140,6 +141,7 @@ fun SupportAndSettingsScreen(
     onReplyToTicket: suspend (ticketId: String, body: String) -> Result<Unit> = { _, _ -> Result.success(Unit) },
     onRequestAccountDeletion: suspend (String) -> Result<Unit> = { Result.success(Unit) },
     onSignOut: () -> Unit,
+    onSignOutAllSessions: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -601,6 +603,30 @@ fun SupportAndSettingsScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedButton(
+                        onClick = {
+                            val url = OfiYaV115Features.buildWhatsAppUrl("Hola equipo OfiYa, necesito soporte")
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF16A34A)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("support_whatsapp_button")
+                    ) {
+                        Text(
+                            text = strings.whatsappSupportBtn,
+                            color = Color(0xFF16A34A),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
@@ -1355,23 +1381,90 @@ fun SupportAndSettingsScreen(
             }
         }
 
-        // Sign out
+        // Legal / GDPR Owner Info + Admin MFA reminder
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_legal_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = strings.legalOwnerTitle,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = strings.legalContactLabel,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 17.sp
+                    )
+                    if (currentUser?.role == "admin") {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = StatusWarning.copy(alpha = 0.14f),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, StatusWarning.copy(alpha = 0.4f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_admin_mfa_notice")
+                        ) {
+                            Text(
+                                text = strings.adminMfaReminder,
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Sign out & Global session revocation
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedButton(
                     onClick = onSignOut,
                     shape = RoundedCornerShape(10.dp),
                     border = androidx.compose.foundation.BorderStroke(1.dp, StatusError),
                     modifier = Modifier
+                        .fillMaxWidth()
                         .height(48.dp)
                         .testTag("settings_signout_button")
                 ) {
                     Text(text = strings.signOut, color = StatusError, fontWeight = FontWeight.Bold)
+                }
+                TextButton(
+                    onClick = {
+                        onSignOutAllSessions()
+                        Toast.makeText(context, strings.allSessionsRevokedMsg, Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("settings_signout_all_button")
+                ) {
+                    Text(
+                        text = strings.revokeAllSessionsBtn,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }

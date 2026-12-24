@@ -20,7 +20,7 @@ data class MapClusterNode(
  */
 object MapClusterHelper {
 
-    val RADIUS_OPTIONS_KM: List<Int?> = listOf(null, 10, 25, 50, 100)
+    val RADIUS_OPTIONS_KM: List<Int?> = listOf(null, 5, 10, 25, 50)
 
     fun distanceKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
         return SpainData.calculateDistanceKm(lat1, lon1, lat2, lon2)

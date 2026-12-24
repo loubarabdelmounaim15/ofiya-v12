@@ -118,6 +118,7 @@ fun AuthScreen(
         hourlyRate: Double
     ) -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
+    onExploreAsGuest: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -415,6 +416,29 @@ fun AuthScreen(
                             .testTag("auth_password_input")
                     )
 
+                    if (isSignUpMode && password.isNotEmpty()) {
+                        val pwStatus = com.example.v5.OfiYaV115Features.evaluatePasswordRules(password)
+                        val pwText = when {
+                            pwStatus.isStrong -> strings.passwordStrengthStrong
+                            pwStatus.isAllowed && (pwStatus.hasLetter || pwStatus.hasDigit) -> strings.passwordStrengthMedium
+                            else -> strings.passwordStrengthWeak
+                        }
+                        val pwColor = when {
+                            pwStatus.isStrong -> StatusSuccess
+                            pwStatus.isAllowed -> AmberDark
+                            else -> StatusError
+                        }
+                        Text(
+                            text = pwText,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = pwColor,
+                            modifier = Modifier
+                                .padding(horizontal = 4.dp)
+                                .testTag("auth_password_strength_text")
+                        )
+                    }
+
                     if (isSignUpMode) {
                         OutlinedTextField(
                             value = phone,
@@ -696,6 +720,21 @@ fun AuthScreen(
                     ) {
                         Text(
                             text = strings.cancelLoadingBtn,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AmberPrimary
+                        )
+                    }
+                } else {
+                    TextButton(
+                        onClick = onExploreAsGuest,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("auth_guest_explore_btn")
+                    ) {
+                        Text(
+                            text = strings.guestExploreBtn,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = AmberPrimary

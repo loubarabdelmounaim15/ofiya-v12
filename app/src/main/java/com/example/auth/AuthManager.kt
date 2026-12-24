@@ -1271,6 +1271,22 @@ class AuthManager(
         }
     }
 
+    fun signOutAllSessions() {
+        val token = tokenStore.accessToken ?: ""
+        tokenStore.clearSession()
+        _currentUser.value = null
+        _isLoading.value = false
+        clearAuthFeedback()
+        scope.launch {
+            runCatching {
+                credentialManager.clearCredentialState(ClearCredentialStateRequest())
+            }
+            if (token.isNotBlank()) {
+                supabaseClient.authSignOutGlobal(token)
+            }
+        }
+    }
+
     fun resetLoadingState() {
         _isLoading.value = false
     }

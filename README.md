@@ -1,25 +1,37 @@
-# OfiYa (Europa / España) — Marketplace de Profesionales y Oficios (v1.14.0)
+# OfiYa (Europa / España) — Marketplace de Profesionales y Oficios (v1.15.0)
 
-Aplicación Android nativa (Kotlin + Jetpack Compose, `applicationId = com.aistudio.ofiya.kxmpzq`, versión `1.14.0` / `versionCode = 16`).
+Aplicación Android nativa (Kotlin + Jetpack Compose, `applicationId = com.aistudio.ofiya.kxmpzq`, versión **`1.15.0`** / **`versionCode = 17`**).
 
-## Release (v1.14.0)
-- **Secuencia de versiones:** `1.0` (`2`) → `1.1` (`3`) → `1.2.0` (`4`) → `1.3.0` (`5`) → `1.4.0` (`6`) → `1.5.0` (`7`) → `1.6.0` (`8`) → `1.7.0` (`9`) → `1.8.0` (`10`) → `1.9.0` (`11`) → `1.10.0` (`12`) → `1.11.0` (`13`) → `1.12.0` (`14`) → `1.13.0` (`15`) → **`1.14.0` (`16`)** (manteniendo `applicationId = com.aistudio.ofiya.kxmpzq`).
-- **Actualización directa sobre v1.13.0:** `.github/workflows/build-apk.yml` conserva byte a byte la clave de firma permanente (`SHA-1: 50:8F:4A:D1:81:36:C3:20:9B:64:00:1C:84:F2:A8:60:D3:F2:7E:42`, `SHA-256: BE:71:F2:63:86:38:79:4D:F9:53:D9:A8:45:95:3E:5C:88:BF:08:30:89:07:69:9A:83:F5:7F:FA:FF:72:77:FC`). APK universal único (sin ABI splits).
-- **Novedades principales en v1.14.0:**
-  - **Alineación con el esquema real de Supabase (`knmbcwufwrbholirzlxa`):** Consultas y escrituras separadas entre la vista de catálogo `craftsmen` y la tabla editable `professionals`, columnas reales de `profiles` y `support_tickets` (`name`/`email`/`admin_reply`), eliminación de referencias a `app_updates`, y `app_versions` sin filtro `platform=eq.android` leyendo `apk_url`, `force_update`, `apk_sha256` y `apk_size`.
-  - **Reporte de errores anonimizado (`ErrorReporter` + `app_error_reports`):** Limpieza de PII (JWT, Bearer, API keys, correos, teléfonos, IBAN), deduplicación por `fingerprint` (1 hora), cola persistente en disco con tope de 50 eventos, captura global de crashes/corutinas con referencia corta en el banner de recuperación y pestaña **Errores** en el panel de administración agrupada por `fingerprint`.
-  - **Google Auth y OAuth endurecidos:** Web Client ID corregido (`737874273671-vpdeg9b64js2hhnik56bb2qpb0d8ilnt.apps.googleusercontent.com`), `google-services.json` y workflow actualizados al proyecto `737874273671`, flujo PKCE sin implícito (`#access_token` rechazado), validación de forma JWT, almacenamiento síncrono de `codeVerifier` con deduplicación SHA-256 de callback URI.
-  - **Actualizador in-app endurecido:** Supabase `app_versions` como fuente primaria pre-login, validación estricta `https://` y SHA-256 fail-closed, posposición de 24 h para opcionales, comprobación al reanudar (throttle 5 min), botón **Cancelar** descarga y estado `OFFLINE` explícito en Ajustes.
-  - **Reservas, suscripciones, PDF, GPS y copias de seguridad:** Reservas confirmadas por el servidor con subida de fotos antes de mostrar éxito; solicitudes de plan Pro en estado `pending` (sin activación gratuita instantánea ni cobros, IBAN en blanco); eliminación del código de cierre en los PDF generados y validación estricta de código no vacío; tiempo límite de 4 s en `FusedLocationProviderClient` con fallback a `LocationManager` (Huawei); migración única de idioma por defecto a español (`lang_migration_v114_done`); validación `+34` en edición de perfil; `android:allowBackup="false"` y exclusión de `ofiya_prefs.xml`, `ofiya_crash_guard.xml` y `ofiya_error_queue.xml`.
-- **Divulgaciones honestas (fuera de este entorno):**
-  - El valor existente `api_key.current_key` de `google-services.json` se conservó sin modificar porque no se puede verificar desde este sandbox si pertenece al proyecto Firebase `737874273671`.
-  - Si Firebase tiene otro certificado SHA-1 registrado para el mismo `package_name`, debe confirmarse en Firebase Console que `50:8F:4A:D1:81:36:C3:20:9B:64:00:1C:84:F2:A8:60:D3:F2:7E:42` está presente para el firmante permanente.
-  - No se añadió botón de WhatsApp porque no se ha proporcionado un número de soporte real (no se inventan números).
-  - Push a GitHub, ejecución de CI/CD, publicación del tag `v1.14.0`, verificación `apksigner` y registro en `app_versions` deben completarse fuera del sandbox.
-- **Pendiente de verificación en teléfono físico (Huawei POT-LX1):** Arranque en español tras migración, flujo completo Google Sign-In / PKCE `ofiya://auth`, recepción FCM, obtención GPS con timeout de 4 s, envío real de reservas con fotos, actualización in-app y reporte real a `app_error_reports`.
+## Release (v1.15.0)
+- **Secuencia de versiones:** `1.0` (`2`) → `1.1` (`3`) → `1.2.0` (`4`) → `1.3.0` (`5`) → `1.4.0` (`6`) → `1.5.0` (`7`) → `1.6.0` (`8`) → `1.7.0` (`9`) → `1.8.0` (`10`) → `1.9.0` (`11`) → `1.10.0` (`12`) → `1.11.0` (`13`) → `1.12.0` (`14`) → `1.13.0` (`15`) → `1.14.0` (`16`) → **`1.15.0` (`17`)**.
+- **Autenticación conservada intacta desde v1.14.0:** Google Web Client ID `737874273671-vpdeg9b64js2hhnik56bb2qpb0d8ilnt.apps.googleusercontent.com`, PKCE sin `state` personalizado, rechazo de `#access_token` implícito, autoconfirm.
+- **Compilación Release optimizada (`assembleRelease`):**
+  - `isDebuggable = false`, `isMinifyEnabled = true`, `isShrinkResources = true`.
+  - Filtros ABI: `arm64-v8a` y `armeabi-v7a` únicamente (excluye `x86` / `x86_64`).
+  - Dependencias sin uso comentadas en `app/build.gradle.kts` (`retrofit`, `converter-moshi`, `moshi-kotlin`, `logging-interceptor`, compiladores KSP de Room/Moshi).
+- **Firma CI/CD y rotación de clave:**
+  - `.github/workflows/build-apk.yml` prioriza los secretos de GitHub Actions `OFIYA_KEYSTORE_BASE64`, `OFIYA_KEYSTORE_PASSWORD`, `OFIYA_KEY_ALIAS` y `OFIYA_KEY_PASSWORD` cuando **todos** están configurados.
+  - Si no existen esos secretos, cae back byte a byte al firmante permanente ya incrustado (`SHA-1: 50:8F:4A:D1:81:36:C3:20:9B:64:00:1C:84:F2:A8:60:D3:F2:7E:42`, `SHA-256: BE:71:F2:63:86:38:79:4D:F9:53:D9:A8:45:95:3E:5C:88:BF:08:30:89:07:69:9A:83:F5:7F:FA:FF:72:77:FC`) y valida `EXPECTED_SHA1`.
+  - Se suben `OfiYa.apk`, `OfiYa.apk.sha256` y `app/build/outputs/mapping/release/mapping.txt` como artefactos, y se publica Release en tags `v*`.
+- **Novedades en código v1.15.0:**
+  - **Modo invitado y arranque rápido:** Botón *Explorar sin cuenta* en `AuthScreen` con acceso a catálogo/mapa/perfiles y redirección a acceso al intentar reservar, chatear o abrir herramientas de cuenta; splash acortado (~250 ms, 0 ms con movimiento reducido).
+  - **Privacidad de ubicación y contacto:** Desplazamiento determinista público de **550–950 m** (rango 500–1000 m) mediante `OfiYaV115Features.fuzzCoordinates`; teléfono/WhatsApp y dirección exacta ocultos antes de aceptar solicitud.
+  - **Asistente local de averías (sin Gemini ni API keys):** Recomendación ES/CA de oficios con avisos de seguridad para **GAS**, **ELECTRICIDAD** y **ESTRUCTURA** (112).
+  - **Ranking transparente y comparador:** Explicación visible de orden no pagado (valoración, verificación, cercanía) y comparación de hasta 3 profesionales.
+  - **WhatsApp oficial y Primeros 100:** Soporte y solicitud de código *Primeros 100* integrados con **`+34 604 384 136`** (`https://wa.me/34604384136`).
+  - **Facturación PDF mensual (3,00 € IVA 21% incl.):** `OfiYaPdfGenerator.generateSubscriptionInvoicePdf` (base `2,48 €` + IVA `0,52 €` = `3,00 €`), numeración secuencial `OFI-YYYY-XXXXXX`, titular legal `OfiYa`, contacto `hola@ofiya.es`, sin IBAN ni códigos de cierre.
+  - **Reserva y perfil:** Campo opcional de presupuesto orientativo, validación obligatoria de teléfono `+34`, aviso de cancelación gratuita (2 h tras aceptación), comparativa antes/después con slider en portafolios ≥ 2 fotos, indicador de seguridad de contraseña en registro.
+  - **Seguridad de sesión y legal:** Botón *Cerrar sesión en todos los dispositivos* (`?scope=global`), tarjeta legal/RGPD (`OfiYa`, `hola@ofiya.es`, `+34 604 384 136`), aviso de MFA/TOTP para administradores, y RPC `verify_completion_code` con fallback pre-migración.
 
-## Funciones principales
-- **Europa & Catálogo:** Directorio `EuCountries` con guía fiscal/regulatoria por país (ES, FR, PT, IT, DE, BE, NL) y 300 oficios multilingües (`TradeCatalog`) con glyphs Canvas personalizados (`CustomTradeGlyphs`).
-- **Herramientas Pro:** Cronómetro interactivo (`InteractiveWorkTimerCard`), validador oficial de DNI/NIE/CIF, IBAN ISO 13616 (en blanco por defecto) y VAT europeo (`OfiYaV5Features`), calendario semanal de turnos, recordatorios, fotos en reseñas, confirmación de trabajo con código de 4 dígitos, exportación CSV y PDF A4 numerado con IVA 21%.
-- **Mapa GPS MapLibre:** OpenFreeMap / OSM sin API key, ubicación real GPS con `FusedLocationProviderClient` (timeout 4 s + fallback `LocationManager`), clustering geográfico y filtros de radio.
-- **Backend Supabase & Firebase:** Proyecto Supabase `knmbcwufwrbholirzlxa`, Google Sign-In vía Credential Manager + fallback automático navegador PKCE, mensajería en tiempo real, Firebase Messaging (FCM) y actualización in-app (`app_versions`).
+## Backend preparado (NO aplicado automáticamente)
+- **Migración SQL idempotente:** `supabase/migrations/20261224_v1150.sql` — **SOLO archivo generado; NO aplicado en `knmbcwufwrbholirzlxa`**. Revísala y aplícala desde Supabase SQL Editor o CLI (`supabase db push`).
+- **Edge Function FCM HTTP v1:** `supabase/functions/send-push/index.ts` — lee `FCM_SERVICE_ACCOUNT_JSON` exclusivamente desde secretos de entorno (`Deno.env.get`). Comandos manuales para desplegar fuera de este entorno:
+  ```bash
+  supabase secrets set FCM_SERVICE_ACCOUNT_JSON='<json-de-cuenta-de-servicio-firebase>'
+  supabase functions deploy send-push
+  ```
+
+## Divulgaciones honestas (implementado vs pendiente)
+- **No aplicado / no desplegado desde este entorno:** Migración SQL, Edge Function `send-push`, secretos GitHub Actions (`OFIYA_KEYSTORE_*`), push/tag `v1.15.0`, publicación en Release y registro de versión en `app_versions`.
+- **Diferido / sin dinero real:** Pasarela bancaria/cobros reales siguen desactivados; el campo IBAN permanece vacío por defecto. No existe MFA en el flujo nativo de la app (solo aviso informativo para cuentas `admin`).
+- **Pendiente de verificación en teléfono físico (Huawei POT-LX1):** Arranque rápido en español, Google Sign-In / PKCE `ofiya://auth`, tamaño real y fluidez de `app-release.apk` con R8 + ARM ABI, enlaces WhatsApp `+34 604 384 136`, PDF de factura, GPS/ubicación aproximada, y recepción push FCM tras desplegar `send-push`.

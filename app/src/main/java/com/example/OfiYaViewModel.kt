@@ -136,6 +136,9 @@ class OfiYaViewModel(
     private val _pendingTradeSearch = MutableStateFlow<String?>(null)
     val pendingTradeSearch: StateFlow<String?> = _pendingTradeSearch.asStateFlow()
 
+    private val _isGuestMode = MutableStateFlow(false)
+    val isGuestMode: StateFlow<Boolean> = _isGuestMode.asStateFlow()
+
     private var chatPollingJob: Job? = null
     private var activeAuthJob: Job? = null
     @Volatile
@@ -372,13 +375,25 @@ class OfiYaViewModel(
 
     fun onOnboardingFinished() {
         authManager.completeOnboarding()
-        navigateTo(if (currentUser.value != null) NavRoute.Main else NavRoute.Auth)
+        navigateTo(if (currentUser.value != null || _isGuestMode.value) NavRoute.Main else NavRoute.Auth)
+    }
+
+    fun enterGuestMode() {
+        _isGuestMode.value = true
+        selectTab(0)
+        navigateTo(NavRoute.Main, clearBackStack = true)
+    }
+
+    fun exitGuestModeToAuth() {
+        _isGuestMode.value = false
+        navigateTo(NavRoute.Auth)
     }
 
     fun signInWithEmail(email: String, password: String) {
         viewModelScope.launch {
             val res = authManager.signInWithEmail(email, password)
             if (res.isSuccess) {
+                _isGuestMode.value = false
                 val user = res.getOrNull()
                 val tab = if (user?.role == "craftsman" || user?.role == "admin") 3 else 0
                 selectTab(tab)
@@ -518,6 +533,30 @@ class OfiYaViewModel(
             NotificationCenter.deleteTokenOnLogout(getApplication())
             authManager.signOut()
         }
+        _isGuestMode.value = false
+        _actionErrorKey.value = null
+        _pendingTradeSearch.value = null
+        selectTab(0)
+        navigateTo(NavRoute.Auth, clearBackStack = true)
+    }
+
+    fun signOutAllSessions() {
+        val uid = currentUser.value?.id.orEmpty()
+        val activeFcm = NotificationCenter.fcmToken.value.ifBlank { currentUser.value?.fcmToken.orEmpty() }
+        activeAuthJob?.cancel()
+        activeAuthJob = null
+        stopChatPolling()
+        realtimeClient.disconnect()
+        lastSyncedUserId = null
+        lastSyncedFcmToken = null
+        viewModelScope.launch {
+            if (uid.isNotBlank()) {
+                runCatching { repository.unregisterFcmToken(uid, activeFcm) }
+            }
+            NotificationCenter.deleteTokenOnLogout(getApplication())
+            authManager.signOutAllSessions()
+        }
+        _isGuestMode.value = false
         _actionErrorKey.value = null
         _pendingTradeSearch.value = null
         selectTab(0)
@@ -658,6 +697,21 @@ class OfiYaViewModel(
     }
 
     suspend fun completeRequestWithCode(requestId: String, enteredCode: String): Result<Unit> {
+        // Prefer server-side hashed RPC (pgcrypto, expiry, max 5 attempts); graceful fallback pre-migration.
+        val rpcPayload = org.json.JSONObject()
+            .put("p_request_id", requestId)
+            .put("p_code", enteredCode.trim())
+            .toString()
+        val rpcRes = supabaseClient.rpcResult("verify_completion_code", rpcPayload, requireAuth = true)
+        if (rpcRes.isSuccess && !rpcRes.body.isNullOrBlank()) {
+            val ok = runCatching { org.json.JSONObject(rpcRes.body).optBoolean("ok", false) }.getOrDefault(false)
+            return if (ok) {
+                refreshAll()
+                Result.success(Unit)
+            } else {
+                Result.failure(IllegalArgumentException("code_mismatch"))
+            }
+        }
         val res = repository.completeRequestWithCode(requestId, enteredCode)
         if (res.isFailure) {
             val msg = res.exceptionOrNull()?.message

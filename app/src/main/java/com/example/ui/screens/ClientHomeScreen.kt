@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -98,7 +99,10 @@ import com.example.ui.theme.Charcoal800
 import com.example.ui.theme.Charcoal900
 import com.example.ui.theme.Cream200
 import com.example.ui.theme.LocalReducedMotion
+import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
+import com.example.ui.theme.StatusWarning
+import com.example.v5.OfiYaV115Features
 import kotlin.math.roundToInt
 
 enum class CraftsmanSortOption(val id: String) {
@@ -232,6 +236,12 @@ fun ClientHomeScreen(
     var maxDistanceKm by remember { mutableStateOf<Int?>(null) }
     var availableOnly by remember { mutableStateOf(false) }
     var sortOption by remember { mutableStateOf(CraftsmanSortOption.RECOMMENDED) }
+    var problemDescription by remember { mutableStateOf("") }
+    var compareIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var showCompareDialog by remember { mutableStateOf(false) }
+    val problemSuggestion = remember(problemDescription) {
+        OfiYaV115Features.suggestTradesForProblem(problemDescription)
+    }
 
     val referenceCity = selectedCity
         ?: SpainData.SPANISH_CITIES.firstOrNull { it.name.equals(userCity, ignoreCase = true) }
@@ -260,6 +270,7 @@ fun ClientHomeScreen(
                 .map { it.baseCraftType.id.lowercase() }
                 .toSet()
         }
+        val expandedSynonyms = rememberOrComputeSynonyms(searchQuery)
         val filtered = activeCraftsmen.filter { c ->
             val matchesCraft = selectedCraft == null || c.craft.equals(selectedCraft?.id, ignoreCase = true)
             val matchesCity = selectedCity == null || c.city.equals(selectedCity?.name, ignoreCase = true)
@@ -279,6 +290,8 @@ fun ClientHomeScreen(
                 c.craft.contains(searchQuery, ignoreCase = true) ||
                 localizedCraftName.contains(searchQuery, ignoreCase = true) ||
                 matchedBaseCrafts.contains(c.craft.lowercase()) ||
+                expandedSynonyms.contains(c.craft.lowercase()) ||
+                expandedSynonyms.any { term -> c.bio.contains(term, ignoreCase = true) } ||
                 c.city.contains(searchQuery, ignoreCase = true) ||
                 c.province.contains(searchQuery, ignoreCase = true) ||
                 c.postalCode.contains(searchQuery)
@@ -578,7 +591,7 @@ fun ClientHomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        listOf(null to strings.anyOption, 25 to "25 km", 50 to "50 km", 150 to "150 km").forEach { (dist, label) ->
+                        listOf(null to strings.anyOption, 5 to "5 km", 10 to "10 km", 25 to "25 km", 50 to "50 km").forEach { (dist, label) ->
                             FilterChip(
                                 selected = maxDistanceKm == dist,
                                 onClick = { maxDistanceKm = dist },
@@ -849,6 +862,95 @@ fun ClientHomeScreen(
                     }
                 }
 
+                // Local Problem-to-Trade Assistant (offline ES/CA, NO Gemini / API key)
+                item(key = "local_problem_assistant") {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .testTag("home_problem_assistant_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = strings.problemAssistantTitle,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            OutlinedTextField(
+                                value = problemDescription,
+                                onValueChange = { problemDescription = it.take(180) },
+                                placeholder = { Text(strings.problemAssistantHint, fontSize = 12.sp) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("home_problem_assistant_input")
+                            )
+                            val warningText = when (problemSuggestion.safetyWarning) {
+                                OfiYaV115Features.SafetyWarning.GAS -> strings.safetyWarningGas
+                                OfiYaV115Features.SafetyWarning.ELECTRIC -> strings.safetyWarningElectric
+                                OfiYaV115Features.SafetyWarning.STRUCTURAL -> strings.safetyWarningStructural
+                                OfiYaV115Features.SafetyWarning.NONE -> null
+                            }
+                            if (warningText != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = StatusError.copy(alpha = 0.12f),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, StatusError.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("home_problem_safety_warning")
+                                ) {
+                                    Text(
+                                        text = warningText,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = StatusError,
+                                        lineHeight = 15.sp,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+                            }
+                            if (problemSuggestion.tradeIds.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    problemSuggestion.tradeIds.forEach { tid ->
+                                        val craft = CraftType.fromId(tid)
+                                        FilterChip(
+                                            selected = selectedCraft == craft,
+                                            onClick = {
+                                                selectedCraft = craft
+                                                searchQuery = ""
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = getCraftLocalizedName(craft, strings),
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = AmberPrimary,
+                                                selectedLabelColor = Color.White
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Craftsmen Section Header
                 item {
                     Row(
@@ -924,15 +1026,37 @@ fun ClientHomeScreen(
                             )
                         }
                     }
-                    if (sortOption == CraftsmanSortOption.RECOMMENDED && searchQuery.isNotBlank()) {
-                        Text(
-                            text = strings.relevanceSortNote,
-                            fontSize = 11.sp,
-                            color = AmberDark,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                        )
-                    } else {
-                        Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = strings.rankingExplanationLabel,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .testTag("home_ranking_explanation")
+                    )
+                    if (compareIds.size >= 2) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            OutlinedButton(
+                                onClick = { showCompareDialog = true },
+                                shape = RoundedCornerShape(10.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, AmberPrimary),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("home_open_compare_btn")
+                            ) {
+                                Text(
+                                    text = "${strings.compareProsBtn} (${compareIds.size})",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AmberPrimary
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -998,15 +1122,41 @@ fun ClientHomeScreen(
                             craftsman.longitude
                         ).roundToInt()
 
-                        CraftsmanItemCard(
-                            craftsman = craftsman,
-                            distanceKm = distanceKm,
-                            isFavourite = favouriteIds.contains(craftsman.id),
-                            onToggleFavourite = { onToggleFavourite(craftsman.id) },
-                            onClick = { onCraftsmanClick(craftsman) },
-                            onBookClick = { onBookServiceClick(craftsman) },
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                        )
+                        val isCompared = craftsman.id in compareIds
+                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                            CraftsmanItemCard(
+                                craftsman = craftsman,
+                                distanceKm = distanceKm,
+                                isFavourite = favouriteIds.contains(craftsman.id),
+                                onToggleFavourite = { onToggleFavourite(craftsman.id) },
+                                onClick = { onCraftsmanClick(craftsman) },
+                                onBookClick = { onBookServiceClick(craftsman) }
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                FilterChip(
+                                    selected = isCompared,
+                                    onClick = {
+                                        compareIds = OfiYaV115Features.toggleCompareSelection(compareIds, craftsman.id)
+                                    },
+                                    label = {
+                                        Text(
+                                            text = if (isCompared) "✓ ${strings.compareProsBtn}" else strings.compareProsBtn,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = Charcoal900,
+                                        selectedLabelColor = AmberLight
+                                    ),
+                                    modifier = Modifier.testTag("compare_chip_${craftsman.id}")
+                                )
+                            }
+                        }
                     }
 
                     if (filteredCraftsmen.isEmpty()) {
@@ -1042,6 +1192,55 @@ fun ClientHomeScreen(
                 }
             }
         }
+    }
+
+    if (showCompareDialog) {
+        val selectedPros = activeCraftsmen.filter { it.id in compareIds }
+        AlertDialog(
+            onDismissRequest = { showCompareDialog = false },
+            title = { Text(strings.compareProsBtn, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = strings.rankingExplanationLabel,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    selectedPros.forEach { pro ->
+                        val distKm = SpainData.calculateDistanceKm(
+                            referenceCity.latitude,
+                            referenceCity.longitude,
+                            pro.latitude,
+                            pro.longitude
+                        ).roundToInt()
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(
+                                    text = "${pro.name}${if (pro.verified) " · ✓" else ""}",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "${pro.rating} ★ (${pro.reviewCount}) · ${pro.pricePerHour.toInt()} €/h · $distKm km",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCompareDialog = false }) {
+                    Text(strings.close, color = AmberPrimary, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
     }
 }
 
@@ -1262,3 +1461,6 @@ fun getCraftLocalizedName(craft: CraftType, strings: com.example.localization.Tr
 }
 
 private fun Charcoal950(): Color = Color(0xFF100F0E)
+
+private fun rememberOrComputeSynonyms(query: String): Set<String> =
+    if (query.isBlank()) emptySet() else OfiYaV115Features.expandSearchSynonyms(query)

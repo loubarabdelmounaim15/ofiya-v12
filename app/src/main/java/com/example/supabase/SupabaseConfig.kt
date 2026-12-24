@@ -105,5 +105,23 @@ object SupabaseConfig {
         const val PUSH_CAMPAIGNS = "push_campaigns"
         const val PARTNERS = "partners"
         const val ADMIN_AUDIT_LOGS = "admin_audit_logs"
+        const val CRAFTSMEN_PUBLIC_CATALOG = "craftsmen_public_catalog"
+        const val SUPPORT_TICKET_MESSAGES = "support_ticket_messages"
+        const val SUPPORT_TICKET_ATTACHMENTS = "support_ticket_attachments"
+        const val RATE_LIMIT_EVENTS = "rate_limit_events"
+        const val ADMIN_DUPLICATE_ACCOUNTS = "admin_duplicate_accounts"
+        const val PAYMENT_REQUESTS = "payment_requests"
+        const val INVOICES = "invoices"
+        const val BLOCKED_USERS = "blocked_users"
+        const val USER_REPORTS = "user_reports"
+    }
+
+    object Buckets {
+        const val PORTFOLIO = "portfolio" // public
+        const val JOB_PHOTOS = "job-photos" // private
+        const val CHAT_PHOTOS = "chat-photos" // private
+        const val BOOKING_PHOTOS = "booking-photos" // private
+        const val VERIFICATION_DOCS = "verification-docs" // private
+        const val DIARY_PHOTOS = "diary-photos" // private
     }
 }

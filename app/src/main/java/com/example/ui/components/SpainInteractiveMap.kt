@@ -100,6 +100,7 @@ import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.StatusError
 import com.example.v5.MapClusterHelper
 import com.example.v5.MapClusterNode
+import com.example.v5.OfiYaV115Features
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import org.maplibre.android.MapLibre
@@ -330,10 +331,17 @@ fun SpainInteractiveMap(
                     val c = node.primaryCraftsman
                     if (c != null) "${c.city} • ${c.pricePerHour.toInt()} €/h" else ""
                 }
+                val pinPos = if (node.isCluster) {
+                    LatLng(node.latitude, node.longitude)
+                } else {
+                    val proId = node.primaryCraftsman?.id ?: node.id
+                    val fuzzed = OfiYaV115Features.fuzzCoordinates(node.latitude, node.longitude, proId)
+                    LatLng(fuzzed.latitude, fuzzed.longitude)
+                }
                 @Suppress("DEPRECATION")
                 val marker = map.addMarker(
                     MarkerOptions()
-                        .position(LatLng(node.latitude, node.longitude))
+                        .position(pinPos)
                         .title(title)
                         .snippet(snippet)
                 )

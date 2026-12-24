@@ -3,6 +3,7 @@ name: Build OfiYa APK
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -153,14 +154,53 @@ jobs:
       - name: Run unit tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace
 
-      - name: Build debug APK
+      - name: Prepare release signing key (secrets-first, fallback to permanent signer)
+        env:
+          OFIYA_KEYSTORE_BASE64: ${{ secrets.OFIYA_KEYSTORE_BASE64 }}
+          OFIYA_KEYSTORE_PASSWORD: ${{ secrets.OFIYA_KEYSTORE_PASSWORD }}
+          OFIYA_KEY_ALIAS: ${{ secrets.OFIYA_KEY_ALIAS }}
+          OFIYA_KEY_PASSWORD: ${{ secrets.OFIYA_KEY_PASSWORD }}
+        run: |
+          if [ -n "$OFIYA_KEYSTORE_BASE64" ] && [ -n "$OFIYA_KEYSTORE_PASSWORD" ] && [ -n "$OFIYA_KEY_ALIAS" ] && [ -n "$OFIYA_KEY_PASSWORD" ]; then
+            echo "Using rotated GitHub Actions release keystore secrets"
+            printf '%s' "$OFIYA_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/ofiya-release.jks"
+            {
+              echo "RELEASE_STORE_FILE=$RUNNER_TEMP/ofiya-release.jks"
+              echo "RELEASE_STORE_PASSWORD=$OFIYA_KEYSTORE_PASSWORD"
+              echo "RELEASE_KEY_ALIAS=$OFIYA_KEY_ALIAS"
+              echo "RELEASE_KEY_PASSWORD=$OFIYA_KEY_PASSWORD"
+              echo "USING_ROTATED_SECRET=true"
+            } >> "$GITHUB_ENV"
+          else
+            echo "No rotation secrets set — signing release APK with existing permanent fallback keystore"
+            {
+              echo "RELEASE_STORE_FILE=$HOME/.android/debug.keystore"
+              echo "RELEASE_STORE_PASSWORD=android"
+              echo "RELEASE_KEY_ALIAS=androiddebugkey"
+              echo "RELEASE_KEY_PASSWORD=android"
+              echo "USING_ROTATED_SECRET=false"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: Build release APK (R8 minify + shrinkResources + arm64-v8a/armeabi-v7a)
         env:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-        run: ./gradlew assembleDebug --stacktrace
-
-      - name: Verify APK signing SHA-1 and rename APK
+          KEYSTORE_PATH: ${{ env.RELEASE_STORE_FILE }}
+          STORE_PASSWORD: ${{ env.RELEASE_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ env.RELEASE_KEY_PASSWORD }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk OfiYa.apk
+          ./gradlew assembleRelease --stacktrace \
+            -Pandroid.injected.signing.store.file="$RELEASE_STORE_FILE" \
+            -Pandroid.injected.signing.store.password="$RELEASE_STORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$RELEASE_KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$RELEASE_KEY_PASSWORD"
+
+      - name: Verify APK signing, print size & SHA-256, and stage artifacts
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk OfiYa.apk
+          APK_BYTES=$(wc -c < OfiYa.apk | tr -d ' ')
+          APK_HUMAN=$(ls -lh OfiYa.apk | awk '{print $5}')
+          echo "APK Size: $APK_HUMAN ($APK_BYTES bytes)"
           AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort | tail -1)
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
           "$AAPT" dump badging OfiYa.apk | grep -E "^package:|^sdkVersion:|^targetSdkVersion:|^native-code:"
@@ -170,35 +210,46 @@ jobs:
           APK_SHA256=$(printf '%s\n' "$VERIFY_OUT" | grep 'certificate SHA-256 digest:' | head -1 | awk '{print $NF}' | tr -d ': \r' | tr '[:upper:]' '[:lower:]')
           echo "APK signing SHA-1 (hex):   $APK_SHA1"
           echo "APK signing SHA-256 (hex): $APK_SHA256"
-          NORM_EXPECTED=$(printf '%s' "$EXPECTED_SHA1" | tr -d ': ' | tr '[:upper:]' '[:lower:]')
-          if [ -z "$APK_SHA1" ] || [ "$APK_SHA1" != "$NORM_EXPECTED" ]; then
-            echo "::error::APK signing SHA-1 ($APK_SHA1) does not match EXPECTED_SHA1 ($EXPECTED_SHA1)!"
-            exit 1
+          if [ "$USING_ROTATED_SECRET" != "true" ]; then
+            NORM_EXPECTED=$(printf '%s' "$EXPECTED_SHA1" | tr -d ': ' | tr '[:upper:]' '[:lower:]')
+            if [ -z "$APK_SHA1" ] || [ "$APK_SHA1" != "$NORM_EXPECTED" ]; then
+              echo "::error::APK signing SHA-1 ($APK_SHA1) does not match EXPECTED_SHA1 ($EXPECTED_SHA1)!"
+              exit 1
+            fi
           fi
           sha256sum OfiYa.apk | tee OfiYa.apk.sha256
           {
-            echo "### OfiYa v1.14.0 APK"
-            echo "- Verified APK SHA-1: \`$EXPECTED_SHA1\`"
-            echo "- Verified APK SHA-256: \`$EXPECTED_SHA256\`"
+            echo "### OfiYa v1.15.0 Release APK"
+            echo "- Size: \`$APK_HUMAN\` (\`$APK_BYTES\` bytes)"
+            echo "- Rotated secret used: \`$USING_ROTATED_SECRET\`"
+            echo "- APK signer SHA-1: \`$APK_SHA1\`"
+            echo "- APK signer SHA-256: \`$APK_SHA256\`"
             echo '```'
             cat OfiYa.apk.sha256
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload APK artifact
+      - name: Upload APK and R8 mapping artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: OfiYa-v1.14.0-APK
+          name: OfiYa-v1.15.0-Release
           path: |
             OfiYa.apk
             OfiYa.apk.sha256
+            app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: warn
 
-      - name: Publish or update GitHub Release v1.14.0
+      - name: Publish or update GitHub Release v1.15.0
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v1.14.0 >/dev/null 2>&1 || \
-            gh release create v1.14.0 \
-              --title "OfiYa v1.14.0" \
-              --notes "OfiYa 1.14.0 (versionCode 16). Fixed Google Web Client ID, JWT-shape guard, PKCE OAuth callback handling (no custom state, code-only, commit verifier, dedupe), pre-login Supabase app_versions updater (HTTPS-only, 24h snooze, cancel, SHA-256 fail-closed), privacy-safe app_error_reports queue + Admin Errores tab, live schema reconciliation (craftsmen view vs professionals table, job_requests, support_tickets), booking photo upload & server confirmation, pending-approval subscriptions, completion code hardening, one-time Spanish language migration, and Huawei GPS fallback. Installs over v1.13.0 with permanent keystore."
-          gh release upload v1.14.0 OfiYa.apk OfiYa.apk.sha256 --clobber
+          TAG_NAME="${GITHUB_REF_NAME}"
+          if ! printf '%s' "$TAG_NAME" | grep -q '^v'; then
+            TAG_NAME="v1.15.0"
+          fi
+          gh release view "$TAG_NAME" >/dev/null 2>&1 || \
+            gh release create "$TAG_NAME" \
+              --title "OfiYa $TAG_NAME" \
+              --notes "OfiYa 1.15.0 (versionCode 17). Release APK (R8 minify + shrinkResources + arm64-v8a/armeabi-v7a), secrets-first signing with fallback to permanent signer, guest explore mode, faster splash, deterministic 500–1000m location fuzzing, local ES/CA problem-to-trade helper with safety warnings, transparent ranking & pro comparison, official WhatsApp (+34 604 384 136) for support and First-100, monthly €3 PDF invoice with 21% VAT, global session sign-out, legal/GDPR owner card, and ready-to-apply backend migration/Edge Function (NOT auto-applied)."
+          gh release upload "$TAG_NAME" OfiYa.apk OfiYa.apk.sha256 --clobber

@@ -95,7 +95,7 @@ fun SplashScreen(
 
     LaunchedEffect(Unit) {
         visible = true
-        delay(if (reducedMotion) 900 else 1800)
+        if (!reducedMotion) delay(250)
         onContinue()
     }
 

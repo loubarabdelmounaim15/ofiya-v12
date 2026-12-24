@@ -43,12 +43,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -80,6 +83,7 @@ import com.example.ui.components.openGoogleMapsLocation
 import com.example.ui.theme.AmberPrimary
 import com.example.ui.theme.Charcoal900
 import com.example.v5.ChatAttachmentHelper
+import com.example.v5.OfiYaV115Features
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -87,6 +91,8 @@ fun CraftsmanProfileScreen(
     craftsman: Craftsman,
     reviews: List<Review>,
     isFavourite: Boolean = false,
+    isGuest: Boolean = false,
+    hasAcceptedBooking: Boolean = false,
     onToggleFavourite: () -> Unit = {},
     onBackClick: () -> Unit,
     onChatClick: (Craftsman) -> Unit,
@@ -215,6 +221,27 @@ fun CraftsmanProfileScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            if (isGuest) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = AmberPrimary.copy(alpha = 0.14f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, AmberPrimary.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("profile_guest_notice")
+                    ) {
+                        Text(
+                            text = strings.guestLoginRequiredMsg,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+            }
+
             // Hero Card
             item {
                 Card(
@@ -499,6 +526,51 @@ fun CraftsmanProfileScreen(
                                     }
                                 }
                             }
+
+                            if (craftsman.portfolioImages.size >= 2) {
+                                Spacer(modifier = Modifier.height(14.dp))
+                                var compareRatio by remember { mutableFloatStateOf(0.5f) }
+                                Text(
+                                    text = strings.beforeAfterTitle,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = strings.beforeAfterHint,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                val shownUrl = if (compareRatio < 0.5f) craftsman.portfolioImages[0] else craftsman.portfolioImages[1]
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Charcoal900,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(160.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { enlargedPortfolioUrl = shownUrl }
+                                ) {
+                                    SubcomposeAsyncImage(
+                                        model = ChatAttachmentHelper.cachedImageRequest(context, shownUrl),
+                                        contentDescription = strings.beforeAfterTitle,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                Slider(
+                                    value = compareRatio,
+                                    onValueChange = { compareRatio = it },
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = AmberPrimary,
+                                        activeTrackColor = AmberPrimary
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("profile_before_after_slider")
+                                )
+                            }
                         }
                     }
                 }
@@ -520,6 +592,18 @@ fun CraftsmanProfileScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(8.dp))
+                        val publicCoords = remember(craftsman.id, craftsman.latitude, craftsman.longitude, hasAcceptedBooking) {
+                            if (hasAcceptedBooking) {
+                                OfiYaV115Features.GeoPoint(craftsman.latitude, craftsman.longitude)
+                            } else {
+                                OfiYaV115Features.fuzzCoordinates(craftsman.latitude, craftsman.longitude, craftsman.id)
+                            }
+                        }
+                        val displayLocation = if (hasAcceptedBooking && craftsman.address.isNotBlank()) {
+                            "${craftsman.address} • ${strings.coverageRadiusLabel}: ${craftsman.serviceRadiusKm.toInt()} ${strings.kmAway}"
+                        } else {
+                            "${craftsman.city}, ${craftsman.province} • ${strings.coverageRadiusLabel}: ${craftsman.serviceRadiusKm.toInt()} ${strings.kmAway}"
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.LocationOn,
@@ -529,9 +613,19 @@ fun CraftsmanProfileScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "${craftsman.address} • ${strings.coverageRadiusLabel}: ${craftsman.serviceRadiusKm.toInt()} ${strings.kmAway}",
+                                text = displayLocation,
                                 fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        if (!hasAcceptedBooking) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = strings.approxLocationBanner,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                lineHeight = 15.sp,
+                                modifier = Modifier.testTag("profile_approx_location_banner")
                             )
                         }
                         Spacer(modifier = Modifier.height(10.dp))
@@ -541,7 +635,7 @@ fun CraftsmanProfileScreen(
                         ) {
                             OutlinedButton(
                                 onClick = {
-                                    openGoogleMapsLocation(context, craftsman.latitude, craftsman.longitude, craftsman.name)
+                                    openGoogleMapsLocation(context, publicCoords.latitude, publicCoords.longitude, craftsman.name)
                                 },
                                 contentPadding = PaddingValues(horizontal = 12.dp),
                                 shape = RoundedCornerShape(10.dp),
@@ -571,6 +665,41 @@ fun CraftsmanProfileScreen(
                                     maxLines = 1,
                                     softWrap = false
                                 )
+                            }
+                            val proWhatsAppUrl = OfiYaV115Features.buildCraftsmanWhatsAppUrl(
+                                rawPhone = craftsman.phone,
+                                consentGranted = craftsman.phone.isNotBlank(),
+                                bookingAccepted = hasAcceptedBooking,
+                                isGuest = isGuest
+                            )
+                            if (proWhatsAppUrl != null) {
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                android.content.Intent(
+                                                    android.content.Intent.ACTION_VIEW,
+                                                    android.net.Uri.parse(proWhatsAppUrl)
+                                                )
+                                            )
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 12.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF16A34A)),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("profile_whatsapp_button")
+                                ) {
+                                    Text(
+                                        text = "WhatsApp",
+                                        fontSize = 12.sp,
+                                        color = Color(0xFF16A34A),
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }

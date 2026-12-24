@@ -98,7 +98,10 @@ fun NewBookingScreen(
     var address by remember { mutableStateOf("") }
     var city by remember { mutableStateOf(craftsman.city) }
     var postalCode by remember { mutableStateOf(craftsman.postalCode) }
+    var phoneInput by remember(clientPhone) { mutableStateOf(clientPhone.ifBlank { "+34 " }) }
+    var proposedPriceInput by remember { mutableStateOf("") }
     var postalCodeError by remember { mutableStateOf<String?>(null) }
+    var phoneError by remember { mutableStateOf<String?>(null) }
     var submitError by remember { mutableStateOf<String?>(null) }
     var isSubmitting by remember { mutableStateOf(false) }
     var selectedPhotos by remember { mutableStateOf<List<Uri>>(emptyList()) }
@@ -527,6 +530,46 @@ fun NewBookingScreen(
                                     color = StatusError
                                 )
                             }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = phoneInput,
+                                onValueChange = {
+                                    phoneInput = SpainData.normalizeSpanishPhoneInput(it)
+                                    phoneError = null
+                                },
+                                label = { Text(strings.phoneLabel, fontSize = 12.sp) },
+                                isError = phoneError != null,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("booking_phone_input"),
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            if (phoneError != null) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(text = phoneError ?: "", fontSize = 11.sp, color = StatusError)
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = proposedPriceInput,
+                                onValueChange = { proposedPriceInput = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }.take(8) },
+                                label = { Text(strings.priceOfferOptionalLabel, fontSize = 12.sp) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("booking_price_offer_input"),
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = strings.cancelRulesSummary,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                lineHeight = 15.sp,
+                                modifier = Modifier.testTag("booking_cancel_rules_text")
+                            )
                         }
                     }
                 }
@@ -552,12 +595,18 @@ fun NewBookingScreen(
                                 postalCodeError = strings.invalidPostalCodeError
                                 return@Button
                             }
+                            val normPhone = SpainData.normalizeSpanishPhoneInput(phoneInput).trim()
+                            if (normPhone == "+34" || !SpainData.isValidOptionalSpanishPhone(normPhone)) {
+                                phoneError = strings.errorInvalidPhone
+                                return@Button
+                            }
                             submitError = null
                             val photoUriStrings = selectedPhotos.map { it.toString() }
+                            val customOffer = proposedPriceInput.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 }
                             val req = ServiceRequest(
                                 clientId = clientId,
                                 clientName = clientName,
-                                clientPhone = clientPhone,
+                                clientPhone = normPhone,
                                 craftsmanId = craftsman.id,
                                 craftsmanName = craftsman.name,
                                 craft = craftsman.craft,
@@ -571,7 +620,7 @@ fun NewBookingScreen(
                                 preferredTime = preferredTime,
                                 urgency = urgency,
                                 status = "pending",
-                                estimatedPrice = craftsman.pricePerHour * 2.0
+                                estimatedPrice = customOffer ?: (craftsman.pricePerHour * 2.0)
                             )
                             val submitFn = onSubmitBooking
                             if (submitFn != null) {

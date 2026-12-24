@@ -261,4 +261,85 @@ object OfiYaPdfGenerator {
         }
         return file
     }
+
+    /**
+     * Generates a legal Spanish subscription invoice PDF (3,00 EUR IVA 21% included:
+     * 2,48 EUR base + 0,52 EUR IVA), sequential number, owner 'OfiYa', contact hola@ofiya.es.
+     * Never includes completion codes or invented personal addresses.
+     */
+    fun generateSubscriptionInvoicePdf(
+        context: Context,
+        sequenceNumber: Int,
+        subscriberName: String,
+        periodLabel: String,
+        paymentReference: String,
+        grossEur: Double = OfiYaV115Features.SUBSCRIPTION_GROSS_EUR
+    ): File {
+        val year = SimpleDateFormat("yyyy", Locale.ROOT).format(Date()).toIntOrNull() ?: 2026
+        val invoiceNo = OfiYaV115Features.formatSequentialInvoiceNumber(sequenceNumber, year)
+        val totals = OfiYaV115Features.computeSubscriptionInvoiceTotals(grossEur, 21)
+
+        val doc = PdfDocument()
+        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
+        val page = doc.startPage(pageInfo)
+        val canvas = page.canvas
+
+        val headerBg = Paint().apply { color = Color.parseColor("#212123") }
+        val accentPaint = Paint().apply { color = Color.parseColor("#EB9420") }
+        val titlePaint = Paint().apply {
+            color = Color.WHITE
+            textSize = 24f
+            isFakeBoldText = true
+            isAntiAlias = true
+        }
+        val subtitlePaint = Paint().apply {
+            color = Color.parseColor("#FDE68A")
+            textSize = 11f
+            isAntiAlias = true
+        }
+        val headingPaint = Paint().apply {
+            color = Color.parseColor("#191814")
+            textSize = 14f
+            isFakeBoldText = true
+            isAntiAlias = true
+        }
+        val bodyPaint = Paint().apply {
+            color = Color.parseColor("#33312E")
+            textSize = 12f
+            isAntiAlias = true
+        }
+        canvas.drawRect(0f, 0f, 595f, 110f, headerBg)
+        canvas.drawRect(0f, 106f, 595f, 112f, accentPaint)
+        canvas.drawText(OfiYaV115Features.LEGAL_OWNER_NAME, 42f, 58f, titlePaint)
+        canvas.drawText("Factura simplificada de suscripción", 42f, 80f, subtitlePaint)
+        canvas.drawText(invoiceNo, 380f, 58f, subtitlePaint)
+        canvas.drawText("Fecha: ${SimpleDateFormat("dd/MM/yyyy", Locale.ROOT).format(Date())}", 380f, 80f, subtitlePaint)
+
+        var y = 160f
+        canvas.drawText("Emisor: ${OfiYaV115Features.LEGAL_OWNER_NAME}", 42f, y, headingPaint); y += 22f
+        canvas.drawText("Contacto: ${OfiYaV115Features.SUPPORT_EMAIL} · WhatsApp ${OfiYaV115Features.SUPPORT_WHATSAPP_DISPLAY}", 42f, y, bodyPaint); y += 28f
+        canvas.drawText("Profesional: ${subscriberName.ifBlank { "-" }}", 42f, y, bodyPaint); y += 22f
+        canvas.drawText("Concepto: Plan Profesional OfiYa ($periodLabel)", 42f, y, bodyPaint); y += 22f
+        canvas.drawText("Referencia de pago: ${paymentReference.ifBlank { "Pendiente de validación" }}", 42f, y, bodyPaint); y += 36f
+
+        val boxPaint = Paint().apply { color = Color.parseColor("#FAF6EE") }
+        canvas.drawRect(42f, y, 553f, y + 96f, boxPaint)
+        canvas.drawRect(42f, y, 48f, y + 96f, accentPaint)
+        canvas.drawText(String.format(Locale.ROOT, "Base imponible: %.2f EUR", totals.netEur), 64f, y + 28f, bodyPaint)
+        canvas.drawText(String.format(Locale.ROOT, "IVA (%d%%): %.2f EUR", totals.vatPercent, totals.vatEur), 64f, y + 52f, bodyPaint)
+        canvas.drawText(String.format(Locale.ROOT, "TOTAL (IVA incluido): %.2f EUR", totals.grossEur), 64f, y + 78f, headingPaint)
+
+        val footerPaint = Paint().apply { color = Color.GRAY; textSize = 9f; isAntiAlias = true }
+        canvas.drawText("Documento generado sin cobro automático ni datos bancarios completos (IBAN no mostrado).", 42f, 796f, footerPaint)
+
+        val dir = File(context.cacheDir, "reports").apply { mkdirs() }
+        val file = File(dir, "ofiya_factura_${invoiceNo}.pdf")
+        try {
+            doc.finishPage(page)
+            FileOutputStream(file).use { doc.writeTo(it) }
+        } finally {
+            doc.close()
+        }
+        return file
+    }
 }

@@ -68,6 +68,13 @@ import com.example.ui.theme.Cream50
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusWarning
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
+import com.example.v5.OfiYaPdfGenerator
+import com.example.v5.OfiYaV115Features
 import com.example.v5.OfiYaV5Features
 import kotlinx.coroutines.launch
 
@@ -81,11 +88,13 @@ fun CraftsmanSubscriptionScreen(
     onActivatePaidPlan: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val strings = LocalStrings.current
     val scope = rememberCoroutineScope()
 
     // IBAN field intentionally starts empty unless user explicitly saves draft
     var ibanInput by remember(craftsman.iban) { mutableStateOf(craftsman.iban) }
+    var first100Code by remember { mutableStateOf("") }
     var isSavingIban by remember { mutableStateOf(false) }
     var isIbanSavedNotice by remember { mutableStateOf(false) }
     var ibanErrorMsg by remember { mutableStateOf<String?>(null) }
@@ -526,6 +535,103 @@ fun CraftsmanSubscriptionScreen(
                                     fontSize = 13.sp
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            // First-100 Promo Code + WhatsApp + Monthly PDF Invoice
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = first100Code,
+                            onValueChange = { first100Code = it.uppercase().take(24) },
+                            label = { Text(strings.first100CodeLabel, fontSize = 12.sp) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("subscription_first100_input")
+                        )
+                        Text(
+                            text = strings.first100CodeHint,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 15.sp
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val msg = if (first100Code.isNotBlank()) {
+                                    "Hola, quiero activar el código primeros 100 de OfiYa: $first100Code"
+                                } else {
+                                    "Hola, quiero activar el código primeros 100 de OfiYa"
+                                }
+                                val url = OfiYaV115Features.buildWhatsAppUrl(msg)
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF16A34A)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("subscription_whatsapp_first100_btn")
+                        ) {
+                            Text(
+                                text = strings.whatsappFirst100Btn,
+                                color = Color(0xFF16A34A),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    val pdfFile = OfiYaPdfGenerator.generateSubscriptionInvoicePdf(
+                                        context = context,
+                                        sequenceNumber = 1,
+                                        subscriberName = craftsman.name,
+                                        periodLabel = "Mensual",
+                                        paymentReference = first100Code.ifBlank { craftsman.subscriptionStatus }
+                                    )
+                                    val uri = FileProvider.getUriForFile(
+                                        context,
+                                        "${context.packageName}.fileprovider",
+                                        pdfFile
+                                    )
+                                    val share = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/pdf"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(share, strings.downloadInvoicePdfBtn))
+                                }.onFailure {
+                                    Toast.makeText(context, strings.errorSaveFailed, Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, AmberPrimary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("subscription_download_invoice_pdf_btn")
+                        ) {
+                            Text(
+                                text = strings.downloadInvoicePdfBtn,
+                                color = AmberPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
                         }
                     }
                 }

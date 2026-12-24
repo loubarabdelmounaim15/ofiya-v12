@@ -406,6 +406,7 @@ object NotificationCenter {
                 description = "Notificaciones de solicitudes de clientes y confirmaciones de profesionales"
                 enableLights(true)
                 enableVibration(true)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
             }
 
             val msgChannel = NotificationChannel(
@@ -414,6 +415,7 @@ object NotificationCenter {
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "Mensajes directos entre clientes y profesionales"
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
             }
 
             val subChannel = NotificationChannel(
@@ -422,6 +424,7 @@ object NotificationCenter {
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
                 description = "Avisos de periodo de prueba de 14 días y plan mensual de 3 €"
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
             }
 
             val supportChannel = NotificationChannel(
@@ -430,6 +433,7 @@ object NotificationCenter {
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
                 description = "Respuestas del equipo de soporte técnico y avisos importantes"
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
             }
 
             manager.createNotificationChannel(reqChannel)
@@ -495,6 +499,7 @@ object NotificationCenter {
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
 
         val notifId = notificationIdFor(type, requestId, title, message)

@@ -621,6 +621,36 @@ interface TranslationStrings {
     val adminErrorStatusIgnored: String
     val releaseNotesV1140: String
 
+    // V1.15.0 Guest mode, WhatsApp support/first-100, local problem assistant, privacy/security & release polish
+    val guestExploreBtn: String
+    val guestLoginRequiredMsg: String
+    val whatsappSupportBtn: String
+    val whatsappFirst100Btn: String
+    val first100CodeLabel: String
+    val first100CodeHint: String
+    val downloadInvoicePdfBtn: String
+    val problemAssistantTitle: String
+    val problemAssistantHint: String
+    val safetyWarningGas: String
+    val safetyWarningElectric: String
+    val safetyWarningStructural: String
+    val approxLocationBanner: String
+    val compareProsBtn: String
+    val rankingExplanationLabel: String
+    val cancelRulesSummary: String
+    val priceOfferOptionalLabel: String
+    val beforeAfterTitle: String
+    val beforeAfterHint: String
+    val legalOwnerTitle: String
+    val legalContactLabel: String
+    val revokeAllSessionsBtn: String
+    val allSessionsRevokedMsg: String
+    val adminMfaReminder: String
+    val passwordStrengthWeak: String
+    val passwordStrengthMedium: String
+    val passwordStrengthStrong: String
+    val releaseNotesV1150: String
+
     // Common
     val cancel: String
     val save: String
