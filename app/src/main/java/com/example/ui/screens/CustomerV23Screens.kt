@@ -602,16 +602,8 @@ fun CustomerV23HubScreen(
 
 @Composable
 internal fun EmptyStateText(message: String) {
-    Surface(
-        color = AmberContainer.copy(alpha = 0.45f),
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Text(
-            text = message,
-            fontSize = 13.sp,
-            color = AmberDark,
-            modifier = Modifier.padding(20.dp)
-        )
-    }
+    com.example.ui.components.OfiYaEmptyStateCard(
+        kind = com.example.ui.components.EmptyIllustrationKind.QUEUE,
+        message = message
+    )
 }

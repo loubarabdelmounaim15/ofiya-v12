@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import com.example.localization.LocalStrings
 import com.example.notifications.NotificationPreferences
 import com.example.ui.theme.AmberPrimary
+import com.example.ui.theme.Charcoal950
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusWarning
@@ -72,7 +73,10 @@ fun NotificationTestActionCard(
             Button(
                 onClick = onSendTestPush,
                 shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AmberPrimary,
+                    contentColor = Charcoal950
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -82,7 +86,7 @@ fun NotificationTestActionCard(
                     text = strings.testPushBtn,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = Charcoal950
                 )
             }
             if (!testFeedback.isNullOrBlank()) {
@@ -239,7 +243,7 @@ private fun PrefSwitchRow(
             enabled = enabled,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
+                checkedThumbColor = Charcoal950,
                 checkedTrackColor = AmberPrimary
             ),
             modifier = Modifier.testTag(testTag)

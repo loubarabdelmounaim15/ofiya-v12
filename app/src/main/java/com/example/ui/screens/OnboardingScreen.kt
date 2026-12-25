@@ -79,17 +79,22 @@ fun OnboardingScreen(
     val reducedMotion = LocalReducedMotion.current
     var currentPage by remember { mutableIntStateOf(0) }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "onboarding_pulse")
-    val rawPulse by infiniteTransition.animateFloat(
-        initialValue = 0.97f,
-        targetValue = 1.03f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse"
-    )
-    val pulse = if (reducedMotion) 1f else rawPulse
+    val pulse: Float
+    if (reducedMotion) {
+        pulse = 1f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "onboarding_pulse")
+        val rawPulse by infiniteTransition.animateFloat(
+            initialValue = 0.97f,
+            targetValue = 1.03f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1500, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulse"
+        )
+        pulse = rawPulse
+    }
 
     val slides = listOf(
         Triple(strings.onboardingTitle1, strings.onboardingDesc1, CraftType.PLUMBER),
@@ -312,7 +317,7 @@ fun OnboardingScreen(
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = AmberPrimary,
-                contentColor = Color.White
+                contentColor = Charcoal950
             ),
             modifier = Modifier
                 .fillMaxWidth()

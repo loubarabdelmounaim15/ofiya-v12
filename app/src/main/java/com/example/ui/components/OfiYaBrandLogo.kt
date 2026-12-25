@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -30,15 +31,17 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.theme.AmberGlow
 import com.example.ui.theme.AmberLight
 import com.example.ui.theme.AmberPrimary
+import com.example.ui.theme.CharcoalBrand
 import com.example.ui.theme.LocalReducedMotion
-
-private val BrandCharcoalBg = Color(0xFF212123)
 
 /**
  * Exact OfiYa brand emblem: thick orange/amber letter O on dark charcoal (#212123),
  * house roof cutout inside the O, and tilted cream wrench with orange outline.
+ * Optional dual-arc halo animation is capped for smooth Huawei POT-LX1 rendering
+ * and fully disabled when reduced motion is active.
  */
 @Composable
 fun OfiYaBrandLogo(
@@ -50,45 +53,68 @@ fun OfiYaBrandLogo(
     val reducedMotion = LocalReducedMotion.current
     val effectiveHalo = animatedHalo && !reducedMotion
 
-    val transition = rememberInfiniteTransition(label = "ofiya_brand_halo")
-    val pulseScale by transition.animateFloat(
-        initialValue = if (effectiveHalo) 0.97f else 1f,
-        targetValue = if (effectiveHalo) 1.03f else 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "logo_pulse"
-    )
-    val haloSweep by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = if (effectiveHalo) 360f else 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(8000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "logo_sweep"
-    )
+    val pulseScale: Float
+    val haloSweep: Float
+    if (effectiveHalo) {
+        val transition = rememberInfiniteTransition(label = "ofiya_brand_halo")
+        val animPulse by transition.animateFloat(
+            initialValue = 0.975f,
+            targetValue = 1.025f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "logo_pulse"
+        )
+        val animSweep by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(8400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "logo_sweep"
+        )
+        pulseScale = animPulse
+        haloSweep = animSweep
+    } else {
+        pulseScale = 1f
+        haloSweep = 0f
+    }
 
     Box(
         modifier = modifier.size(size),
         contentAlignment = Alignment.Center
     ) {
-        if (animatedHalo) {
+        if (effectiveHalo) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                drawArc(
-                    color = AmberLight.copy(alpha = 0.55f),
-                    startAngle = haloSweep,
-                    sweepAngle = 110f,
-                    useCenter = false,
-                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(AmberPrimary.copy(alpha = 0.22f), Color.Transparent)
+                    ),
+                    radius = this.size.minDimension * 0.54f
                 )
                 drawArc(
-                    color = AmberPrimary.copy(alpha = 0.25f),
-                    startAngle = haloSweep + 180f,
-                    sweepAngle = 90f,
+                    color = AmberGlow.copy(alpha = 0.7f),
+                    startAngle = haloSweep,
+                    sweepAngle = 105f,
                     useCenter = false,
-                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                    style = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round)
+                )
+                drawArc(
+                    color = AmberPrimary.copy(alpha = 0.30f),
+                    startAngle = haloSweep + 180f,
+                    sweepAngle = 82f,
+                    useCenter = false,
+                    style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+        } else if (animatedHalo) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawCircle(
+                    color = AmberPrimary.copy(alpha = 0.22f),
+                    radius = this.size.minDimension * 0.48f,
+                    style = Stroke(width = 1.5.dp.toPx())
                 )
             }
         }
@@ -99,8 +125,14 @@ fun OfiYaBrandLogo(
                 .padding(if (animatedHalo) 6.dp else 0.dp)
                 .scale(pulseScale)
                 .clip(CircleShape)
-                .background(BrandCharcoalBg)
-                .border(borderWidth, AmberPrimary, CircleShape),
+                .background(CharcoalBrand)
+                .border(
+                    width = borderWidth,
+                    brush = Brush.sweepGradient(
+                        colors = listOf(AmberPrimary, AmberGlow, AmberLight, AmberPrimary)
+                    ),
+                    shape = CircleShape
+                ),
             contentAlignment = Alignment.Center
         ) {
             Image(

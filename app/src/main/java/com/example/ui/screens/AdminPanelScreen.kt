@@ -85,6 +85,7 @@ import com.example.model.UserAccount
 import com.example.ui.components.AnimatedCraftIcon
 import com.example.ui.components.CsvExportActionCard
 import com.example.ui.components.OfiYaBrandLogo
+import com.example.ui.components.OfiYaKpiTile
 import com.example.ui.components.QrCodeImage
 import com.example.v5.AdminAnalyticsAggregator
 import com.example.v5.OfiYaV116LandingHelper
@@ -96,6 +97,7 @@ import com.example.ui.theme.Charcoal600
 import com.example.ui.theme.Charcoal700
 import com.example.ui.theme.Charcoal800
 import com.example.ui.theme.Charcoal900
+import com.example.ui.theme.Charcoal950
 import com.example.ui.theme.CharcoalText
 import com.example.ui.theme.Cream100
 import com.example.ui.theme.Cream200
@@ -285,63 +287,24 @@ fun AdminPanelScreen(
                 .padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Card(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(modifier = Modifier.padding(10.dp)) {
-                    Text(
-                        text = strings.adminUsersSpain,
-                        fontSize = 10.sp,
-                        lineHeight = 13.sp,
-                        minLines = 2,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(text = "${users.size}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false)
-                }
-            }
-            Card(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(modifier = Modifier.padding(10.dp)) {
-                    Text(
-                        text = strings.adminCraftsmenCount,
-                        fontSize = 10.sp,
-                        lineHeight = 13.sp,
-                        minLines = 2,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(text = "${craftsmen.size}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AmberDark, maxLines = 1, softWrap = false)
-                }
-            }
-            Card(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(modifier = Modifier.padding(10.dp)) {
-                    Text(
-                        text = strings.adminActiveSubs,
-                        fontSize = 10.sp,
-                        lineHeight = 13.sp,
-                        minLines = 2,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(text = "${craftsmen.count { it.isProAccessAllowed() }}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = StatusSuccess, maxLines = 1, softWrap = false)
-                }
-            }
+            OfiYaKpiTile(
+                label = strings.adminUsersSpain,
+                value = "${users.size}",
+                accentColor = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            OfiYaKpiTile(
+                label = strings.adminCraftsmenCount,
+                value = "${craftsmen.size}",
+                accentColor = AmberDark,
+                modifier = Modifier.weight(1f)
+            )
+            OfiYaKpiTile(
+                label = strings.adminActiveSubs,
+                value = "${craftsmen.count { it.isProAccessAllowed() }}",
+                accentColor = StatusSuccess,
+                modifier = Modifier.weight(1f)
+            )
         }
 
         // Analytics KPI & Subscription Breakdown Card
@@ -398,7 +361,7 @@ fun AdminPanelScreen(
                     label = { Text("${strings.adminTabVerification} (${craftsmen.size})", fontSize = 12.sp, maxLines = 1, softWrap = false) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = AmberPrimary,
-                        selectedLabelColor = Color.White
+                        selectedLabelColor = Charcoal950
                     )
                 )
             }
@@ -409,7 +372,7 @@ fun AdminPanelScreen(
                     label = { Text("${strings.adminTabUsers} (${users.size})", fontSize = 12.sp, maxLines = 1, softWrap = false) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = AmberPrimary,
-                        selectedLabelColor = Color.White
+                        selectedLabelColor = Charcoal950
                     )
                 )
             }
@@ -420,7 +383,7 @@ fun AdminPanelScreen(
                     label = { Text(strings.adminTabSubscriptions, fontSize = 12.sp, maxLines = 1, softWrap = false) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = AmberPrimary,
-                        selectedLabelColor = Color.White
+                        selectedLabelColor = Charcoal950
                     )
                 )
             }
@@ -431,7 +394,7 @@ fun AdminPanelScreen(
                     label = { Text("${strings.adminTabTickets} (${supportTickets.size})", fontSize = 12.sp, maxLines = 1, softWrap = false) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = AmberPrimary,
-                        selectedLabelColor = Color.White
+                        selectedLabelColor = Charcoal950
                     )
                 )
             }
@@ -442,7 +405,7 @@ fun AdminPanelScreen(
                     label = { Text("${strings.adminTabReports} (${moderationReports.size})", fontSize = 12.sp, maxLines = 1, softWrap = false) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = AmberPrimary,
-                        selectedLabelColor = Color.White
+                        selectedLabelColor = Charcoal950
                     )
                 )
             }
@@ -453,7 +416,7 @@ fun AdminPanelScreen(
                     label = { Text("${strings.adminTabCategories} (${CraftType.entries.size})", fontSize = 12.sp, maxLines = 1, softWrap = false) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = AmberPrimary,
-                        selectedLabelColor = Color.White
+                        selectedLabelColor = Charcoal950
                     )
                 )
             }
@@ -464,7 +427,7 @@ fun AdminPanelScreen(
                     label = { Text("${strings.adminTabBookings} (${allRequests.size})", fontSize = 12.sp, maxLines = 1, softWrap = false) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = AmberPrimary,
-                        selectedLabelColor = Color.White
+                        selectedLabelColor = Charcoal950
                     ),
                     modifier = Modifier.testTag("admin_tab_bookings")
                 )
@@ -477,7 +440,7 @@ fun AdminPanelScreen(
                         label = { Text(strings.adminTabMarketing, fontSize = 12.sp, maxLines = 1, softWrap = false) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = AmberPrimary,
-                            selectedLabelColor = Color.White
+                            selectedLabelColor = Charcoal950
                         ),
                         modifier = Modifier.testTag("admin_tab_marketing")
                     )
@@ -490,7 +453,7 @@ fun AdminPanelScreen(
                     label = { Text(strings.adminTabConfig, fontSize = 12.sp, maxLines = 1, softWrap = false) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = AmberPrimary,
-                        selectedLabelColor = Color.White
+                        selectedLabelColor = Charcoal950
                     ),
                     modifier = Modifier.testTag("admin_tab_config")
                 )
@@ -502,7 +465,7 @@ fun AdminPanelScreen(
                     label = { Text(strings.adminTabLandingPages, fontSize = 12.sp, maxLines = 1, softWrap = false) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = AmberPrimary,
-                        selectedLabelColor = Color.White
+                        selectedLabelColor = Charcoal950
                     ),
                     modifier = Modifier.testTag("admin_tab_landing_pages")
                 )
@@ -522,7 +485,7 @@ fun AdminPanelScreen(
                         },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = AmberPrimary,
-                            selectedLabelColor = Color.White
+                            selectedLabelColor = Charcoal950
                         ),
                         modifier = Modifier.testTag("admin_tab_errors")
                     )
@@ -590,7 +553,7 @@ fun AdminPanelScreen(
                                             colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
                                             modifier = Modifier.height(48.dp)
                                         ) {
-                                            Text(strings.adminApprove, fontSize = 11.sp, color = Color.White, maxLines = 1, softWrap = false)
+                                            Text(strings.adminApprove, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Charcoal950, maxLines = 1, softWrap = false)
                                         }
                                     } else {
                                         OutlinedButton(
@@ -960,7 +923,8 @@ fun AdminPanelScreen(
                                                 Text(
                                                     text = strings.adminResolveBtn,
                                                     fontSize = 12.sp,
-                                                    color = Color.White,
+                                                    color = Charcoal950,
+                                                    fontWeight = FontWeight.Bold,
                                                     maxLines = 1,
                                                     softWrap = false
                                                 )
@@ -1051,7 +1015,7 @@ fun AdminPanelScreen(
                                             colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
                                             modifier = Modifier.height(48.dp)
                                         ) {
-                                            Text(strings.adminResolveBtn, fontSize = 12.sp, color = Color.White)
+                                            Text(strings.adminResolveBtn, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Charcoal950)
                                         }
                                     }
                                 }
@@ -1264,7 +1228,7 @@ fun AdminPanelScreen(
                                                     label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) },
                                                     colors = FilterChipDefaults.filterChipColors(
                                                         selectedContainerColor = AmberPrimary,
-                                                        selectedLabelColor = Color.White
+                                                        selectedLabelColor = Charcoal950
                                                     )
                                                 )
                                             }
@@ -1365,14 +1329,14 @@ fun AdminPanelScreen(
                                 ) {
                                     if (landingSaving) {
                                         CircularProgressIndicator(
-                                            color = Color.White,
+                                            color = Charcoal950,
                                             strokeWidth = 2.dp,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     } else {
                                         Text(
                                             text = strings.landingSaveUrlBtn,
-                                            color = Color.White,
+                                            color = Charcoal950,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
@@ -1532,9 +1496,9 @@ fun AdminPanelScreen(
                                             .height(48.dp)
                                             .testTag("landing_qr_btn_${variant.langCode}_${variant.audience}")
                                     ) {
-                                        Icon(Icons.Default.QrCode2, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.QrCode2, contentDescription = null, tint = Charcoal950, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text(strings.landingQrBtn, fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                                        Text(strings.landingQrBtn, fontSize = 12.sp, color = Charcoal950, fontWeight = FontWeight.Bold)
                                     }
                                     OutlinedButton(
                                         onClick = {
@@ -1612,7 +1576,7 @@ fun AdminPanelScreen(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary)
                     ) {
-                        Text(strings.landingShareBtn, color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(strings.landingShareBtn, color = Charcoal950, fontWeight = FontWeight.Bold)
                     }
                 },
                 dismissButton = {
@@ -1665,7 +1629,7 @@ internal fun AdminStatusFilterRow(
                 label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) },
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = AmberPrimary,
-                    selectedLabelColor = Color.White
+                    selectedLabelColor = Charcoal950
                 )
             )
         }

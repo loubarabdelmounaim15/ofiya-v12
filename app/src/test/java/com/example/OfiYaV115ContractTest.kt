@@ -194,8 +194,8 @@ class OfiYaV115ContractTest {
     @Test
     fun testReleaseBuildAbiFiltersAndWorkflowContract() {
         val gradle = readRepoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 19"))
-        assertTrue(gradle.contains("""versionName = "1.17.0""""))
+        assertTrue(gradle.contains("versionCode = 20"))
+        assertTrue(gradle.contains("""versionName = "1.18.0""""))
         assertTrue(gradle.contains("arm64-v8a"))
         assertTrue(gradle.contains("armeabi-v7a"))
         assertTrue(gradle.contains("isMinifyEnabled = true"))

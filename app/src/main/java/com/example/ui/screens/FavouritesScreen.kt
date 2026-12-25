@@ -50,9 +50,11 @@ import com.example.localization.LocalStrings
 import com.example.model.CraftType
 import com.example.model.Craftsman
 import com.example.ui.components.AnimatedCraftIcon
-import com.example.ui.components.OfiYaBrandLogo
+import com.example.ui.components.EmptyIllustrationKind
+import com.example.ui.components.OfiYaEmptyStateCard
 import com.example.ui.theme.AmberPrimary
 import com.example.ui.theme.Charcoal900
+import com.example.ui.theme.Charcoal950
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,26 +102,11 @@ fun FavouritesScreen(
         ) {
             if (favouriteCraftsmen.isEmpty()) {
                 item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(40.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            OfiYaBrandLogo(
-                                size = 72.dp,
-                                borderWidth = 2.dp
-                            )
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Text(
-                                text = strings.emptyFavourites,
-                                fontSize = 14.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
+                    OfiYaEmptyStateCard(
+                        kind = EmptyIllustrationKind.FAVOURITES,
+                        message = strings.emptyFavourites,
+                        modifier = Modifier.padding(top = 24.dp)
+                    )
                 }
             } else {
                 items(favouriteCraftsmen, key = { it.id }) { craftsman ->
@@ -229,14 +216,16 @@ fun FavouritesScreen(
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(48.dp),
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary)
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = AmberPrimary,
+                                            contentColor = Charcoal950
+                                        )
                                     ) {
                                         Text(
                                             text = strings.requestQuote,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White,
                                             maxLines = 1,
                                             softWrap = false,
                                             overflow = TextOverflow.Ellipsis

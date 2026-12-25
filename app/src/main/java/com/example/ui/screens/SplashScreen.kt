@@ -13,6 +13,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,16 +21,21 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,7 +52,6 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
@@ -56,11 +61,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.localization.LocalStrings
 import com.example.ui.components.OfiYaBrandLogo
+import com.example.ui.theme.AmberGlow
 import com.example.ui.theme.AmberLight
 import com.example.ui.theme.AmberPrimary
+import com.example.ui.theme.Charcoal700
 import com.example.ui.theme.Charcoal800
 import com.example.ui.theme.Charcoal950
+import com.example.ui.theme.CharcoalBrand
 import com.example.ui.theme.Cream200
+import com.example.ui.theme.Cream50
 import com.example.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.delay
 import java.util.concurrent.atomic.AtomicBoolean
@@ -86,13 +95,13 @@ fun SplashScreen(
     val ringSweep by animateFloatAsState(
         targetValue = if (visible || reducedMotion) 360f else 0f,
         animationSpec = tween(
-            durationMillis = if (reducedMotion) 0 else 650,
+            durationMillis = if (reducedMotion) 0 else 720,
             easing = FastOutSlowInEasing
         ),
         label = "splash_ring_sweep"
     )
     val logoEntranceScale by animateFloatAsState(
-        targetValue = if (visible || reducedMotion) 1f else 0.78f,
+        targetValue = if (visible || reducedMotion) 1f else 0.80f,
         animationSpec = if (reducedMotion) tween(0) else spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessLow
@@ -101,24 +110,30 @@ fun SplashScreen(
     )
     val logoAlpha by animateFloatAsState(
         targetValue = if (visible || reducedMotion) 1f else 0f,
-        animationSpec = tween(if (reducedMotion) 0 else 480, easing = FastOutSlowInEasing),
+        animationSpec = tween(if (reducedMotion) 0 else 440, easing = FastOutSlowInEasing),
         label = "splash_logo_alpha"
     )
 
-    val latticeTransition = rememberInfiniteTransition(label = "harfi_lattice")
-    val latticeShift by latticeTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = if (reducedMotion) 0f else 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 6000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "lattice_shift"
-    )
+    val latticeShift: Float
+    if (!reducedMotion) {
+        val latticeTransition = rememberInfiniteTransition(label = "ofiya_ember_grid")
+        val animShift by latticeTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 5200, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "grid_shift"
+        )
+        latticeShift = animShift
+    } else {
+        latticeShift = 0.5f
+    }
 
     LaunchedEffect(reducedMotion) {
         visible = true
-        delay(if (reducedMotion) 80L else 1150L)
+        delay(if (reducedMotion) 90L else 1200L)
         triggerContinue()
     }
 
@@ -126,8 +141,8 @@ fun SplashScreen(
         modifier = modifier
             .fillMaxSize()
             .background(
-                Brush.radialGradient(
-                    colors = listOf(Color(0xFF2A2926), Color(0xFF212123), Charcoal950)
+                Brush.verticalGradient(
+                    colors = listOf(Color(0xFF262523), CharcoalBrand, Charcoal950)
                 )
             )
             .clickable(
@@ -137,74 +152,102 @@ fun SplashScreen(
             ),
         contentAlignment = Alignment.Center
     ) {
-        // Subtle animated Harfi geometric diamond lattice pattern
+        // Lightweight architectural dot grid + radial ember glow (fast on Huawei POT-LX1)
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val step = 56.dp.toPx()
-            val offsetShift = latticeShift * step * 0.25f
-            val cols = (size.width / step).toInt() + 2
-            val rows = (size.height / step).toInt() + 2
-            val strokeColor = AmberPrimary.copy(alpha = 0.06f + (latticeShift * 0.03f))
-            val path = Path()
-            for (r in -1..rows) {
-                for (c in -1..cols) {
-                    val cx = c * step + (if (r % 2 == 0) 0f else step / 2f) + offsetShift
-                    val cy = r * step
-                    val radius = step * 0.34f
-                    path.reset()
-                    path.moveTo(cx, cy - radius)
-                    path.lineTo(cx + radius, cy)
-                    path.lineTo(cx, cy + radius)
-                    path.lineTo(cx - radius, cy)
-                    path.close()
-                    drawPath(path, color = strokeColor, style = Stroke(width = 1.dp.toPx()))
+            val spacing = 36.dp.toPx()
+            val cols = (size.width / spacing).toInt() + 1
+            val rows = (size.height / spacing).toInt() + 1
+            val center = Offset(size.width / 2f, size.height * 0.40f)
+            val maxDist = size.minDimension * 0.65f
+            val dotColor = AmberPrimary.copy(alpha = 0.09f + latticeShift * 0.04f)
+            for (r in 0..rows step 2) {
+                for (c in 0..cols step 2) {
+                    val x = c * spacing
+                    val y = r * spacing
+                    val d = (Offset(x, y) - center).getDistance()
+                    if (d < maxDist) {
+                        val fade = (1f - d / maxDist).coerceIn(0f, 1f)
+                        drawCircle(
+                            color = dotColor.copy(alpha = dotColor.alpha * fade),
+                            radius = 1.6.dp.toPx() + fade * 0.8.dp.toPx(),
+                            center = Offset(x, y)
+                        )
+                    }
                 }
             }
+            // Warm radial amber glow anchored behind the emblem
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(AmberPrimary.copy(alpha = 0.16f), Color.Transparent),
-                    center = Offset(size.width / 2f, size.height * 0.42f),
-                    radius = size.minDimension * 0.52f
+                    colors = listOf(
+                        AmberPrimary.copy(alpha = 0.22f + latticeShift * 0.06f),
+                        AmberPrimary.copy(alpha = 0.06f),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = size.minDimension * 0.54f
                 ),
-                radius = size.minDimension * 0.52f,
-                center = Offset(size.width / 2f, size.height * 0.42f)
+                radius = size.minDimension * 0.54f,
+                center = center
             )
         }
 
+        // Top Skip Action (high contrast pill on charcoal)
         TextButton(
             onClick = triggerContinue,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
-                .padding(12.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
                 .testTag("splash_skip_button")
         ) {
             Text(
                 text = strings.splashSkipBtn,
+                style = MaterialTheme.typography.labelMedium,
                 color = Cream200,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
+                maxLines = 1,
+                softWrap = false
             )
         }
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(24.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 28.dp)
+                .navigationBarsPadding()
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Canvas(modifier = Modifier.size(210.dp)) {
+                // Subtle background track ring
+                Canvas(modifier = Modifier.size(214.dp)) {
+                    drawCircle(
+                        color = Charcoal700.copy(alpha = 0.55f),
+                        style = Stroke(width = 3.dp.toPx())
+                    )
                     drawArc(
-                        color = AmberPrimary.copy(alpha = 0.85f),
+                        brush = Brush.sweepGradient(
+                            colors = listOf(AmberPrimary, AmberGlow, AmberLight, AmberPrimary)
+                        ),
                         startAngle = -90f,
                         sweepAngle = ringSweep,
                         useCenter = false,
                         style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
                     )
                 }
+                // Secondary inner progress glint
+                Canvas(modifier = Modifier.size(226.dp)) {
+                    drawArc(
+                        color = AmberLight.copy(alpha = 0.24f),
+                        startAngle = 90f,
+                        sweepAngle = ringSweep * 0.65f,
+                        useCenter = false,
+                        style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
                 OfiYaBrandLogo(
                     size = 188.dp,
                     animatedHalo = !reducedMotion,
-                    borderWidth = 2.dp,
+                    borderWidth = 2.5.dp,
                     modifier = Modifier
                         .scale(logoEntranceScale)
                         .alpha(logoAlpha)
@@ -212,14 +255,15 @@ fun SplashScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
             Text(
                 text = "OfiYa",
-                fontSize = 36.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = AmberLight,
-                letterSpacing = 1.sp,
+                style = MaterialTheme.typography.displayLarge.copy(
+                    fontSize = 40.sp,
+                    letterSpacing = 1.2.sp
+                ),
+                color = Cream50,
                 modifier = Modifier.alpha(logoAlpha)
             )
 
@@ -230,55 +274,64 @@ fun SplashScreen(
                 enter = if (reducedMotion) {
                     fadeIn(tween(0))
                 } else {
-                    fadeIn(tween(420, delayMillis = 120)) +
-                        slideInVertically(tween(420, delayMillis = 120)) { it / 2 }
+                    fadeIn(tween(380, delayMillis = 110)) +
+                        slideInVertically(tween(380, delayMillis = 110)) { it / 3 }
                 }
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
-                        color = Charcoal800
+                        color = Charcoal800,
+                        border = BorderStroke(1.dp, AmberPrimary.copy(alpha = 0.4f))
                     ) {
-                        Text(
-                            text = "EUROPA",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = AmberLight,
-                            letterSpacing = 2.sp,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .background(AmberLight, CircleShape)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "EUROPA",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    letterSpacing = 2.2.sp
+                                ),
+                                color = AmberGlow,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     Text(
                         text = strings.splashTagline,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
+                        style = MaterialTheme.typography.bodyLarge,
                         color = Cream200,
                         textAlign = TextAlign.Center
                     )
 
-                    Spacer(modifier = Modifier.height(28.dp))
+                    Spacer(modifier = Modifier.height(30.dp))
 
                     Button(
                         onClick = triggerContinue,
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = AmberPrimary,
-                            contentColor = Color.White
+                            contentColor = Charcoal950
                         ),
                         modifier = Modifier
-                            .fillMaxWidth(0.76f)
-                            .height(50.dp)
+                            .fillMaxWidth(0.78f)
+                            .height(52.dp)
                             .testTag("splash_continue_button")
                     ) {
                         Text(
                             text = strings.exploreOfiYa,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
                             softWrap = false
                         )

@@ -79,10 +79,13 @@ import com.example.localization.LocalLanguage
 import com.example.localization.LocalStrings
 import com.example.model.ChatMessage
 import com.example.model.MessageSendStatus
-import com.example.ui.components.OfiYaBrandLogo
+import com.example.ui.components.EmptyIllustrationKind
+import com.example.ui.components.OfiYaEmptyStateCard
+import com.example.ui.theme.AmberLight
 import com.example.ui.theme.AmberPrimary
 import com.example.ui.theme.Charcoal850
 import com.example.ui.theme.Charcoal900
+import com.example.ui.theme.Charcoal950
 import com.example.ui.theme.Cream200
 import com.example.ui.theme.Cream50
 import com.example.ui.theme.LocalReducedMotion
@@ -385,7 +388,7 @@ fun ChatScreen(
                         ) {
                             if (isUploadingPhoto) {
                                 CircularProgressIndicator(
-                                    color = Color.White,
+                                    color = Charcoal950,
                                     strokeWidth = 2.dp,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -393,7 +396,7 @@ fun ChatScreen(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.Send,
                                     contentDescription = strings.send,
-                                    tint = Color.White,
+                                    tint = Charcoal950,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -470,24 +473,11 @@ fun ChatScreen(
 
                 if (messages.isEmpty()) {
                     item {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 40.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            OfiYaBrandLogo(
-                                size = 72.dp,
-                                borderWidth = 2.dp
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = strings.emptyChat,
-                                fontSize = 13.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
-                        }
+                        OfiYaEmptyStateCard(
+                            kind = EmptyIllustrationKind.MESSAGES,
+                            message = strings.emptyChat,
+                            modifier = Modifier.padding(top = 16.dp)
+                        )
                     }
                 }
 
@@ -520,12 +510,14 @@ fun ChatScreen(
                             modifier = Modifier.widthIn(max = 285.dp)
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                val isFailed = msg.sendStatus == MessageSendStatus.FAILED
+                                val outgoingTextColor = if (isFailed) Color.White else Charcoal950
                                 if (!isMe && msg.senderName.isNotBlank()) {
                                     Text(
                                         text = msg.senderName,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = AmberPrimary
+                                        color = AmberLight
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                 }
@@ -551,7 +543,7 @@ fun ChatScreen(
                                     Text(
                                         text = msg.text,
                                         fontSize = 13.sp,
-                                        color = if (isMe) Color.White else Cream50,
+                                        color = if (isMe) outgoingTextColor else Cream50,
                                         lineHeight = 17.sp
                                     )
                                 }
@@ -565,7 +557,7 @@ fun ChatScreen(
                                         Text(
                                             text = timeStr,
                                             fontSize = 10.sp,
-                                            color = if (isMe) Color.White.copy(alpha = 0.8f) else Cream200.copy(alpha = 0.8f),
+                                            color = if (isMe) outgoingTextColor.copy(alpha = 0.78f) else Cream200.copy(alpha = 0.8f),
                                             maxLines = 1,
                                             softWrap = false
                                         )
@@ -576,14 +568,14 @@ fun ChatScreen(
                                                 Text(
                                                     text = strings.sendingLabel,
                                                     fontSize = 10.sp,
-                                                    color = Color.White.copy(alpha = 0.8f)
+                                                    color = outgoingTextColor.copy(alpha = 0.78f)
                                                 )
                                             }
                                             MessageSendStatus.SENT -> {
                                                 Icon(
                                                     imageVector = if (msg.isRead) Icons.Default.DoneAll else Icons.Default.Done,
                                                     contentDescription = if (msg.isRead) strings.readReceiptRead else strings.readReceiptSent,
-                                                    tint = if (msg.isRead) Color(0xFFDCFCE7) else Color.White.copy(alpha = 0.85f),
+                                                    tint = if (msg.isRead) Charcoal950 else Charcoal950.copy(alpha = 0.65f),
                                                     modifier = Modifier.size(14.dp)
                                                 )
                                             }

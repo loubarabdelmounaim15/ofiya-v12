@@ -1705,16 +1705,24 @@ fun PostSignInRoleChoiceDialog(
     AlertDialog(
         onDismissRequest = {},
         title = {
-            Text(strings.postLoginRolePromptTitle, fontWeight = FontWeight.Bold, color = Charcoal900)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                com.example.ui.components.OfiYaBrandLogo(size = 32.dp, borderWidth = 1.dp)
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = strings.postLoginRolePromptTitle,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(strings.postLoginRolePromptDesc, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                
+
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (selected == "client") AmberPrimary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(2.dp, if (selected == "client") AmberPrimary else Color.Transparent),
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (selected == "client") AmberPrimary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(if (selected == "client") 2.dp else 1.dp, if (selected == "client") AmberPrimary else MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { selected = "client" }
@@ -1724,16 +1732,16 @@ fun PostSignInRoleChoiceDialog(
                         RadioButton(selected = selected == "client", onClick = { selected = "client" })
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
-                            Text(strings.roleClientTitle, fontWeight = FontWeight.Bold, color = Charcoal900)
+                            Text(strings.roleClientTitle, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                             Text(strings.roleClientDesc, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (selected == "craftsman") AmberPrimary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(2.dp, if (selected == "craftsman") AmberPrimary else Color.Transparent),
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (selected == "craftsman") AmberPrimary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(if (selected == "craftsman") 2.dp else 1.dp, if (selected == "craftsman") AmberPrimary else MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { selected = "craftsman" }
@@ -1743,7 +1751,7 @@ fun PostSignInRoleChoiceDialog(
                         RadioButton(selected = selected == "craftsman", onClick = { selected = "craftsman" })
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
-                            Text(strings.roleCraftsmanTitle, fontWeight = FontWeight.Bold, color = Charcoal900)
+                            Text(strings.roleCraftsmanTitle, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                             Text(strings.roleCraftsmanDesc, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -1753,10 +1761,16 @@ fun PostSignInRoleChoiceDialog(
         confirmButton = {
             Button(
                 onClick = { onSelectRole(selected) },
-                colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
-                modifier = Modifier.testTag("confirm_role_choice_btn")
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AmberPrimary,
+                    contentColor = com.example.ui.theme.Charcoal950
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("confirm_role_choice_btn")
             ) {
-                Text(strings.onboardingStart, color = Color.White, fontWeight = FontWeight.Bold)
+                Text(strings.onboardingStart, color = com.example.ui.theme.Charcoal950, fontWeight = FontWeight.Bold)
             }
         }
     )

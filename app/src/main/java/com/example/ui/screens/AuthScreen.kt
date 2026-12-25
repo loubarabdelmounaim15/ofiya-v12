@@ -90,6 +90,7 @@ import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberPrimary
 import com.example.ui.theme.Charcoal800
 import com.example.ui.theme.Charcoal900
+import com.example.ui.theme.Charcoal950
 import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
@@ -194,7 +195,7 @@ fun AuthScreen(
                             text = "${lang.flag} ${lang.code.uppercase()}",
                             fontSize = 11.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (isSelected) Charcoal950 else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             softWrap = false,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
@@ -515,7 +516,7 @@ fun AuthScreen(
                                         },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = AmberPrimary,
-                                            selectedLabelColor = Color.White
+                                            selectedLabelColor = Charcoal950
                                         )
                                     )
                                 }
@@ -627,12 +628,15 @@ fun AuthScreen(
                             .height(50.dp)
                             .testTag("auth_submit_button"),
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary)
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AmberPrimary,
+                            contentColor = Charcoal950
+                        )
                     ) {
                         if (isLoading) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
-                                color = Color.White,
+                                color = Charcoal950,
                                 strokeWidth = 2.dp
                             )
                         } else {
@@ -640,7 +644,7 @@ fun AuthScreen(
                                 text = if (isSignUpMode) strings.createAccountBtn else strings.signInBtn,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = Charcoal950
                             )
                         }
                     }
@@ -784,7 +788,7 @@ fun RoleChoiceCard(
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = if (isSelected) Charcoal950 else Color.White,
                         modifier = Modifier.size(22.dp)
                     )
                 }

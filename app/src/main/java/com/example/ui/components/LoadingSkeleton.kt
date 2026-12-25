@@ -85,7 +85,7 @@ fun CraftsmanCardSkeletonList(
                         Box(
                             modifier = Modifier
                                 .size(52.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(shimmer)
                         )
                         Spacer(modifier = Modifier.width(12.dp))

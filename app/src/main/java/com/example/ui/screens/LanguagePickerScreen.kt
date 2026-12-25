@@ -232,7 +232,7 @@ fun LanguagePickerScreen(
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AmberPrimary,
-                    contentColor = Color.White
+                    contentColor = Charcoal950
                 ),
                 modifier = Modifier
                     .fillMaxWidth()

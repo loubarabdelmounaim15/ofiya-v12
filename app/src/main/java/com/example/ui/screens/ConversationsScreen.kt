@@ -53,9 +53,11 @@ import com.example.localization.LocalStrings
 import com.example.model.ChatConversation
 import com.example.model.CraftType
 import com.example.ui.components.AnimatedCraftIcon
-import com.example.ui.components.OfiYaBrandLogo
+import com.example.ui.components.EmptyIllustrationKind
+import com.example.ui.components.OfiYaEmptyStateCard
 import com.example.ui.theme.AmberPrimary
 import com.example.ui.theme.Charcoal900
+import com.example.ui.theme.Charcoal950
 import com.example.ui.theme.Cream200
 import com.example.ui.theme.StatusSuccess
 import java.text.SimpleDateFormat
@@ -194,24 +196,11 @@ fun ConversationsScreen(
             ) {
                 if (filtered.isEmpty()) {
                     item {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 48.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            OfiYaBrandLogo(
-                                size = 76.dp,
-                                borderWidth = 2.dp
-                            )
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Text(
-                                text = strings.emptyConversations,
-                                fontSize = 14.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
-                        }
+                        OfiYaEmptyStateCard(
+                            kind = EmptyIllustrationKind.MESSAGES,
+                            message = strings.emptyConversations,
+                            modifier = Modifier.padding(top = 16.dp)
+                        )
                     }
                 } else {
                     items(filtered, key = { it.requestId }) { conv ->
@@ -333,7 +322,7 @@ private fun ConversationCard(
                                 text = if (conversation.unreadCount > 99) "99+" else conversation.unreadCount.toString(),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                color = Charcoal950,
                                 maxLines = 1,
                                 softWrap = false
                             )

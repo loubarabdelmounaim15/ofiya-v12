@@ -98,6 +98,7 @@ import com.example.ui.theme.Charcoal600
 import com.example.ui.theme.Charcoal700
 import com.example.ui.theme.Charcoal800
 import com.example.ui.theme.Charcoal900
+import com.example.ui.theme.Charcoal950
 import com.example.ui.theme.CharcoalText
 import com.example.ui.theme.Cream100
 import com.example.ui.theme.Cream200
@@ -1013,7 +1014,7 @@ fun SpainInteractiveMap(
                                         shape = RoundedCornerShape(12.dp),
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = AmberPrimary,
-                                            contentColor = Color.White
+                                            contentColor = Charcoal950
                                         )
                                     ) {
                                         Text(

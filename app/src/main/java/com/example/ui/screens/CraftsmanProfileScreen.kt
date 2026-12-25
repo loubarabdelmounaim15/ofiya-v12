@@ -14,13 +14,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -80,8 +84,12 @@ import com.example.ui.components.AnimatedCraftIcon
 import com.example.ui.components.AnimatedTradeBadgeIcon
 import com.example.ui.components.OfiYaBrandLogo
 import com.example.ui.components.openGoogleMapsLocation
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import com.example.ui.theme.AmberPrimary
 import com.example.ui.theme.Charcoal900
+import com.example.ui.theme.Charcoal950
+import com.example.ui.theme.Cream50
 import com.example.v5.ChatAttachmentHelper
 import com.example.v5.OfiYaV115Features
 
@@ -156,6 +164,7 @@ fun CraftsmanProfileScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .navigationBarsPadding()
                         .padding(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -197,7 +206,7 @@ fun CraftsmanProfileScreen(
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = AmberPrimary,
-                            contentColor = Color.White
+                            contentColor = Charcoal950
                         )
                     ) {
                         Text(
@@ -542,29 +551,147 @@ fun CraftsmanProfileScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
-                                val shownUrl = if (compareRatio < 0.5f) craftsman.portfolioImages[0] else craftsman.portfolioImages[1]
+                                val beforeUrl = craftsman.portfolioImages[0]
+                                val afterUrl = craftsman.portfolioImages[1]
+                                val clampedRatio = compareRatio.coerceIn(0.05f, 0.95f)
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     color = Charcoal900,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(160.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable { enlargedPortfolioUrl = shownUrl }
+                                        .height(190.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            enlargedPortfolioUrl = if (clampedRatio < 0.5f) afterUrl else beforeUrl
+                                        }
                                 ) {
-                                    SubcomposeAsyncImage(
-                                        model = ChatAttachmentHelper.cachedImageRequest(context, shownUrl),
-                                        contentDescription = strings.beforeAfterTitle,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
+                                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                                        val containerWidth = maxWidth
+                                        // Base layer: After image (full width)
+                                        SubcomposeAsyncImage(
+                                            model = ChatAttachmentHelper.cachedImageRequest(context, afterUrl),
+                                            contentDescription = strings.beforeAfterTitle,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                            error = {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .background(Charcoal900),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    AnimatedCraftIcon(craftType = craftType, size = 48.dp, isSelected = true, useDarkContainer = true)
+                                                }
+                                            }
+                                        )
+                                        // Clipped overlay: Before image (left curtain)
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .drawWithContent {
+                                                    clipRect(right = size.width * clampedRatio) {
+                                                        this@drawWithContent.drawContent()
+                                                    }
+                                                }
+                                        ) {
+                                            SubcomposeAsyncImage(
+                                                model = ChatAttachmentHelper.cachedImageRequest(context, beforeUrl),
+                                                contentDescription = strings.beforeAfterTitle,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                                error = {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .background(Charcoal950),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        AnimatedCraftIcon(craftType = craftType, size = 48.dp, isSelected = false, useDarkContainer = true)
+                                                    }
+                                                }
+                                            )
+                                        }
+                                        // Amber split divider & circular pill handle
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.CenterStart)
+                                                .offset(x = containerWidth * clampedRatio - 1.dp)
+                                                .width(2.5.dp)
+                                                .height(190.dp)
+                                                .background(AmberPrimary)
+                                        )
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = AmberPrimary,
+                                            shadowElevation = 4.dp,
+                                            border = androidx.compose.foundation.BorderStroke(2.dp, Cream50),
+                                            modifier = Modifier
+                                                .align(Alignment.CenterStart)
+                                                .offset(x = containerWidth * clampedRatio - 14.dp)
+                                                .size(28.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = "↔",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = Charcoal950
+                                                )
+                                            }
+                                        }
+                                        // Corner badges
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = Charcoal950.copy(alpha = 0.78f),
+                                            modifier = Modifier
+                                                .align(Alignment.TopStart)
+                                                .padding(8.dp)
+                                        ) {
+                                            Text(
+                                                text = when (currentLanguage.code) {
+                                                    "ca" -> "ABANS"
+                                                    "en" -> "BEFORE"
+                                                    "fr" -> "AVANT"
+                                                    else -> "ANTES"
+                                                },
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Cream50,
+                                                letterSpacing = 0.8.sp,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = AmberPrimary.copy(alpha = 0.92f),
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(8.dp)
+                                        ) {
+                                            Text(
+                                                text = when (currentLanguage.code) {
+                                                    "ca" -> "DESPRÉS"
+                                                    "en" -> "AFTER"
+                                                    "fr" -> "APRÈS"
+                                                    else -> "DESPUÉS"
+                                                },
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Charcoal950,
+                                                letterSpacing = 0.8.sp,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
                                 }
                                 Slider(
                                     value = compareRatio,
                                     onValueChange = { compareRatio = it },
                                     colors = SliderDefaults.colors(
                                         thumbColor = AmberPrimary,
-                                        activeTrackColor = AmberPrimary
+                                        activeTrackColor = AmberPrimary,
+                                        inactiveTrackColor = AmberPrimary.copy(alpha = 0.25f)
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()

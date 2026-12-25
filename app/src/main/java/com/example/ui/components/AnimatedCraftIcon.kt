@@ -63,51 +63,61 @@ fun AnimatedCraftIcon(
     useDarkContainer: Boolean = false
 ) {
     val reducedMotion = LocalReducedMotion.current
-    val infiniteTransition = rememberInfiniteTransition(label = "craft_anim_${craftType.id}")
+    val pulseFloat: Float
+    val rotateFloat: Float
+    val spinFloat: Float
+    val shiftFloat: Float
+    if (reducedMotion) {
+        pulseFloat = 1f
+        rotateFloat = 0f
+        spinFloat = 0f
+        shiftFloat = 0.25f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "craft_anim_${craftType.id}")
+        val rawPulse by infiniteTransition.animateFloat(
+            initialValue = 0.92f,
+            targetValue = 1.08f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1350, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulse"
+        )
+        pulseFloat = rawPulse
 
-    val rawPulse by infiniteTransition.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1350, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse"
-    )
-    val pulseFloat = if (reducedMotion) 1f else rawPulse
+        val rawRotate by infiniteTransition.animateFloat(
+            initialValue = -10f,
+            targetValue = 10f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1150, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "rotate"
+        )
+        rotateFloat = rawRotate
 
-    val rawRotate by infiniteTransition.animateFloat(
-        initialValue = -10f,
-        targetValue = 10f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1150, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "rotate"
-    )
-    val rotateFloat = if (reducedMotion) 0f else rawRotate
+        val rawSpin by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(4200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "spin"
+        )
+        spinFloat = rawSpin
 
-    val rawSpin by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(4200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "spin"
-    )
-    val spinFloat = if (reducedMotion) 0f else rawSpin
-
-    val rawShift by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shift"
-    )
-    val shiftFloat = if (reducedMotion) 0.25f else rawShift
+        val rawShift by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "shift"
+        )
+        shiftFloat = rawShift
+    }
 
     val selectionScale by animateFloatAsState(
         targetValue = if (isSelected) 1.06f else 1.0f,

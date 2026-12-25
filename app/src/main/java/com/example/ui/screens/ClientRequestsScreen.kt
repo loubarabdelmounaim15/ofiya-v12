@@ -79,8 +79,9 @@ import com.example.model.CraftType
 import com.example.model.Review
 import com.example.model.ServiceRequest
 import com.example.ui.components.AnimatedCraftIcon
+import com.example.ui.components.EmptyIllustrationKind
 import com.example.ui.components.OfferExpiryBadge
-import com.example.ui.components.OfiYaBrandLogo
+import com.example.ui.components.OfiYaEmptyStateCard
 import com.example.v5.OfiYaPdfGenerator
 import com.example.ui.theme.AmberLight
 import com.example.ui.theme.AmberContainer
@@ -91,6 +92,7 @@ import com.example.ui.theme.Charcoal700
 import com.example.ui.theme.Charcoal800
 import com.example.ui.theme.Charcoal850
 import com.example.ui.theme.Charcoal900
+import com.example.ui.theme.Charcoal950
 import com.example.ui.theme.CharcoalText
 import com.example.ui.theme.Cream100
 import com.example.ui.theme.Cream200
@@ -199,7 +201,7 @@ fun ClientRequestsScreen(
                     label = { Text("${strings.filterAll} (${requests.size})", fontSize = 12.sp, maxLines = 1, softWrap = false) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = AmberPrimary,
-                        selectedLabelColor = Color.White
+                        selectedLabelColor = Charcoal950
                     )
                 )
             }
@@ -210,7 +212,7 @@ fun ClientRequestsScreen(
                     label = { Text(strings.filterPending, fontSize = 12.sp, maxLines = 1, softWrap = false) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = AmberPrimary,
-                        selectedLabelColor = Color.White
+                        selectedLabelColor = Charcoal950
                     )
                 )
             }
@@ -221,7 +223,7 @@ fun ClientRequestsScreen(
                     label = { Text(strings.filterActive, fontSize = 12.sp, maxLines = 1, softWrap = false) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = AmberPrimary,
-                        selectedLabelColor = Color.White
+                        selectedLabelColor = Charcoal950
                     )
                 )
             }
@@ -232,7 +234,7 @@ fun ClientRequestsScreen(
                     label = { Text(strings.filterCompleted, fontSize = 12.sp, maxLines = 1, softWrap = false) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = AmberPrimary,
-                        selectedLabelColor = Color.White
+                        selectedLabelColor = Charcoal950
                     )
                 )
             }
@@ -283,24 +285,11 @@ fun ClientRequestsScreen(
             ) {
                 if (filteredRequests.isEmpty()) {
                     item {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(36.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            OfiYaBrandLogo(
-                                size = 68.dp,
-                                animatedHalo = !reducedMotion,
-                                borderWidth = 1.5.dp
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = strings.emptyRequests,
-                                fontSize = 14.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        OfiYaEmptyStateCard(
+                            kind = EmptyIllustrationKind.BOOKINGS,
+                            message = strings.emptyRequests,
+                            modifier = Modifier.padding(top = 12.dp)
+                        )
                     }
                 } else {
                     items(filteredRequests, key = { it.id }, contentType = { "service_request" }) { req ->
@@ -675,12 +664,15 @@ fun ClientRequestCard(
                             .height(48.dp)
                             .testTag("request_leave_review_${request.id}"),
                         shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary)
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AmberPrimary,
+                            contentColor = Charcoal950
+                        )
                     ) {
                         Icon(
                             imageVector = Icons.Default.Star,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = Charcoal950,
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -688,7 +680,7 @@ fun ClientRequestCard(
                             text = strings.leaveReviewBtn,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = Charcoal950,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
@@ -885,9 +877,12 @@ fun LeaveReviewDialog(
         confirmButton = {
             Button(
                 onClick = { onSubmit(rating, comment, selectedPhotoUri.orEmpty()) },
-                colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AmberPrimary,
+                    contentColor = Charcoal950
+                )
             ) {
-                Text(text = strings.submitReviewBtn, color = Color.White, fontWeight = FontWeight.Bold)
+                Text(text = strings.submitReviewBtn, color = Charcoal950, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -938,14 +933,43 @@ fun BookingProgressStepper(
             .fillMaxWidth()
             .testTag("booking_progress_stepper")
     ) {
-        LinearProgressIndicator(
-            progress = { animatedProgress },
-            color = activeColor,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-        )
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            LinearProgressIndicator(
+                progress = { animatedProgress },
+                color = activeColor,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp)
+                    .height(4.dp)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                repeat(labels.size) { idx ->
+                    val reached = idx <= stepIndex
+                    val isCurrent = idx == stepIndex
+                    Box(
+                        modifier = Modifier
+                            .size(if (isCurrent) 14.dp else 10.dp)
+                            .background(
+                                color = if (reached) activeColor else MaterialTheme.colorScheme.surfaceVariant,
+                                shape = CircleShape
+                            )
+                            .border(
+                                width = if (isCurrent) 2.dp else 1.dp,
+                                color = if (reached) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.outlineVariant,
+                                shape = CircleShape
+                            )
+                    )
+                }
+            }
+        }
         Spacer(modifier = Modifier.height(6.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),

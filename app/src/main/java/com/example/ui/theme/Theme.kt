@@ -1,7 +1,9 @@
 package com.example.ui.theme
 
 import android.provider.Settings
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -10,12 +12,21 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 
 val LocalReducedMotion = compositionLocalOf { false }
 
+val OfiYaShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(24.dp)
+)
+
 private val OfiYaLightColorScheme = lightColorScheme(
     primary = AmberPrimary,
-    onPrimary = Color.White,
+    onPrimary = Charcoal950,
     primaryContainer = AmberContainer,
     onPrimaryContainer = AmberText,
     secondary = Charcoal800,
@@ -23,15 +34,15 @@ private val OfiYaLightColorScheme = lightColorScheme(
     secondaryContainer = Cream200,
     onSecondaryContainer = Charcoal850,
     tertiary = AmberDark,
-    onTertiary = Color.White,
+    onTertiary = Cream50,
     background = Cream50,
-    onBackground = Charcoal850,
-    surface = Cream100,
-    onSurface = Charcoal850,
-    surfaceVariant = Cream200,
-    onSurfaceVariant = Charcoal600,
+    onBackground = CharcoalText,
+    surface = CreamCard,
+    onSurface = CharcoalText,
+    surfaceVariant = Cream100,
+    onSurfaceVariant = CharcoalMuted,
     outline = CreamBorder,
-    outlineVariant = Charcoal600,
+    outlineVariant = Cream300,
     error = StatusError,
     onError = Color.White,
     errorContainer = StatusErrorBg,
@@ -42,7 +53,7 @@ private val OfiYaDarkColorScheme = darkColorScheme(
     primary = AmberLight,
     onPrimary = Charcoal950,
     primaryContainer = Charcoal700,
-    onPrimaryContainer = AmberLight,
+    onPrimaryContainer = AmberGlow,
     secondary = Cream200,
     onSecondary = Charcoal900,
     secondaryContainer = Charcoal800,
@@ -55,9 +66,9 @@ private val OfiYaDarkColorScheme = darkColorScheme(
     onSurface = CreamText,
     surfaceVariant = Charcoal800,
     onSurfaceVariant = Cream300,
-    outline = Charcoal700,
-    outlineVariant = Charcoal600,
-    error = Color(0xFFF87171),
+    outline = Charcoal600,
+    outlineVariant = Charcoal700,
+    error = StatusErrorLight,
     onError = Charcoal950,
     errorContainer = Color(0xFF450A0A),
     onErrorContainer = Color(0xFFFCA5A5)
@@ -89,6 +100,7 @@ fun OfiYaTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,
+            shapes = OfiYaShapes,
             content = content
         )
     }

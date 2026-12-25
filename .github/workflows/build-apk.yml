@@ -219,7 +219,7 @@ jobs:
           fi
           sha256sum OfiYa.apk | tee OfiYa.apk.sha256
           {
-            echo "### OfiYa v1.17.0 Release APK"
+            echo "### OfiYa v1.18.0 Release APK"
             echo "- Size: \`$APK_HUMAN\` (\`$APK_BYTES\` bytes)"
             echo "- Rotated secret used: \`$USING_ROTATED_SECRET\`"
             echo "- APK signer SHA-1: \`$APK_SHA1\`"
@@ -232,24 +232,24 @@ jobs:
       - name: Upload APK and R8 mapping artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: OfiYa-v1.17.0-Release
+          name: OfiYa-v1.18.0-Release
           path: |
             OfiYa.apk
             OfiYa.apk.sha256
             app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: warn
 
-      - name: Publish or update GitHub Release v1.17.0
+      - name: Publish or update GitHub Release v1.18.0
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG_NAME="${GITHUB_REF_NAME}"
           if ! printf '%s' "$TAG_NAME" | grep -q '^v'; then
-            TAG_NAME="v1.17.0"
+            TAG_NAME="v1.18.0"
           fi
           gh release view "$TAG_NAME" >/dev/null 2>&1 || \
             gh release create "$TAG_NAME" \
               --title "OfiYa $TAG_NAME" \
-              --notes "OfiYa 1.17.0 (versionCode 19). Modernized Spanish-market seed profiles (Madrid, Barcelona, Valencia, Sevilla), admin approval queue for professionals and subscriptions (14-day free trial then 3 EUR/month), admin-configurable IBAN via app_config with validation and WhatsApp +34 604 384 136 fallback, localized invoice PDFs, and full test suite."
+              --notes "OfiYa 1.18.0 (versionCode 20). Design-only visual upgrade: local Outfit & Plus Jakarta Sans typography, WCAG-compliant Charcoal/Amber/Cream palette, cold-start charcoal window background, custom Canvas empty-state illustrations & KPI tiles, true split-curtain before/after slider, connected booking timeline, reduced-motion animation optimizations, and dark-mode role dialog contrast fix. Auth, backend, pricing, IBAN blank, WhatsApp +34 604 384 136, and permanent signer unchanged."
           gh release upload "$TAG_NAME" OfiYa.apk OfiYa.apk.sha256 --clobber

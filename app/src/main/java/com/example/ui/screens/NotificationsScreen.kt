@@ -80,13 +80,15 @@ import com.example.notifications.NotificationCenter
 import com.example.notifications.NotificationPreferences
 import com.example.notifications.OfiYaNotification
 import com.example.notifications.OfiYaNotificationTypes
+import com.example.ui.components.EmptyIllustrationKind
 import com.example.ui.components.NotificationPreferencesCard
 import com.example.ui.components.NotificationTestActionCard
-import com.example.ui.components.OfiYaBrandLogo
+import com.example.ui.components.OfiYaEmptyStateCard
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberPrimary
 import com.example.ui.theme.Charcoal900
+import com.example.ui.theme.Charcoal950
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
 import java.text.SimpleDateFormat
@@ -309,7 +311,10 @@ fun NotificationsScreen(
                             Button(
                                 onClick = onRequestPushPermission,
                                 shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = AmberPrimary,
+                                    contentColor = Charcoal950
+                                ),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
@@ -319,7 +324,7 @@ fun NotificationsScreen(
                                     text = strings.enablePushBtn,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = Charcoal950
                                 )
                             }
                             OutlinedButton(
@@ -398,21 +403,11 @@ fun NotificationsScreen(
 
             if (notifications.isEmpty()) {
                 item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 40.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        OfiYaBrandLogo(size = 72.dp, borderWidth = 2.dp)
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = strings.emptyNotifications,
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                    }
+                    OfiYaEmptyStateCard(
+                        kind = EmptyIllustrationKind.NOTIFICATIONS,
+                        message = strings.emptyNotifications,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
                 }
             } else {
                 items(notifications, key = { it.id }) { notif ->

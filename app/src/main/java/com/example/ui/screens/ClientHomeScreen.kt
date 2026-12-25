@@ -94,18 +94,25 @@ import com.example.model.Craftsman
 import com.example.model.SpanishCityInfo
 import com.example.ui.components.AnimatedCraftIcon
 import com.example.ui.components.CraftsmanCardSkeletonList
+import com.example.ui.components.EmptyIllustrationKind
 import com.example.ui.components.OfiYaBrandLogo
+import com.example.ui.components.OfiYaEmptyStateCard
+import com.example.ui.components.OfiYaStatusDotPill
 import com.example.ui.components.SpainInteractiveMap
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
+import com.example.ui.theme.AmberGlow
 import com.example.ui.theme.AmberLight
 import com.example.ui.theme.AmberPrimary
+import com.example.ui.theme.AmberSoftBg
 import com.example.ui.theme.Charcoal800
 import com.example.ui.theme.Charcoal900
+import com.example.ui.theme.Charcoal950
 import com.example.ui.theme.Cream200
 import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
+import com.example.ui.theme.StatusSuccessBg
 import com.example.ui.theme.StatusWarning
 import com.example.v5.OfiYaV115Features
 import kotlin.math.roundToInt
@@ -483,7 +490,7 @@ fun ClientHomeScreen(
                                 Icon(
                                     imageVector = if (isMapView) Icons.AutoMirrored.Filled.ViewList else Icons.Default.Map,
                                     contentDescription = if (isMapView) strings.listLabel else strings.mapLabel,
-                                    tint = if (isMapView) Charcoal950() else Color.White,
+                                    tint = if (isMapView) Charcoal950 else Color.White,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -491,7 +498,7 @@ fun ClientHomeScreen(
                                     text = if (isMapView) strings.listLabel else strings.mapLabel,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (isMapView) Charcoal950() else Color.White,
+                                    color = if (isMapView) Charcoal950 else Color.White,
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -564,7 +571,7 @@ fun ClientHomeScreen(
                             Icon(
                                 imageVector = Icons.Default.FilterList,
                                 contentDescription = strings.filtersBtn,
-                                tint = if (showFiltersPanel || hasActiveExtraFilters) Charcoal950() else AmberLight,
+                                tint = if (showFiltersPanel || hasActiveExtraFilters) Charcoal950 else AmberLight,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -858,7 +865,7 @@ fun ClientHomeScreen(
                                     label = { Text(strings.allCities, fontSize = 12.sp, maxLines = 1, softWrap = false) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = AmberPrimary,
-                                        selectedLabelColor = Color.White
+                                        selectedLabelColor = Charcoal950
                                     )
                                 )
                             }
@@ -878,7 +885,8 @@ fun ClientHomeScreen(
                                     },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = AmberPrimary,
-                                        selectedLabelColor = Color.White
+                                        selectedLabelColor = Charcoal950,
+                                        selectedLeadingIconColor = Charcoal950
                                     )
                                 )
                             }
@@ -1003,7 +1011,7 @@ fun ClientHomeScreen(
                                             },
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = AmberPrimary,
-                                                selectedLabelColor = Color.White
+                                                selectedLabelColor = Charcoal950
                                             )
                                         )
                                     }
@@ -1148,30 +1156,25 @@ fun ClientHomeScreen(
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Button(
                                     onClick = onRefresh,
-                                    colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary)
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AmberPrimary,
+                                        contentColor = Charcoal950
+                                    )
                                 ) {
-                                    Text(strings.retryBtn, color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text(strings.retryBtn, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
                     }
                 } else if (activeCraftsmen.isEmpty()) {
                     item {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = strings.emptyCraftsmenCatalog,
-                                fontSize = 14.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                        Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)) {
+                            OfiYaEmptyStateCard(
+                                kind = EmptyIllustrationKind.OFFLINE,
+                                message = strings.emptyCraftsmenCatalog,
+                                actionLabel = strings.refreshLabel,
+                                onActionClick = onRefresh
                             )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            OutlinedButton(onClick = onRefresh) {
-                                Text(strings.refreshLabel, color = MaterialTheme.colorScheme.onBackground)
-                            }
                         }
                     }
                 } else {
@@ -1234,38 +1237,20 @@ fun ClientHomeScreen(
 
                     if (filteredCraftsmen.isEmpty()) {
                         item {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(32.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                OfiYaBrandLogo(
-                                    size = 64.dp,
-                                    animatedHalo = !reducedMotion,
-                                    borderWidth = 1.5.dp
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Text(
-                                    text = strings.emptySearchResults,
-                                    fontSize = 14.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Button(
-                                    onClick = {
+                            Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
+                                OfiYaEmptyStateCard(
+                                    kind = EmptyIllustrationKind.SEARCH,
+                                    message = strings.emptySearchResults,
+                                    actionLabel = strings.seeAllCraftsmenBtn,
+                                    onActionClick = {
                                         searchQuery = ""
                                         selectedCraft = null
                                         selectedCity = null
                                         minRating = 0.0
                                         maxDistanceKm = null
                                         availableOnly = false
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary)
-                                ) {
-                                    Text(strings.seeAllCraftsmenBtn, color = Color.White)
-                                }
+                                    }
+                                )
                             }
                         }
                     }
@@ -1420,45 +1405,53 @@ fun CraftsmanItemCard(
                     }
 
                     if (craftsman.availability == "available") {
-                        Text(
-                            text = "● ${strings.statusAvailable}",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = StatusSuccess,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(top = 2.dp)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        OfiYaStatusDotPill(
+                            label = strings.statusAvailable,
+                            dotColor = StatusSuccess,
+                            containerColor = StatusSuccessBg.copy(alpha = 0.72f),
+                            contentColor = StatusSuccess
                         )
                     }
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                // Price Badge & Favourite (default 48dp IconButton touch target)
+                // Price Pill & Favourite (48dp IconButton touch target)
                 Column(horizontalAlignment = Alignment.End) {
                     IconButton(onClick = onToggleFavourite) {
                         Icon(
                             imageVector = if (isFavourite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                             contentDescription = strings.favouritesTitle,
-                            tint = if (isFavourite) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (isFavourite) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
                     }
-                    Text(
-                        text = "${craftsman.pricePerHour.toInt()} €",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = AmberDark,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Text(
-                        text = strings.perHour,
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = AmberSoftBg,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, AmberPrimary.copy(alpha = 0.35f))
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "${craftsman.pricePerHour.toInt()} €",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = AmberDark,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Text(
+                                text = strings.perHour,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1466,11 +1459,11 @@ fun CraftsmanItemCard(
 
             Text(
                 text = craftsman.bio,
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                lineHeight = 16.sp
+                lineHeight = 17.sp
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -1485,12 +1478,12 @@ fun CraftsmanItemCard(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Text(
                         text = strings.viewProfile,
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         softWrap = false,
@@ -1504,16 +1497,15 @@ fun CraftsmanItemCard(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AmberPrimary,
-                        contentColor = Color.White
+                        contentColor = Charcoal950
                     )
                 ) {
                     Text(
                         text = strings.requestQuote,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
@@ -1540,8 +1532,6 @@ fun getCraftLocalizedName(craft: CraftType, strings: com.example.localization.Tr
         CraftType.MOVING -> strings.craftMoving
     }
 }
-
-private fun Charcoal950(): Color = Color(0xFF100F0E)
 
 private fun rememberOrComputeSynonyms(query: String): Set<String> =
     if (query.isBlank()) emptySet() else OfiYaV115Features.expandSearchSynonyms(query)

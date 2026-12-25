@@ -52,11 +52,14 @@ import com.example.data.TradeCatalogEntry
 import com.example.localization.LocalLanguage
 import com.example.localization.LocalStrings
 import com.example.ui.components.AnimatedTradeBadgeIcon
+import com.example.ui.components.EmptyIllustrationKind
 import com.example.ui.components.OfiYaBrandLogo
+import com.example.ui.components.OfiYaEmptyStateCard
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberPrimary
 import com.example.ui.theme.Charcoal900
+import com.example.ui.theme.Charcoal950
 import com.example.ui.theme.Cream200
 
 /**
@@ -143,7 +146,7 @@ fun TradesDirectoryScreen(
                         label = { Text(strings.filterAll, fontSize = 11.sp, maxLines = 1, softWrap = false) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = AmberPrimary,
-                            selectedLabelColor = Color.White
+                            selectedLabelColor = Charcoal950
                         )
                     )
                 }
@@ -155,7 +158,7 @@ fun TradesDirectoryScreen(
                         label = { Text(localizedCat, fontSize = 11.sp, maxLines = 1, softWrap = false) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = AmberPrimary,
-                            selectedLabelColor = Color.White
+                            selectedLabelColor = Charcoal950
                         )
                     )
                 }
@@ -164,13 +167,14 @@ fun TradesDirectoryScreen(
 
         if (filteredTrades.isEmpty()) {
             Column(
-                modifier = Modifier.fillMaxSize().padding(32.dp),
+                modifier = Modifier.fillMaxSize().padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                OfiYaBrandLogo(size = 64.dp, borderWidth = 1.5.dp)
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(strings.emptySearchResults, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                OfiYaEmptyStateCard(
+                    kind = EmptyIllustrationKind.SEARCH,
+                    message = strings.emptySearchResults
+                )
             }
         } else {
             LazyColumn(

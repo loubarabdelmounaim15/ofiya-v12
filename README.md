@@ -1,9 +1,11 @@
-# OfiYa (Europa / España) — Marketplace de Profesionales y Oficios (v1.17.0)
+# OfiYa (Europa / España) — Marketplace de Profesionales y Oficios (v1.18.0)
 
-Aplicación Android nativa (Kotlin + Jetpack Compose, `applicationId = com.aistudio.ofiya.kxmpzq`, versión **`1.17.0`** / **`versionCode = 19`**).
+Aplicación Android nativa (Kotlin + Jetpack Compose, `applicationId = com.aistudio.ofiya.kxmpzq`, versión **`1.18.0`** / **`versionCode = 20`**).
 
-## Release (v1.17.0)
-- **Secuencia de versiones:** `1.0` (`2`) → ... → `1.16.0` (`18`) → **`1.17.0` (`19`)**.
+## Release (v1.18.0) — Mejora exclusivamente visual
+- **Secuencia de versiones:** `1.0` (`2`) → ... → `1.16.0` (`18`) → `1.17.0` (`19`) → **`1.18.0` (`20`)**.
+- **Design-only (10 frentes visuales):** Tipografías locales `Outfit` + `Plus Jakarta Sans`, paleta warm charcoal/amber/cream refinada con contraste WCAG AAA (`Charcoal950` sobre `AmberPrimary` en modo claro y oscuro), cold-start charcoal sin destello blanco, splash animado respetando movimiento reducido, `AnimatedCraftIcon`/`OnboardingScreen` sin `rememberInfiniteTransition` cuando `LocalReducedMotion` está activo, `OfiYaVisualSystem.kt` con 7 ilustraciones Canvas propias + `OfiYaKpiTile` + `OfiYaStatusDotPill`, cortina real antes/después en `CraftsmanProfileScreen`, stepper conectado en `ClientRequestsScreen` y corrección de contraste oscuro en `PostSignInRoleChoiceDialog`.
+- **Sin cambios en lógica:** Auth (`...d8ilnt`), PKCE, autoconfirm, invitado, selector de idioma, cambio de rol, notificaciones v1.16, semillas españolas v1.17, IBAN vacío, WhatsApp `+34 604 384 136`, firma permanente y CI R8/ARM permanecen intactos.
 - **Autenticación conservada intacta desde v1.14.0/v1.15.0:** Google Web Client ID `737874273671-vpdeg9b64js2hhnik56bb2qpb0d8ilnt.apps.googleusercontent.com`, PKCE sin `state` personalizado, rechazo de `#access_token` implícito, autoconfirm y modo invitado.
 - **Compilación Release optimizada (`assembleRelease`):**
   - `isDebuggable = false`, `isMinifyEnabled = true`, `isShrinkResources = true`.
