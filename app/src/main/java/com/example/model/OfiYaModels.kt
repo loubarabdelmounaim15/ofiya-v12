@@ -51,7 +51,7 @@ data class Craftsman(
 ) {
     fun isProAccessAllowed(nowMillis: Long = System.currentTimeMillis()): Boolean {
         return when (subscriptionStatus) {
-            "active" -> hasActiveSubscription
+            "active", "paid" -> hasActiveSubscription
             "trial" -> {
                 if (!hasActiveSubscription) return false
                 if (trialEndsAtMillis > 0L) nowMillis <= trialEndsAtMillis else trialDaysRemaining > 0

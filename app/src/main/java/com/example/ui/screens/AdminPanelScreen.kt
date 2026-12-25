@@ -166,8 +166,8 @@ fun AdminPanelScreen(
     var appVersionsLoading by remember { mutableStateOf(false) }
     var appVersionsError by remember { mutableStateOf<String?>(null) }
 
-    // DEF-02 / DEF-08b: private admin-only payment IBAN (always blank until owner enters it)
-    var adminIbanValue by remember { mutableStateOf("") }
+    // DEF-02 / DEF-08b: private admin-only payment details (always blank until owner enters them)
+    var adminPaymentDetails by remember { mutableStateOf(com.example.model.PaymentDetails()) }
     var adminIbanSaving by remember { mutableStateOf(false) }
     var adminIbanFeedback by remember { mutableStateOf<String?>(null) }
     var adminIbanFeedbackIsError by remember { mutableStateOf(false) }
@@ -218,8 +218,8 @@ fun AdminPanelScreen(
                         .onFailure { appVersionsError = it.message }
                 }
                 if (v23Client != null) {
-                    when (val r = v23Client.fetchAdminPaymentIban()) {
-                        is V23Result.Ok -> adminIbanValue = r.data
+                    when (val r = v23Client.fetchAdminPaymentDetails()) {
+                        is V23Result.Ok -> adminPaymentDetails = r.data
                         is V23Result.Err -> Unit
                     }
                 }
@@ -703,20 +703,25 @@ fun AdminPanelScreen(
                         isLoading = appVersionsLoading,
                         errorMessage = appVersionsError,
                         testPushFeedback = testPushFeedback,
-                        adminIbanValue = adminIbanValue,
+                        adminPaymentDetails = adminPaymentDetails,
                         adminIbanSaving = adminIbanSaving,
                         adminIbanFeedback = adminIbanFeedback,
                         adminIbanFeedbackIsError = adminIbanFeedbackIsError,
-                        onSaveAdminIban = { raw ->
+                        onSaveAdminPaymentDetails = { details ->
                             val client = v23Client ?: return@adminConfigTabContent
                             scope.launch {
                                 adminIbanSaving = true
                                 adminIbanFeedback = null
-                                when (val r = client.saveAdminPaymentIban(raw, currentUserId.ifBlank { null })) {
+                                when (val r = client.saveAdminPaymentDetails(details, currentUserId.ifBlank { null })) {
                                     is V23Result.Ok -> {
-                                        val clean = raw.filter { !it.isWhitespace() }.uppercase()
-                                        adminIbanValue = clean
-                                        adminIbanFeedback = if (clean.isEmpty()) strings.adminIbanClearedMsg else strings.adminIbanSavedMsg
+                                        val normalized = details.copy(
+                                            beneficiary = details.beneficiary.trim(),
+                                            iban = details.iban.filter { !it.isWhitespace() }.uppercase(),
+                                            bic = details.bic.filter { !it.isWhitespace() }.uppercase(),
+                                            bank = details.bank.trim()
+                                        )
+                                        adminPaymentDetails = normalized
+                                        adminIbanFeedback = if (normalized.iban.isEmpty()) strings.adminIbanClearedMsg else strings.adminIbanSavedMsg
                                         adminIbanFeedbackIsError = false
                                     }
                                     is V23Result.Err -> {

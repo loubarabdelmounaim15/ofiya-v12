@@ -1,18 +1,23 @@
 -- =============================================================================
--- OFIYA v1.19.0 (versionCode 21) — SECURITY & SCHEMA FIXES MIGRATION
+-- OFIYA v1.19.0 (versionCode 21) — SECURITY & SCHEMA FIXES MIGRATION (LIVE-SAFE)
 -- Target project: knmbcwufwrbholirzlxa
 -- Fixes:
 --   DEF-02: Split public config (landing_base_url only) from admin-only private config
---           (payment_iban strictly admin-only RLS via public.app_admin_config).
+--           (payment_beneficiary, payment_iban, payment_bic, payment_bank strictly
+--           admin-only RLS via public.app_admin_config) + SECURITY DEFINER RPC
+--           public.get_payment_details() restricted to authenticated craftsman/admin.
 --   DEF-04: Allow authenticated client <-> craftsman role switching while keeping
 --           admin escalation and is_seed strictly blocked.
---   DEF-10: Deterministic 550m-950m coordinate fuzzing so public approx_lat/lng
---           always differ from exact lat/lng and exact coordinates are never exposed.
---   DEF-12: Single canonical anon-safe public_catalog view; drop duplicate
---           craftsmen_public_catalog view and exclude sensitive/internal columns.
+--   DEF-10: Deterministic 550m-950m coordinate fuzzing on REAL live columns:
+--           - public.professionals: approx_lat / approx_lng vs exact_lat / exact_lng
+--           - public.craftsmen (if present): approx_lat / approx_lng vs latitude / longitude
+--   DEF-12: Drop duplicate public.craftsmen_public_catalog view ONLY.
+--           DO NOT drop/recreate existing safe public.public_catalog view (it already
+--           joins craftsmen c JOIN professionals p ON p.id = c.id JOIN cities and
+--           exposes approx_lat / approx_lng without exact coordinates).
 --   DEF-13: Remove any stored plaintext completion_code values (keep hashed RPCs).
 -- NOTE: Prepared migration file ONLY — apply manually in Supabase SQL Editor.
---       Safe & idempotent. Never prints or sets any IBAN value.
+--       Safe & idempotent. Never sets, logs, or contains any IBAN value.
 -- =============================================================================
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -43,7 +48,7 @@ CREATE POLICY "app_config_admin_all"
     USING (public.is_admin())
     WITH CHECK (public.is_admin());
 
--- Private admin-only config table (stores payment_iban when owner enters it later)
+-- Private admin-only config table (owner enters real values later in Admin)
 CREATE TABLE IF NOT EXISTS public.app_admin_config (
     key text PRIMARY KEY,
     value text NOT NULL DEFAULT '',
@@ -53,6 +58,9 @@ CREATE TABLE IF NOT EXISTS public.app_admin_config (
 ALTER TABLE public.app_admin_config ENABLE ROW LEVEL SECURITY;
 
 REVOKE ALL ON public.app_admin_config FROM anon;
+REVOKE ALL ON public.app_admin_config FROM PUBLIC;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.app_admin_config TO authenticated;
+
 DROP POLICY IF EXISTS "app_admin_config_admin_only" ON public.app_admin_config;
 CREATE POLICY "app_admin_config_admin_only"
     ON public.app_admin_config FOR ALL
@@ -60,7 +68,7 @@ CREATE POLICY "app_admin_config_admin_only"
     USING (public.is_admin())
     WITH CHECK (public.is_admin());
 
--- Move any existing iban/payment_iban key out of public app_config into app_admin_config
+-- Move any existing payment keys out of public app_config into app_admin_config
 INSERT INTO public.app_admin_config (key, value, updated_at)
 SELECT 'payment_iban', COALESCE(value, ''), now()
   FROM public.app_config
@@ -68,13 +76,24 @@ SELECT 'payment_iban', COALESCE(value, ''), now()
 LIMIT 1
 ON CONFLICT (key) DO NOTHING;
 
--- Guarantee empty blank placeholder exists in admin-only table
-INSERT INTO public.app_admin_config (key, value)
-VALUES ('payment_iban', '')
+INSERT INTO public.app_admin_config (key, value, updated_at)
+SELECT lower(key), COALESCE(value, ''), now()
+  FROM public.app_config
+ WHERE lower(key) IN ('payment_beneficiary', 'payment_bic', 'payment_bank')
 ON CONFLICT (key) DO NOTHING;
 
--- Delete iban keys from public app_config so anon can never see them
-DELETE FROM public.app_config WHERE lower(key) IN ('payment_iban', 'iban');
+-- Guarantee empty blank placeholders exist in admin-only table (no IBAN stored)
+INSERT INTO public.app_admin_config (key, value)
+VALUES
+    ('payment_beneficiary', ''),
+    ('payment_iban', ''),
+    ('payment_bic', ''),
+    ('payment_bank', '')
+ON CONFLICT (key) DO NOTHING;
+
+-- Delete payment keys from public app_config so anon/clients can never read them
+DELETE FROM public.app_config
+ WHERE lower(key) IN ('payment_iban', 'iban', 'payment_beneficiary', 'payment_bic', 'payment_bank');
 
 -- Safe public read-only view exposing ONLY landing_base_url
 CREATE OR REPLACE VIEW public.public_app_config AS
@@ -83,6 +102,65 @@ SELECT key, value, updated_at
  WHERE key = 'landing_base_url';
 
 GRANT SELECT ON public.public_app_config TO anon, authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 1b. SECURITY DEFINER RPC: public.get_payment_details()
+--     Returns beneficiary / iban / bic / bank from app_admin_config ONLY to
+--     authenticated craftsman (paying EUR 3/mo) or admin. Never anon/client/guest.
+-- -----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.get_payment_details()
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    v_uid uuid;
+    v_allowed boolean := false;
+    v_beneficiary text := '';
+    v_iban text := '';
+    v_bic text := '';
+    v_bank text := '';
+BEGIN
+    v_uid := auth.uid();
+    IF v_uid IS NULL THEN
+        RAISE EXCEPTION 'Forbidden: authentication required' USING ERRCODE = '42501';
+    END IF;
+
+    IF public.is_admin() THEN
+        v_allowed := true;
+    ELSIF EXISTS (
+        SELECT 1
+          FROM public.profiles
+         WHERE id = v_uid
+           AND lower(COALESCE(role, '')) = 'craftsman'
+    ) THEN
+        v_allowed := true;
+    END IF;
+
+    IF NOT v_allowed THEN
+        RAISE EXCEPTION 'Forbidden: payment details restricted to craftsmen and admins' USING ERRCODE = '42501';
+    END IF;
+
+    SELECT COALESCE(MAX(CASE WHEN key = 'payment_beneficiary' THEN value END), ''),
+           COALESCE(MAX(CASE WHEN key = 'payment_iban' THEN value END), ''),
+           COALESCE(MAX(CASE WHEN key = 'payment_bic' THEN value END), ''),
+           COALESCE(MAX(CASE WHEN key = 'payment_bank' THEN value END), '')
+      INTO v_beneficiary, v_iban, v_bic, v_bank
+      FROM public.app_admin_config
+     WHERE key IN ('payment_beneficiary', 'payment_iban', 'payment_bic', 'payment_bank');
+
+    RETURN jsonb_build_object(
+        'beneficiary', COALESCE(v_beneficiary, ''),
+        'iban', COALESCE(v_iban, ''),
+        'bic', COALESCE(v_bic, ''),
+        'bank', COALESCE(v_bank, '')
+    );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_payment_details() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_payment_details() TO authenticated;
 
 -- -----------------------------------------------------------------------------
 -- 2. DEF-04: Allow client <-> craftsman switching while blocking admin escalation
@@ -121,7 +199,10 @@ $$;
 
 DO $$
 BEGIN
-    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'profiles') THEN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.tables
+         WHERE table_schema = 'public' AND table_name = 'profiles'
+    ) THEN
         DROP TRIGGER IF EXISTS trg_prevent_profile_self_promotion ON public.profiles;
         CREATE TRIGGER trg_prevent_profile_self_promotion
             BEFORE INSERT OR UPDATE ON public.profiles
@@ -130,7 +211,7 @@ BEGIN
 END $$;
 
 -- -----------------------------------------------------------------------------
--- 3. DEF-10: Deterministic 550m-950m location fuzzing (never expose exact lat/lng)
+-- 3. DEF-10: Deterministic 550m-950m location fuzzing on REAL live columns
 -- -----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.ofiya_fuzz_lat(
     p_seed_id text,
@@ -181,70 +262,96 @@ BEGIN
 END;
 $$;
 
+-- Backfill public.professionals using REAL columns (exact_lat / exact_lng -> approx_lat / approx_lng)
 DO $$
+DECLARE
+    v_has_exact_lat boolean;
+    v_has_exact_lng boolean;
 BEGIN
-    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'professionals') THEN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.tables
+         WHERE table_schema = 'public' AND table_name = 'professionals'
+    ) THEN
         ALTER TABLE public.professionals ADD COLUMN IF NOT EXISTS approx_lat double precision NULL;
         ALTER TABLE public.professionals ADD COLUMN IF NOT EXISTS approx_lng double precision NULL;
         ALTER TABLE public.professionals ADD COLUMN IF NOT EXISTS approx_area_label text NULL;
-        ALTER TABLE public.professionals ADD COLUMN IF NOT EXISTS before_photo_url text NULL;
-        ALTER TABLE public.professionals ADD COLUMN IF NOT EXISTS after_photo_url text NULL;
-        ALTER TABLE public.professionals ADD COLUMN IF NOT EXISTS is_verified boolean DEFAULT false;
 
-        -- Ensure approx_lat/approx_lng always differ from exact lat/lng by 550m-950m
-        UPDATE public.professionals
-           SET approx_lat = public.ofiya_fuzz_lat(id::text, lat::double precision),
-               approx_lng = public.ofiya_fuzz_lng(id::text, lat::double precision, lng::double precision)
-         WHERE lat IS NOT NULL
-           AND lng IS NOT NULL
-           AND (approx_lat IS NULL OR approx_lng IS NULL OR approx_lat = lat::double precision OR approx_lng = lng::double precision);
+        SELECT EXISTS (
+            SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'professionals' AND column_name = 'exact_lat'
+        ) INTO v_has_exact_lat;
+
+        SELECT EXISTS (
+            SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'professionals' AND column_name = 'exact_lng'
+        ) INTO v_has_exact_lng;
+
+        IF v_has_exact_lat AND v_has_exact_lng THEN
+            EXECUTE $sql$
+                UPDATE public.professionals
+                   SET approx_lat = public.ofiya_fuzz_lat(id::text, exact_lat::double precision),
+                       approx_lng = public.ofiya_fuzz_lng(id::text, exact_lat::double precision, exact_lng::double precision)
+                 WHERE exact_lat IS NOT NULL
+                   AND exact_lng IS NOT NULL
+                   AND (
+                       approx_lat IS NULL
+                       OR approx_lng IS NULL
+                       OR approx_lat::double precision = exact_lat::double precision
+                       OR approx_lng::double precision = exact_lng::double precision
+                   )
+            $sql$;
+        END IF;
+    END IF;
+END $$;
+
+-- Also fuzz public.craftsmen (approx_lat / approx_lng vs latitude / longitude) when those columns exist
+DO $$
+DECLARE
+    v_has_lat boolean;
+    v_has_lng boolean;
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.tables
+         WHERE table_schema = 'public' AND table_name = 'craftsmen' AND table_type = 'BASE TABLE'
+    ) THEN
+        SELECT EXISTS (
+            SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'craftsmen' AND column_name = 'latitude'
+        ) INTO v_has_lat;
+
+        SELECT EXISTS (
+            SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'craftsmen' AND column_name = 'longitude'
+        ) INTO v_has_lng;
+
+        IF v_has_lat AND v_has_lng THEN
+            ALTER TABLE public.craftsmen ADD COLUMN IF NOT EXISTS approx_lat double precision NULL;
+            ALTER TABLE public.craftsmen ADD COLUMN IF NOT EXISTS approx_lng double precision NULL;
+
+            EXECUTE $sql$
+                UPDATE public.craftsmen
+                   SET approx_lat = public.ofiya_fuzz_lat(id::text, latitude::double precision),
+                       approx_lng = public.ofiya_fuzz_lng(id::text, latitude::double precision, longitude::double precision)
+                 WHERE latitude IS NOT NULL
+                   AND longitude IS NOT NULL
+                   AND (
+                       approx_lat IS NULL
+                       OR approx_lng IS NULL
+                       OR approx_lat::double precision = latitude::double precision
+                       OR approx_lng::double precision = longitude::double precision
+                   )
+            $sql$;
+        END IF;
     END IF;
 END $$;
 
 -- -----------------------------------------------------------------------------
--- 4. DEF-12: Single canonical anon-safe public_catalog view (drop duplicate)
+-- 4. DEF-12: Drop duplicate craftsmen_public_catalog view ONLY.
+--    Keep existing safe public.public_catalog view untouched (joins craftsmen c
+--    JOIN professionals p ON p.id = c.id JOIN cities, exposes approx_lat/approx_lng
+--    only and never exact coordinates).
 -- -----------------------------------------------------------------------------
 DROP VIEW IF EXISTS public.craftsmen_public_catalog;
-
-CREATE OR REPLACE VIEW public.public_catalog AS
-SELECT
-    p.id,
-    p.full_name,
-    p.trade,
-    p.city,
-    p.neighbourhood,
-    p.bio_es,
-    p.bio_ca,
-    p.bio_en,
-    p.bio_fr,
-    p.years_experience,
-    p.rating,
-    p.reviews_count,
-    p.price_range,
-    p.hourly_rate_eur,
-    p.availability,
-    p.service_radius_km,
-    p.languages_spoken,
-    CASE
-        WHEN p.approx_lat IS NOT NULL AND (p.lat IS NULL OR p.approx_lat <> p.lat::double precision)
-            THEN p.approx_lat
-        ELSE public.ofiya_fuzz_lat(p.id::text, p.lat::double precision)
-    END AS approx_lat,
-    CASE
-        WHEN p.approx_lng IS NOT NULL AND (p.lng IS NULL OR p.approx_lng <> p.lng::double precision)
-            THEN p.approx_lng
-        ELSE public.ofiya_fuzz_lng(p.id::text, p.lat::double precision, p.lng::double precision)
-    END AS approx_lng,
-    COALESCE(NULLIF(btrim(p.approx_area_label), ''), NULLIF(btrim(p.neighbourhood), ''), p.city) AS approx_area_label,
-    p.avatar_url,
-    p.before_photo_url,
-    p.after_photo_url,
-    p.portfolio_urls,
-    COALESCE(p.is_verified, false) AS is_verified
-FROM public.professionals p
-WHERE COALESCE(p.is_approved, false) = true;
-
-GRANT SELECT ON public.public_catalog TO anon, authenticated;
 
 -- -----------------------------------------------------------------------------
 -- 5. DEF-13: Scrub any legacy plaintext completion_code values
@@ -252,18 +359,22 @@ GRANT SELECT ON public.public_catalog TO anon, authenticated;
 DO $$
 BEGIN
     IF EXISTS (
+        SELECT 1 FROM information_schema.tables
+         WHERE table_schema = 'public' AND table_name = 'job_requests' AND table_type = 'BASE TABLE'
+    ) AND EXISTS (
         SELECT 1 FROM information_schema.columns
          WHERE table_schema = 'public' AND table_name = 'job_requests' AND column_name = 'completion_code'
     ) THEN
-        UPDATE public.job_requests SET completion_code = NULL WHERE completion_code IS NOT NULL;
+        EXECUTE 'UPDATE public.job_requests SET completion_code = NULL WHERE completion_code IS NOT NULL';
     END IF;
+
     IF EXISTS (
-        SELECT 1 FROM information_schema.columns
-         WHERE table_schema = 'public' AND table_name = 'service_requests' AND column_name = 'completion_code'
-    ) AND EXISTS (
         SELECT 1 FROM information_schema.tables
          WHERE table_schema = 'public' AND table_name = 'service_requests' AND table_type = 'BASE TABLE'
+    ) AND EXISTS (
+        SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'service_requests' AND column_name = 'completion_code'
     ) THEN
-        UPDATE public.service_requests SET completion_code = NULL WHERE completion_code IS NOT NULL;
+        EXECUTE 'UPDATE public.service_requests SET completion_code = NULL WHERE completion_code IS NOT NULL';
     END IF;
 END $$;

@@ -7,6 +7,7 @@ import com.example.model.DisputeItem
 import com.example.model.ErrorReportEntry
 import com.example.model.MaintenanceReminder
 import com.example.model.PartnerInfo
+import com.example.model.PaymentDetails
 import com.example.model.PrivacyRequestItem
 import com.example.model.ProJobDiaryEntry
 import com.example.model.ProQuoteTemplate
@@ -718,51 +719,103 @@ class SupabaseV23Client(
     }
 
     /**
-     * DEF-02 / DEF-08b: Admin-only private config access for payment_iban.
-     * Never logs, exports, or writes IBAN values into audit details.
+     * DEF-02 / DEF-08b: SECURITY DEFINER RPC for authenticated craftsmen & admins ONLY.
+     * Clients, guests, and anon callers are rejected by the database (42501).
+     * Never reads app_admin_config directly and never hardcodes or logs IBAN values.
      */
-    suspend fun fetchAdminPaymentIban(): V23Result<String> {
+    suspend fun fetchPaymentDetailsRpc(): V23Result<PaymentDetails> {
+        val res = client.rpcResult("get_payment_details", "{}", requireAuth = true)
+        if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        val raw = res.body.orEmpty().trim()
+        val obj = runCatching {
+            if (raw.startsWith("[")) JSONArray(raw).optJSONObject(0) else JSONObject(raw)
+        }.getOrNull() ?: return V23Result.Ok(PaymentDetails())
+        return V23Result.Ok(
+            PaymentDetails(
+                beneficiary = obj.optClean("beneficiary"),
+                iban = obj.optClean("iban"),
+                bic = obj.optClean("bic"),
+                bank = obj.optClean("bank")
+            )
+        )
+    }
+
+    /**
+     * DEF-02 / DEF-08b: Admin-only private config access for payment details.
+     * Never logs, exports, or writes IBAN/bank values into audit details.
+     */
+    suspend fun fetchAdminPaymentDetails(): V23Result<PaymentDetails> {
         val res = client.getResult(
             SupabaseConfig.Tables.APP_ADMIN_CONFIG,
-            "key=eq.payment_iban&select=value&limit=1",
+            "key=in.(payment_beneficiary,payment_iban,payment_bic,payment_bank)&select=key,value",
             requireAuth = true
         )
         if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
-        val first = mapRows(res.body) { o -> o.optClean("value") }.firstOrNull().orEmpty()
-        return V23Result.Ok(first)
+        val values = mutableMapOf<String, String>()
+        mapRows(res.body) { o ->
+            val k = o.optClean("key")
+            if (k.isNotBlank()) values[k] = o.optClean("value")
+        }
+        return V23Result.Ok(
+            PaymentDetails(
+                beneficiary = values["payment_beneficiary"].orEmpty(),
+                iban = values["payment_iban"].orEmpty(),
+                bic = values["payment_bic"].orEmpty(),
+                bank = values["payment_bank"].orEmpty()
+            )
+        )
     }
 
-    suspend fun saveAdminPaymentIban(rawIban: String, actorId: String? = null): V23Result<Unit> {
-        val clean = rawIban.filter { !it.isWhitespace() }.uppercase()
-        if (clean.isNotEmpty() && !com.example.v5.OfiYaV5Features.validateIban(clean).isValid) {
+    suspend fun saveAdminPaymentDetails(details: PaymentDetails, actorId: String? = null): V23Result<Unit> {
+        val cleanIban = details.iban.filter { !it.isWhitespace() }.uppercase()
+        if (cleanIban.isNotEmpty() && !com.example.v5.OfiYaV5Features.validateIban(cleanIban).isValid) {
             return V23Result.Err("invalid_iban", 400)
         }
-        val payload = JSONObject().apply {
-            put("key", "payment_iban")
-            put("value", clean)
-            if (!actorId.isNullOrBlank()) put("updated_by", actorId)
-        }.toString()
-        val res = client.postResult(
-            table = SupabaseConfig.Tables.APP_ADMIN_CONFIG,
-            jsonPayload = payload,
-            upsert = true,
-            onConflict = "key",
-            requireAuth = true
+        val entries = listOf(
+            "payment_beneficiary" to details.beneficiary.trim(),
+            "payment_iban" to cleanIban,
+            "payment_bic" to details.bic.filter { !it.isWhitespace() }.uppercase(),
+            "payment_bank" to details.bank.trim()
         )
-        return if (res.isSuccess) {
-            if (!actorId.isNullOrBlank()) {
-                // Never log the IBAN value itself — only whether it was set or cleared
-                createAuditLog(
-                    actorId,
-                    "update_payment_iban",
-                    SupabaseConfig.Tables.APP_ADMIN_CONFIG,
-                    if (clean.isEmpty()) "cleared" else "updated"
-                )
-            }
-            V23Result.Ok(Unit)
-        } else {
-            reportErr(res, "ERR_ADMIN_CONFIG_SAVE_${res.statusCode}")
+        for ((k, v) in entries) {
+            val payload = JSONObject().apply {
+                put("key", k)
+                put("value", v)
+                if (!actorId.isNullOrBlank()) put("updated_by", actorId)
+            }.toString()
+            val res = client.postResult(
+                table = SupabaseConfig.Tables.APP_ADMIN_CONFIG,
+                jsonPayload = payload,
+                upsert = true,
+                onConflict = "key",
+                requireAuth = true
+            )
+            if (!res.isSuccess) return reportErr(res, "ERR_ADMIN_CONFIG_SAVE_${res.statusCode}")
         }
+        if (!actorId.isNullOrBlank()) {
+            // Never log payment values — only whether IBAN was set or cleared
+            createAuditLog(
+                actorId,
+                "update_payment_details",
+                SupabaseConfig.Tables.APP_ADMIN_CONFIG,
+                if (cleanIban.isEmpty()) "iban_cleared" else "updated"
+            )
+        }
+        return V23Result.Ok(Unit)
+    }
+
+    suspend fun fetchAdminPaymentIban(): V23Result<String> =
+        when (val r = fetchAdminPaymentDetails()) {
+            is V23Result.Ok -> V23Result.Ok(r.data.iban)
+            is V23Result.Err -> r
+        }
+
+    suspend fun saveAdminPaymentIban(rawIban: String, actorId: String? = null): V23Result<Unit> {
+        val current = when (val r = fetchAdminPaymentDetails()) {
+            is V23Result.Ok -> r.data
+            is V23Result.Err -> PaymentDetails()
+        }
+        return saveAdminPaymentDetails(current.copy(iban = rawIban), actorId)
     }
 
     suspend fun fetchAdminSubscriptions(): V23Result<List<AdminSubscriptionEntry>> {

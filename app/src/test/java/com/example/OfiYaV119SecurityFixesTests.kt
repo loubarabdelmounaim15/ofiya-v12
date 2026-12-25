@@ -74,27 +74,77 @@ class OfiYaV119SecurityFixesTests {
         assertTrue(sql.contains("REVOKE ALL ON public.app_admin_config FROM anon"))
         assertTrue(sql.contains("DROP POLICY IF EXISTS \"Allow public read app_config\""))
         assertTrue(sql.contains("public.public_app_config"))
-        assertTrue(sql.contains("payment_iban"))
+        assertTrue(sql.contains("'payment_beneficiary'"))
+        assertTrue(sql.contains("'payment_iban'"))
+        assertTrue(sql.contains("'payment_bic'"))
+        assertTrue(sql.contains("'payment_bank'"))
+        // SECURITY DEFINER RPC restricted to authenticated craftsman or admin
+        assertTrue(sql.contains("CREATE OR REPLACE FUNCTION public.get_payment_details()"))
+        assertTrue(sql.contains("SECURITY DEFINER"))
+        assertTrue(sql.contains("auth.uid()"))
+        assertTrue(sql.contains("public.is_admin()"))
+        assertTrue(sql.contains("'craftsman'"))
+        assertTrue(sql.contains("REVOKE ALL ON FUNCTION public.get_payment_details() FROM PUBLIC, anon"))
+        assertTrue(sql.contains("GRANT EXECUTE ON FUNCTION public.get_payment_details() TO authenticated"))
         // DEF-04: allow client <-> craftsman while blocking admin escalation
         assertTrue(sql.contains("prevent_profile_self_promotion"))
         assertTrue(sql.contains("client") && sql.contains("craftsman"))
         assertTrue(sql.contains("is_seed"))
-        // DEF-10: deterministic location fuzzing in DB
+        // DEF-10: real live columns on professionals (exact_lat/exact_lng) and guarded craftsmen fuzzing
         assertTrue(sql.contains("ofiya_fuzz_lat") && sql.contains("ofiya_fuzz_lng"))
+        assertTrue(sql.contains("exact_lat") && sql.contains("exact_lng"))
         assertTrue(sql.contains("approx_lat") && sql.contains("approx_lng"))
-        // DEF-12: single canonical anon-safe public_catalog view
+        assertTrue(sql.contains("table_name = 'craftsmen'"))
+        assertTrue(sql.contains("column_name = 'latitude'"))
+        assertTrue(sql.contains("column_name = 'longitude'"))
+        // Must NOT reference invented professionals columns or recreate public_catalog
+        assertFalse("Migration must not reference p.avatar_url", sql.contains("p.avatar_url"))
+        assertFalse("Migration must not reference p.full_name", sql.contains("p.full_name"))
+        assertFalse("Migration must not reference p.neighbourhood", sql.contains("p.neighbourhood"))
+        assertFalse("Migration must not reference p.lat", sql.contains("p.lat"))
+        assertFalse("Migration must not reference p.lng", sql.contains("p.lng"))
+        assertFalse("Migration must NOT drop/recreate existing safe public_catalog view", sql.contains("CREATE OR REPLACE VIEW public.public_catalog"))
+        assertFalse("Migration must NOT drop public_catalog", sql.contains("DROP VIEW IF EXISTS public.public_catalog"))
+        // DEF-12: drop duplicate view only
         assertTrue(sql.contains("DROP VIEW IF EXISTS public.craftsmen_public_catalog"))
-        assertTrue(sql.contains("CREATE OR REPLACE VIEW public.public_catalog"))
-        val viewBlock = sql.substringAfter("CREATE OR REPLACE VIEW public.public_catalog").substringBefore(";")
-        assertFalse("public_catalog must never expose iban", viewBlock.contains("p.iban"))
-        assertFalse("public_catalog must never expose phone", viewBlock.contains("p.phone"))
-        assertFalse("public_catalog must never expose email", viewBlock.contains("p.email"))
-        assertFalse("public_catalog must never expose is_seed", viewBlock.contains("p.is_seed"))
-        assertFalse("public_catalog must never expose payment_reference", viewBlock.contains("p.payment_reference"))
-        assertFalse("public_catalog must never expose subscription_status", viewBlock.contains("p.subscription_status"))
-        assertFalse("public_catalog must never expose trial_ends_at", viewBlock.contains("p.trial_ends_at"))
         // DEF-13: scrub legacy plaintext completion codes
         assertTrue(sql.contains("completion_code = NULL"))
+    }
+
+    @Test
+    fun testPaymentDetailsRpcOnlyAndNoHardcodedIban() {
+        val v23 = readRepoFile("app/src/main/java/com/example/data/SupabaseV23Client.kt")
+        assertTrue(v23.contains("""client.rpcResult("get_payment_details""""))
+        assertTrue(v23.contains("fetchPaymentDetailsRpc"))
+        assertTrue(v23.contains("fetchAdminPaymentDetails"))
+        assertTrue(v23.contains("saveAdminPaymentDetails"))
+
+        val subScreen = readRepoFile("app/src/main/java/com/example/ui/screens/CraftsmanSubscriptionScreen.kt")
+        assertTrue(subScreen.contains("canViewPaymentDetails"))
+        assertTrue(subScreen.contains("onFetchPaymentDetails"))
+        assertTrue(subScreen.contains("strings.paymentBeneficiaryLabel"))
+        assertTrue(subScreen.contains("strings.paymentBicLabel"))
+        assertTrue(subScreen.contains("strings.paymentReferenceLabel"))
+        assertFalse("Subscription screen must never read app_admin_config directly", subScreen.contains("APP_ADMIN_CONFIG"))
+        assertFalse("Subscription screen must never read app_admin_config directly", subScreen.contains("app_admin_config"))
+
+        val mainAct = readRepoFile("app/src/main/java/com/example/MainActivity.kt")
+        assertTrue(mainAct.contains("fetchPaymentDetailsRpc"))
+        assertTrue(mainAct.contains("canViewPaymentDetails = canSeePaymentDetails"))
+
+        // Ensure no Spanish IBAN literal is hardcoded in migration or production code
+        val ibanRegex = Regex("""\b[A-Z]{2}\d{2}[A-Z0-9]{10,28}\b""")
+        val filesToCheck = listOf(
+            "supabase/migrations/20261225_v1190_security_fixes.sql",
+            "app/src/main/java/com/example/data/SupabaseV23Client.kt",
+            "app/src/main/java/com/example/ui/screens/CraftsmanSubscriptionScreen.kt",
+            "app/src/main/java/com/example/ui/screens/AdminPanelScreen.kt",
+            "app/src/main/java/com/example/ui/screens/AdminExpandedSections.kt"
+        )
+        filesToCheck.forEach { path ->
+            val txt = readRepoFile(path)
+            assertFalse("Found hardcoded IBAN-like literal in $path", ibanRegex.containsMatchIn(txt))
+        }
     }
 
     @Test
@@ -179,6 +229,13 @@ class OfiYaV119SecurityFixesTests {
     fun testDef07PaidStatusTreatedAsActive() {
         val adminUi = readRepoFile("app/src/main/java/com/example/ui/screens/AdminExpandedSections.kt")
         val subUi = readRepoFile("app/src/main/java/com/example/ui/screens/CraftsmanSubscriptionScreen.kt")
+        val paidPro = com.example.model.Craftsman(
+            id = "p-paid",
+            name = "Paid Pro",
+            hasActiveSubscription = true,
+            subscriptionStatus = "paid"
+        )
+        assertTrue(paidPro.isProAccessAllowed())
         assertTrue(adminUi.contains("""craftsman.subscriptionStatus == "paid""""))
         assertTrue(subUi.contains("""craftsman.subscriptionStatus == "paid""""))
     }

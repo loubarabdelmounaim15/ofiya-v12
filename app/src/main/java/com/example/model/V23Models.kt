@@ -170,6 +170,18 @@ data class PartnerInfo(
 )
 
 @Keep
+data class PaymentDetails(
+    val beneficiary: String = "",
+    val iban: String = "",
+    val bic: String = "",
+    val bank: String = ""
+) {
+    fun isConfigured(): Boolean =
+        iban.isNotBlank() || beneficiary.isNotBlank() || bic.isNotBlank() || bank.isNotBlank()
+}
+
+
+@Keep
 data class AdminAuditLog(
     val id: String = "",
     val actorId: String = "",

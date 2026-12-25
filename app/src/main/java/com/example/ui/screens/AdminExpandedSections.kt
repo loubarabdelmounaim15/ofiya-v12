@@ -66,6 +66,7 @@ import com.example.model.AdminAppVersionEntry
 import com.example.model.AdminSubscriptionEntry
 import com.example.model.CraftType
 import com.example.model.Craftsman
+import com.example.model.PaymentDetails
 import com.example.model.PushCampaign
 import com.example.model.ServiceRequest
 import com.example.model.UserAccount
@@ -864,11 +865,11 @@ fun LazyListScope.adminConfigTabContent(
     isLoading: Boolean,
     errorMessage: String?,
     testPushFeedback: String?,
-    adminIbanValue: String = "",
+    adminPaymentDetails: PaymentDetails = PaymentDetails(),
     adminIbanSaving: Boolean = false,
     adminIbanFeedback: String? = null,
     adminIbanFeedbackIsError: Boolean = false,
-    onSaveAdminIban: (String) -> Unit = {},
+    onSaveAdminPaymentDetails: (PaymentDetails) -> Unit = {},
     strings: TranslationStrings,
     onRefreshVersions: () -> Unit,
     onSendTestPush: () -> Unit,
@@ -883,12 +884,12 @@ fun LazyListScope.adminConfigTabContent(
 
     item(key = "admin_config_private_iban") {
         AdminIbanConfigCard(
-            savedIban = adminIbanValue,
+            savedDetails = adminPaymentDetails,
             isSaving = adminIbanSaving,
             feedback = adminIbanFeedback,
             feedbackIsError = adminIbanFeedbackIsError,
             strings = strings,
-            onSave = onSaveAdminIban
+            onSave = onSaveAdminPaymentDetails
         )
     }
 
@@ -1067,14 +1068,17 @@ fun AdminBookingDetailDialog(
 
 @Composable
 private fun AdminIbanConfigCard(
-    savedIban: String,
+    savedDetails: PaymentDetails,
     isSaving: Boolean,
     feedback: String?,
     feedbackIsError: Boolean,
     strings: TranslationStrings,
-    onSave: (String) -> Unit
+    onSave: (PaymentDetails) -> Unit
 ) {
-    var draft by remember(savedIban) { mutableStateOf(savedIban) }
+    var beneficiaryDraft by remember(savedDetails) { mutableStateOf(savedDetails.beneficiary) }
+    var ibanDraft by remember(savedDetails) { mutableStateOf(savedDetails.iban) }
+    var bicDraft by remember(savedDetails) { mutableStateOf(savedDetails.bic) }
+    var bankDraft by remember(savedDetails) { mutableStateOf(savedDetails.bank) }
     var reveal by remember { mutableStateOf(false) }
 
     Card(
@@ -1100,17 +1104,26 @@ private fun AdminIbanConfigCard(
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (savedIban.isNotBlank() && !reveal) {
+            if (savedDetails.iban.isNotBlank() && !reveal) {
                 Text(
-                    text = "${strings.ibanLabel}: ${OfiYaV115Features.maskIban(savedIban)}",
+                    text = "${strings.ibanLabel}: ${OfiYaV115Features.maskIban(savedDetails.iban)}",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = AmberDark
                 )
             }
             OutlinedTextField(
-                value = draft,
-                onValueChange = { draft = it },
+                value = beneficiaryDraft,
+                onValueChange = { beneficiaryDraft = it },
+                label = { Text(strings.paymentBeneficiaryLabel, fontSize = 12.sp) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("admin_payment_beneficiary_input")
+            )
+            OutlinedTextField(
+                value = ibanDraft,
+                onValueChange = { ibanDraft = it },
                 label = { Text(strings.ibanLabel, fontSize = 12.sp) },
                 placeholder = { Text(strings.ibanPlaceholder, fontSize = 12.sp) },
                 singleLine = true,
@@ -1118,6 +1131,24 @@ private fun AdminIbanConfigCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("admin_iban_input")
+            )
+            OutlinedTextField(
+                value = bicDraft,
+                onValueChange = { bicDraft = it },
+                label = { Text(strings.paymentBicLabel, fontSize = 12.sp) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("admin_payment_bic_input")
+            )
+            OutlinedTextField(
+                value = bankDraft,
+                onValueChange = { bankDraft = it },
+                label = { Text(strings.paymentBankLabel, fontSize = 12.sp) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("admin_payment_bank_input")
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1137,7 +1168,16 @@ private fun AdminIbanConfigCard(
                     )
                 }
                 Button(
-                    onClick = { onSave(draft) },
+                    onClick = {
+                        onSave(
+                            PaymentDetails(
+                                beneficiary = beneficiaryDraft,
+                                iban = ibanDraft,
+                                bic = bicDraft,
+                                bank = bankDraft
+                            )
+                        )
+                    },
                     enabled = !isSaving,
                     colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
                     shape = RoundedCornerShape(10.dp),
@@ -1173,4 +1213,5 @@ private fun AdminIbanConfigCard(
         }
     }
 }
+
 

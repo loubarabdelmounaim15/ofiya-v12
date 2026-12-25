@@ -1231,8 +1231,23 @@ fun OfiYaApp(
                         trialDaysRemaining = 0
                     )
 
+                    val canSeePaymentDetails = !isGuestMode && currentUser != null && (
+                        currentUser?.role.equals("craftsman", ignoreCase = true) ||
+                            currentUser?.role.equals("admin", ignoreCase = true)
+                        )
+                    val paymentRef = if (currentCraftsman.id.isNotBlank()) {
+                        "OFIYA-PRO-${currentCraftsman.id.filter { it.isLetterOrDigit() }.takeLast(8).uppercase()}"
+                    } else ""
                     CraftsmanSubscriptionScreen(
                         craftsman = currentCraftsman,
+                        canViewPaymentDetails = canSeePaymentDetails,
+                        paymentReference = paymentRef,
+                        onFetchPaymentDetails = {
+                            when (val r = viewModel.v23Client.fetchPaymentDetailsRpc()) {
+                                is com.example.data.V23Result.Ok -> Result.success(r.data)
+                                is com.example.data.V23Result.Err -> Result.failure(IllegalStateException(r.message))
+                            }
+                        },
                         onBackClick = { viewModel.navigateBack() },
                         onSaveIban = { iban ->
                             viewModel.saveCraftsmanIban(currentCraftsman.id, iban)

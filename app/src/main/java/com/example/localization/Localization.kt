@@ -759,6 +759,12 @@ interface TranslationStrings {
     val adminIbanSavedMsg: String
     val adminIbanClearedMsg: String
     val landingBlockedPlaceholderNote: String
+    val paymentDetailsTransferTitle: String
+    val paymentBeneficiaryLabel: String
+    val paymentBicLabel: String
+    val paymentBankLabel: String
+    val paymentReferenceLabel: String
+    val paymentDetailsNotConfiguredMsg: String
 
     // Common
     val cancel: String
