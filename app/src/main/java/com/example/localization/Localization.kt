@@ -747,6 +747,19 @@ interface TranslationStrings {
     val switchProfileTypeBtn: String
     val roleSwitchSuccessMsg: String
 
+    // V1.19.0 Audit Fixes (DEF-05, DEF-06, DEF-08b, DEF-09, DEF-11)
+    val adminMandatoryBadge: String
+    val offlineSeedDemoBanner: String
+    val completionCodeExpiredError: String
+    val completionCodeLockedError: String
+    val adminIbanSectionTitle: String
+    val adminIbanMaskedHint: String
+    val adminIbanRevealBtn: String
+    val adminIbanHideBtn: String
+    val adminIbanSavedMsg: String
+    val adminIbanClearedMsg: String
+    val landingBlockedPlaceholderNote: String
+
     // Common
     val cancel: String
     val save: String

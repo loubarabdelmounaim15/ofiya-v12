@@ -286,7 +286,6 @@ class OfflineCacheStore(context: Context? = null) {
                         put("preferred_time", r.preferredTime)
                         put("urgency", r.urgency)
                         put("status", r.status)
-                        put("completion_code", r.completionCode)
                         put("estimated_price", r.estimatedPrice)
                         put("created_at_ms", r.createdAtMillis)
                     }
@@ -328,7 +327,7 @@ class OfflineCacheStore(context: Context? = null) {
                             preferredTime = o.optString("preferred_time"),
                             urgency = o.optString("urgency", "normal"),
                             status = o.optString("status", "pending"),
-                            completionCode = o.optString("completion_code"),
+                            completionCode = "",
                             estimatedPrice = o.optDouble("estimated_price", 70.0),
                             createdAtMillis = o.optLong("created_at_ms", 0L)
                         )

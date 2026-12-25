@@ -47,7 +47,7 @@ class OfiYaV115ContractTest {
         // Must not delete auth users
         assertFalse(sql.contains("DELETE FROM auth.users", ignoreCase = true))
         // Tables exposed in SupabaseConfig must exist in migration/schema contract
-        assertEquals("craftsmen_public_catalog", SupabaseConfig.Tables.CRAFTSMEN_PUBLIC_CATALOG)
+        assertEquals("public_catalog", SupabaseConfig.Tables.PUBLIC_CATALOG)
         assertEquals("support_ticket_messages", SupabaseConfig.Tables.SUPPORT_TICKET_MESSAGES)
         assertEquals("support_ticket_attachments", SupabaseConfig.Tables.SUPPORT_TICKET_ATTACHMENTS)
         assertEquals("rate_limit_events", SupabaseConfig.Tables.RATE_LIMIT_EVENTS)
@@ -194,8 +194,8 @@ class OfiYaV115ContractTest {
     @Test
     fun testReleaseBuildAbiFiltersAndWorkflowContract() {
         val gradle = readRepoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 20"))
-        assertTrue(gradle.contains("""versionName = "1.18.0""""))
+        assertTrue(gradle.contains("versionCode = 21"))
+        assertTrue(gradle.contains("""versionName = "1.19.0""""))
         assertTrue(gradle.contains("arm64-v8a"))
         assertTrue(gradle.contains("armeabi-v7a"))
         assertTrue(gradle.contains("isMinifyEnabled = true"))

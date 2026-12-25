@@ -1228,10 +1228,10 @@ class AuthManager(
     suspend fun updateUserRole(newRole: String): Result<Unit> {
         val user = _currentUser.value ?: return Result.failure(IllegalStateException("No signed in user"))
         val safeRole = if (newRole == "craftsman") "craftsman" else "client"
-        val updated = user.copy(role = safeRole)
-        _currentUser.value = updated
-        tokenStore.saveCachedUser(updated)
-        tokenStore.setRoleChoiceCompleted(user.id, true)
+        if (user.role == "admin") {
+            return Result.failure(IllegalStateException("role_locked_admin"))
+        }
+        val previousUser = user
 
         return try {
             val payload = JSONObject().apply { put("role", safeRole) }.toString()
@@ -1241,19 +1241,41 @@ class AuthManager(
                 jsonPayload = payload,
                 requireAuth = true
             )
+            if (!res.isSuccess) {
+                // Keep authoritative previous role untouched on server failure
+                _currentUser.value = previousUser
+                tokenStore.saveCachedUser(previousUser)
+                return Result.failure(IllegalStateException(res.errorMessage ?: "role_update_failed"))
+            }
+
+            // Verify persisted server role before committing locally
+            val authoritative = fetchAuthoritativeProfile(user.id)
+            if (authoritative != null && authoritative.role != safeRole) {
+                _currentUser.value = authoritative
+                tokenStore.saveCachedUser(authoritative)
+                return Result.failure(IllegalStateException("role_update_rejected"))
+            }
+
+            val updated = authoritative ?: user.copy(role = safeRole)
+            _currentUser.value = updated
+            tokenStore.saveCachedUser(updated)
+            tokenStore.setRoleChoiceCompleted(user.id, true)
+
             if (safeRole == "craftsman") {
                 ensureCraftsmanAndTrialRows(
                     uid = user.id,
-                    name = user.displayName.ifBlank { "Profesional OfiYa" },
+                    name = updated.displayName.ifBlank { "Profesional OfiYa" },
                     craft = "plumber",
                     hourlyRate = 35.0,
-                    city = user.city,
-                    postalCode = user.postalCode,
-                    phone = user.phoneNumber
+                    city = updated.city,
+                    postalCode = updated.postalCode,
+                    phone = updated.phoneNumber
                 )
             }
-            if (res.isSuccess) Result.success(Unit) else Result.failure(IllegalStateException(res.errorMessage ?: "role_update_failed"))
+            Result.success(Unit)
         } catch (e: Exception) {
+            _currentUser.value = previousUser
+            tokenStore.saveCachedUser(previousUser)
             Result.failure(e)
         }
     }

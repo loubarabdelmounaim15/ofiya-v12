@@ -227,6 +227,7 @@ fun OfiYaApp(
     val isCatalogLoading by viewModel.isCatalogLoading.collectAsState()
     val hasCatalogError by viewModel.hasCatalogError.collectAsState()
     val isShowingCachedData by viewModel.isShowingCachedData.collectAsState()
+    val isUsingSeedFallback by viewModel.isUsingSeedFallback.collectAsState()
     val actionErrorKey by viewModel.actionErrorKey.collectAsState()
 
     val appUpdateInfo by viewModel.appUpdateInfo.collectAsState()
@@ -700,6 +701,7 @@ fun OfiYaApp(
                                                 isLoading = isCatalogLoading,
                                                 hasError = hasCatalogError,
                                                 isShowingCachedData = isShowingCachedData,
+                                                isUsingSeedFallback = isUsingSeedFallback,
                                                 onRefresh = { viewModel.refreshAll() },
                                                 onLanguageChange = { lang -> viewModel.setLanguage(lang) },
                                                 onSignInClick = { viewModel.exitGuestModeToAuth() },

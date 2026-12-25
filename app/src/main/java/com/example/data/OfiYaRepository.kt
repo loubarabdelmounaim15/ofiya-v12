@@ -23,6 +23,7 @@ import com.example.notifications.NotificationPreferencesStore
 import com.example.notifications.NotificationTemplateHelper
 import com.example.notifications.OfiYaNotification
 import com.example.v5.ErrorReporter
+import com.example.v5.OfiYaV115Features
 import com.example.v5.SupportTicketHelper
 import com.example.supabase.SupabaseClient
 import com.example.supabase.SupabaseConfig
@@ -50,6 +51,7 @@ interface OfiYaRepository {
     val isLoading: StateFlow<Boolean>
     val hasLoadError: StateFlow<Boolean>
     val isShowingCachedData: StateFlow<Boolean>
+    val isUsingSeedFallback: StateFlow<Boolean>
     val lastSyncMillis: StateFlow<Long>
 
     fun observeCraftsmen(): Flow<List<Craftsman>>
@@ -95,6 +97,7 @@ interface OfiYaRepository {
     suspend fun markConversationMessagesRead(requestId: String, currentUserId: String)
     suspend fun sendMessage(message: ChatMessage): Result<Unit>
     suspend fun retryFailedMessage(requestId: String, messageId: String): Result<Unit>
+    suspend fun flushPendingMessages(currentUserId: String): Int
 
     suspend fun createSupportTicket(ticket: SupportTicket): Result<Unit>
     fun observeSupportTickets(): Flow<List<SupportTicket>>
@@ -153,8 +156,13 @@ class SupabaseOfiYaRepository(
     private val _isShowingCachedData = MutableStateFlow(false)
     override val isShowingCachedData: StateFlow<Boolean> = _isShowingCachedData.asStateFlow()
 
+    private val _isUsingSeedFallback = MutableStateFlow(false)
+    override val isUsingSeedFallback: StateFlow<Boolean> = _isUsingSeedFallback.asStateFlow()
+
     private val _lastSyncMillis = MutableStateFlow(offlineCache.getCraftsmenLastSyncMillis())
     override val lastSyncMillis: StateFlow<Long> = _lastSyncMillis.asStateFlow()
+
+    private val inFlightMessageIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     private val craftsmenState = MutableStateFlow<List<Craftsman>>(emptyList())
     private val requestsState = MutableStateFlow<List<ServiceRequest>>(emptyList())
@@ -175,9 +183,11 @@ class SupabaseOfiYaRepository(
         if (cachedCraftsmen.isNotEmpty()) {
             craftsmenState.value = cachedCraftsmen
             _isShowingCachedData.value = true
+            _isUsingSeedFallback.value = false
         } else {
             craftsmenState.value = SeedSpanishCraftsmen.ALL_24_SEED_PROS
             _isShowingCachedData.value = true
+            _isUsingSeedFallback.value = true
         }
     }
 
@@ -185,6 +195,7 @@ class SupabaseOfiYaRepository(
         if (!SupabaseConfig.isConfigured) {
             if (craftsmenState.value.isEmpty()) {
                 craftsmenState.value = SeedSpanishCraftsmen.ALL_24_SEED_PROS
+                _isUsingSeedFallback.value = true
             }
             _hasLoadError.value = false
             _isShowingCachedData.value = true
@@ -193,37 +204,53 @@ class SupabaseOfiYaRepository(
         _isLoading.value = true
         _hasLoadError.value = false
         try {
-            val res = supabaseClient.getResult(
-                table = SupabaseConfig.Tables.CRAFTSMEN,
+            // DEF-12: Query canonical anon-safe public_catalog first; fallback safely to craftsmen view if missing/empty pre-migration.
+            var res = supabaseClient.getResult(
+                table = SupabaseConfig.Tables.PUBLIC_CATALOG,
                 queryParams = "select=*&order=rating.desc",
                 requireAuth = false
             )
+            if (!res.isSuccess || res.body.isNullOrBlank() || res.body.trim() == "[]") {
+                res = supabaseClient.getResult(
+                    table = SupabaseConfig.Tables.CRAFTSMEN,
+                    queryParams = "select=*&order=rating.desc",
+                    requireAuth = false
+                )
+            }
             if (res.isSuccess && !res.body.isNullOrBlank()) {
                 val parsed = parseCraftsmenJson(res.body)
-                craftsmenState.value = parsed
-                val now = System.currentTimeMillis()
-                offlineCache.saveCraftsmen(parsed, now)
-                _lastSyncMillis.value = now
-                _isShowingCachedData.value = false
-            } else {
-                if (craftsmenState.value.isEmpty()) {
-                    val cached = offlineCache.loadCraftsmen()
-                    craftsmenState.value = if (cached.isNotEmpty()) cached else SeedSpanishCraftsmen.ALL_24_SEED_PROS
+                if (parsed.isNotEmpty()) {
+                    craftsmenState.value = parsed
+                    val now = System.currentTimeMillis()
+                    offlineCache.saveCraftsmen(parsed, now)
+                    _lastSyncMillis.value = now
+                    _isShowingCachedData.value = false
+                    _isUsingSeedFallback.value = false
+                } else {
+                    applySeedOrCacheFallback()
                 }
-                _hasLoadError.value = craftsmenState.value.isEmpty()
-                _isShowingCachedData.value = craftsmenState.value.isNotEmpty()
+            } else {
+                applySeedOrCacheFallback()
             }
         } catch (e: Exception) {
             Log.e("OfiYaRepo", "refreshPublicCatalog error: ${e.message}", e)
-            if (craftsmenState.value.isEmpty()) {
-                val cached = offlineCache.loadCraftsmen()
-                craftsmenState.value = if (cached.isNotEmpty()) cached else SeedSpanishCraftsmen.ALL_24_SEED_PROS
-            }
-            _hasLoadError.value = craftsmenState.value.isEmpty()
-            _isShowingCachedData.value = craftsmenState.value.isNotEmpty()
+            applySeedOrCacheFallback()
         } finally {
             _isLoading.value = false
         }
+    }
+
+    private fun applySeedOrCacheFallback() {
+        val cached = offlineCache.loadCraftsmen()
+        if (cached.isNotEmpty()) {
+            craftsmenState.value = cached
+            _isUsingSeedFallback.value = false
+        } else if (craftsmenState.value.isEmpty() || _isUsingSeedFallback.value) {
+            craftsmenState.value = SeedSpanishCraftsmen.ALL_24_SEED_PROS
+            _isUsingSeedFallback.value = true
+        }
+        _hasLoadError.value = craftsmenState.value.isEmpty()
+        _isShowingCachedData.value = craftsmenState.value.isNotEmpty()
     }
 
     override suspend fun refreshUserWorkspace(userId: String, role: String) {
@@ -529,6 +556,7 @@ class SupabaseOfiYaRepository(
         val code = if (request.completionCode.length == 4) request.completionCode else (1000..9999).random().toString()
         val toSave = request.copy(id = reqId, completionCode = code)
 
+        // DEF-13: Never transmit or persist plaintext completion_code in job_requests/service_requests.
         val payload = JSONObject().apply {
             put("id", reqId)
             put("client_id", toSave.clientId)
@@ -546,7 +574,6 @@ class SupabaseOfiYaRepository(
             put("preferred_time", toSave.preferredTime)
             put("status", toSave.status)
             put("urgency", toSave.urgency)
-            put("completion_code", toSave.completionCode)
             put("estimated_price", toSave.estimatedPrice)
             if (toSave.photoUris.isNotEmpty()) {
                 put("photo_urls", JSONArray(toSave.photoUris))
@@ -565,6 +592,13 @@ class SupabaseOfiYaRepository(
             )
             return Result.failure(IllegalStateException("ERR_BOOKING_FAILED:$ref"))
         }
+
+        // Store only salted SHA-256 hash on server via RPC
+        val rpcSetPayload = JSONObject()
+            .put("p_request_id", reqId)
+            .put("p_plain_code", code)
+            .toString()
+        supabaseClient.rpcResult("set_completion_code", rpcSetPayload, requireAuth = true)
 
         requestsState.value = listOf(toSave) + requestsState.value
 
@@ -647,10 +681,31 @@ class SupabaseOfiYaRepository(
         if (pro != null && !pro.isProAccessAllowed()) {
             return Result.failure(IllegalStateException("subscription_required"))
         }
-        if (!isCompletionCodeValid(expectedCode = req.completionCode, enteredCode = enteredCode)) {
-            return Result.failure(IllegalArgumentException("invalid_completion_code"))
+        // DEF-13: Do not verify completion codes against plaintext client copies; enforce server RPC.
+        val rpcPayload = JSONObject()
+            .put("p_request_id", requestId)
+            .put("p_code", enteredCode.trim())
+            .toString()
+        val rpcRes = supabaseClient.rpcResult("verify_completion_code", rpcPayload, requireAuth = true)
+        if (!rpcRes.isSuccess || rpcRes.body.isNullOrBlank()) {
+            return Result.failure(IllegalStateException("invalid_completion_code"))
         }
-        return updateRequestStatus(requestId, "completed")
+        val parsed = runCatching { JSONObject(rpcRes.body) }.getOrNull()
+        val ok = parsed?.optBoolean("ok", false) == true
+        return if (ok) {
+            requestsState.value = requestsState.value.map {
+                if (it.id == requestId) it.copy(status = "completed") else it
+            }
+            Result.success(Unit)
+        } else {
+            val reason = parsed?.optString("reason", "mismatch").orEmpty()
+            val errorKey = when (reason) {
+                "expired" -> "completion_code_expired"
+                "too_many_attempts" -> "completion_code_locked"
+                else -> "invalid_completion_code"
+            }
+            Result.failure(IllegalArgumentException(errorKey))
+        }
     }
 
     override fun observeReviewsForCraftsman(craftsmanId: String): Flow<List<Review>> {
@@ -745,6 +800,9 @@ class SupabaseOfiYaRepository(
 
     override suspend fun refreshConversations(currentUserId: String) {
         if (!SupabaseConfig.isConfigured || currentUserId.isBlank()) return
+        activeCacheUserId = currentUserId
+        // DEF-03: Flush durably queued failed/pending messages first on reconnect
+        flushPendingMessages(currentUserId)
         val res = supabaseClient.getResult(
             table = SupabaseConfig.Tables.MESSAGES,
             queryParams = "select=*&or=(sender_id.eq.$currentUserId,receiver_id.eq.$currentUserId)&order=created_at.desc&limit=200",
@@ -756,7 +814,7 @@ class SupabaseOfiYaRepository(
             val pendingLocal = allUserMessagesState.value.filter {
                 it.sendStatus != MessageSendStatus.SENT && !parsedIds.contains(it.id)
             }
-            val merged = pendingLocal + parsed
+            val merged = (pendingLocal + parsed).distinctBy { it.id }
             allUserMessagesState.value = merged
             offlineCache.saveMessages(currentUserId, merged)
         }
@@ -895,87 +953,98 @@ class SupabaseOfiYaRepository(
 
     override suspend fun sendMessage(message: ChatMessage): Result<Unit> {
         val msgId = if (message.id.isNotBlank()) message.id else UUID.randomUUID().toString()
-        val nowMillis = if (message.timestampMillis > 0L) message.timestampMillis else System.currentTimeMillis()
-        val pendingMessage = message.copy(
-            id = msgId,
-            timestampMillis = nowMillis,
-            sendStatus = MessageSendStatus.SENDING
-        )
+        if (!inFlightMessageIds.add(msgId)) {
+            return Result.success(Unit)
+        }
+        try {
+            val nowMillis = if (message.timestampMillis > 0L) message.timestampMillis else System.currentTimeMillis()
+            val pendingMessage = message.copy(
+                id = msgId,
+                timestampMillis = nowMillis,
+                sendStatus = MessageSendStatus.SENDING
+            )
 
-        upsertLocalMessage(pendingMessage)
+            // DEF-03: Persist immediately before network call so process kill never loses draft/pending messages
+            upsertLocalMessage(pendingMessage)
+            persistMessagesCache(pendingMessage.senderId)
 
-        val payload = JSONObject().apply {
-            put("id", msgId)
-            put("request_id", pendingMessage.requestId)
-            put("sender_id", pendingMessage.senderId)
-            put("receiver_id", pendingMessage.receiverId)
-            put("sender_name", pendingMessage.senderName)
-            put("text", pendingMessage.text)
-            put("is_read", false)
-            if (pendingMessage.attachmentUrl.isNotBlank()) {
-                put("attachment_url", pendingMessage.attachmentUrl)
-                put("attachment_name", pendingMessage.attachmentName)
-            }
-        }.toString()
-
-        var res = supabaseClient.postResult(
-            table = SupabaseConfig.Tables.MESSAGES,
-            jsonPayload = payload,
-            upsert = true,
-            onConflict = "id",
-            requireAuth = true
-        )
-        if (!res.isSuccess && res.statusCode == 400 && pendingMessage.attachmentUrl.isNotBlank()) {
-            val encodedText = buildString {
-                if (pendingMessage.text.isNotBlank()) {
-                    append(pendingMessage.text.trim())
-                    append("\n")
-                }
-                append("[IMG:${pendingMessage.attachmentUrl}]")
-            }
-            val fallbackPayload = JSONObject().apply {
+            val payload = JSONObject().apply {
                 put("id", msgId)
                 put("request_id", pendingMessage.requestId)
                 put("sender_id", pendingMessage.senderId)
                 put("receiver_id", pendingMessage.receiverId)
                 put("sender_name", pendingMessage.senderName)
-                put("text", encodedText)
+                put("text", pendingMessage.text)
                 put("is_read", false)
+                if (pendingMessage.attachmentUrl.isNotBlank()) {
+                    put("attachment_url", pendingMessage.attachmentUrl)
+                    put("attachment_name", pendingMessage.attachmentName)
+                }
             }.toString()
-            res = supabaseClient.postResult(
+
+            var res = supabaseClient.postResult(
                 table = SupabaseConfig.Tables.MESSAGES,
-                jsonPayload = fallbackPayload,
+                jsonPayload = payload,
                 upsert = true,
                 onConflict = "id",
                 requireAuth = true
             )
-        }
-        if (!res.isSuccess) {
-            val failedMessage = pendingMessage.copy(sendStatus = MessageSendStatus.FAILED)
-            upsertLocalMessage(failedMessage)
-            return Result.failure(IllegalStateException(res.errorMessage ?: "Send message failed"))
-        }
+            if (!res.isSuccess && res.statusCode == 400 && pendingMessage.attachmentUrl.isNotBlank()) {
+                val encodedText = buildString {
+                    if (pendingMessage.text.isNotBlank()) {
+                        append(pendingMessage.text.trim())
+                        append("\n")
+                    }
+                    append("[IMG:${pendingMessage.attachmentUrl}]")
+                }
+                val fallbackPayload = JSONObject().apply {
+                    put("id", msgId)
+                    put("request_id", pendingMessage.requestId)
+                    put("sender_id", pendingMessage.senderId)
+                    put("receiver_id", pendingMessage.receiverId)
+                    put("sender_name", pendingMessage.senderName)
+                    put("text", encodedText)
+                    put("is_read", false)
+                }.toString()
+                res = supabaseClient.postResult(
+                    table = SupabaseConfig.Tables.MESSAGES,
+                    jsonPayload = fallbackPayload,
+                    upsert = true,
+                    onConflict = "id",
+                    requireAuth = true
+                )
+            }
+            if (!res.isSuccess) {
+                val failedMessage = pendingMessage.copy(sendStatus = MessageSendStatus.FAILED)
+                upsertLocalMessage(failedMessage)
+                // DEF-03: Persist FAILED state durably to disk so retry survives process kill
+                persistMessagesCache(failedMessage.senderId)
+                return Result.failure(IllegalStateException(res.errorMessage ?: "Send message failed"))
+            }
 
-        val sentMessage = pendingMessage.copy(sendStatus = MessageSendStatus.SENT)
-        upsertLocalMessage(sentMessage)
-        activeCacheUserId?.let { uid -> offlineCache.saveMessages(uid, allUserMessagesState.value) }
+            val sentMessage = pendingMessage.copy(sendStatus = MessageSendStatus.SENT)
+            upsertLocalMessage(sentMessage)
+            persistMessagesCache(sentMessage.senderId)
 
-        if (sentMessage.receiverId.isNotBlank()) {
-            val notifBody = sentMessage.text.takeIf { it.isNotBlank() }?.take(120)
-                ?: NotificationTemplateHelper.photoAttachmentSummary(activeLanguageCode())
-            val notifPayload = JSONObject().apply {
-                put("id", UUID.randomUUID().toString())
-                put("user_id", sentMessage.receiverId)
-                put("title", sentMessage.senderName)
-                put("body", notifBody)
-                put("type", "message")
-                put("request_id", sentMessage.requestId)
-                put("read", false)
-            }.toString()
-            supabaseClient.postResult(SupabaseConfig.Tables.NOTIFICATIONS, notifPayload, requireAuth = true)
+            if (sentMessage.receiverId.isNotBlank()) {
+                val notifBody = sentMessage.text.takeIf { it.isNotBlank() }?.take(120)
+                    ?: NotificationTemplateHelper.photoAttachmentSummary(activeLanguageCode())
+                val notifPayload = JSONObject().apply {
+                    put("id", UUID.randomUUID().toString())
+                    put("user_id", sentMessage.receiverId)
+                    put("title", sentMessage.senderName)
+                    put("body", notifBody)
+                    put("type", "message")
+                    put("request_id", sentMessage.requestId)
+                    put("read", false)
+                }.toString()
+                supabaseClient.postResult(SupabaseConfig.Tables.NOTIFICATIONS, notifPayload, requireAuth = true)
+            }
+
+            return Result.success(Unit)
+        } finally {
+            inFlightMessageIds.remove(msgId)
         }
-
-        return Result.success(Unit)
     }
 
     override suspend fun retryFailedMessage(requestId: String, messageId: String): Result<Unit> {
@@ -983,6 +1052,30 @@ class SupabaseOfiYaRepository(
             ?: allUserMessagesState.value.firstOrNull { it.id == messageId }
             ?: return Result.failure(IllegalStateException("message_not_found"))
         return sendMessage(target)
+    }
+
+    override suspend fun flushPendingMessages(currentUserId: String): Int {
+        if (!SupabaseConfig.isConfigured || currentUserId.isBlank()) return 0
+        val cached = offlineCache.loadMessages(currentUserId)
+        if (allUserMessagesState.value.isEmpty() && cached.isNotEmpty()) {
+            allUserMessagesState.value = cached
+        }
+        val toRetry = (allUserMessagesState.value + cached)
+            .filter { it.senderId == currentUserId && it.sendStatus != MessageSendStatus.SENT }
+            .distinctBy { it.id }
+            .sortedBy { it.timestampMillis }
+        var sentCount = 0
+        for (msg in toRetry) {
+            if (sendMessage(msg).isSuccess) sentCount++
+        }
+        return sentCount
+    }
+
+    private fun persistMessagesCache(fallbackUserId: String) {
+        val uid = activeCacheUserId?.takeIf { it.isNotBlank() } ?: fallbackUserId
+        if (uid.isNotBlank()) {
+            offlineCache.saveMessages(uid, allUserMessagesState.value)
+        }
     }
 
     private fun upsertLocalMessage(msg: ChatMessage) {
@@ -1732,24 +1825,40 @@ class SupabaseOfiYaRepository(
             val effectiveDaysLeft = if (trialEnd > now) {
                 ceil((trialEnd - now).toDouble() / (24.0 * 60.0 * 60.0 * 1000.0)).toInt()
             } else 0
-            val resolvedStatus = if ((rawStatus == "trial" || rawStatus == "active") && trialEnd > 0L && now > trialEnd) {
+            val resolvedStatus = if ((rawStatus == "trial" || rawStatus == "active" || rawStatus == "paid") && trialEnd > 0L && now > trialEnd) {
                 "expired"
             } else {
                 rawStatus
             }
             val resolvedActive = obj.optBoolean("has_active_subscription", true) &&
-                (resolvedStatus == "active" || resolvedStatus == "trial")
+                (resolvedStatus == "active" || resolvedStatus == "paid" || resolvedStatus == "trial")
 
-            val lat = when {
-                obj.has("latitude") && !obj.isNull("latitude") -> obj.optDouble("latitude", 40.4168)
-                obj.has("approx_lat") && !obj.isNull("approx_lat") -> obj.optDouble("approx_lat", 40.4168)
+            val craftsmanId = obj.optNonNullString("id")
+            val rawExactLat = if (obj.has("latitude") && !obj.isNull("latitude")) obj.optDouble("latitude", Double.NaN) else Double.NaN
+            val rawExactLng = if (obj.has("longitude") && !obj.isNull("longitude")) obj.optDouble("longitude", Double.NaN) else Double.NaN
+            val rawApproxLat = if (obj.has("approx_lat") && !obj.isNull("approx_lat")) obj.optDouble("approx_lat", Double.NaN) else Double.NaN
+            val rawApproxLng = if (obj.has("approx_lng") && !obj.isNull("approx_lng")) obj.optDouble("approx_lng", Double.NaN) else Double.NaN
+
+            val baseLat = when {
+                rawApproxLat.isFinite() -> rawApproxLat
+                rawExactLat.isFinite() -> rawExactLat
                 else -> 40.4168
             }
-            val lng = when {
-                obj.has("longitude") && !obj.isNull("longitude") -> obj.optDouble("longitude", -3.7038)
-                obj.has("approx_lng") && !obj.isNull("approx_lng") -> obj.optDouble("approx_lng", -3.7038)
+            val baseLng = when {
+                rawApproxLng.isFinite() -> rawApproxLng
+                rawExactLng.isFinite() -> rawExactLng
                 else -> -3.7038
             }
+            // DEF-10: Guarantee displayed pin coords differ from exact coords by 550m-950m
+            val needsFuzz = (!rawApproxLat.isFinite() || !rawApproxLng.isFinite()) ||
+                (rawExactLat.isFinite() && rawExactLng.isFinite() && rawApproxLat == rawExactLat && rawApproxLng == rawExactLng)
+            val safePoint = if (needsFuzz) {
+                OfiYaV115Features.fuzzCoordinates(baseLat, baseLng, craftsmanId.ifBlank { obj.optNonNullString("full_name") })
+            } else {
+                OfiYaV115Features.GeoPoint(baseLat, baseLng)
+            }
+            val lat = safePoint.latitude
+            val lng = safePoint.longitude
             val rate = when {
                 obj.has("hourly_rate") && !obj.isNull("hourly_rate") -> obj.optDouble("hourly_rate", 35.0)
                 obj.has("hourly_rate_eur") && !obj.isNull("hourly_rate_eur") -> obj.optDouble("hourly_rate_eur", 35.0)
@@ -1830,7 +1939,7 @@ class SupabaseOfiYaRepository(
                     preferredTime = obj.optString("preferred_time"),
                     urgency = obj.optString("urgency", "normal"),
                     status = obj.optString("status", "pending"),
-                    completionCode = obj.optString("completion_code"),
+                    completionCode = "",
                     estimatedPrice = obj.optDouble("estimated_price", 60.0),
                     createdAtMillis = IsoDateUtil.parseIsoToMillis(obj.optString("created_at"))
                 )

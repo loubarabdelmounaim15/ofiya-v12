@@ -18,20 +18,20 @@ class OfiYaV118DesignTests {
 
     @Test
     fun testV118VersionAndPreservedIdentity() {
-        assertEquals(20, BuildConfig.VERSION_CODE)
-        assertEquals("1.18.0", BuildConfig.VERSION_NAME)
+        assertEquals(21, BuildConfig.VERSION_CODE)
+        assertEquals("1.19.0", BuildConfig.VERSION_NAME)
         assertEquals("com.aistudio.ofiya.kxmpzq", BuildConfig.APPLICATION_ID)
 
         val gradle = resolveRepoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 20"))
-        assertTrue(gradle.contains("""versionName = "1.18.0""""))
+        assertTrue(gradle.contains("versionCode = 21"))
+        assertTrue(gradle.contains("""versionName = "1.19.0""""))
         assertTrue(gradle.contains("""applicationId = "com.aistudio.ofiya.kxmpzq""""))
         assertTrue(gradle.contains("arm64-v8a"))
         assertTrue(gradle.contains("armeabi-v7a"))
 
         val workflow = resolveRepoFile(".github/workflows/build-apk.yml").readText()
-        assertTrue(workflow.contains("OfiYa-v1.18.0-Release"))
-        assertTrue(workflow.contains("v1.18.0"))
+        assertTrue(workflow.contains("OfiYa-v1.19.0-Release"))
+        assertTrue(workflow.contains("v1.19.0"))
         assertTrue(workflow.contains("50:8F:4A:D1:81:36:C3:20:9B:64:00:1C:84:F2:A8:60:D3:F2:7E:42"))
         assertTrue(workflow.contains("d8ilnt.apps.googleusercontent.com"))
     }

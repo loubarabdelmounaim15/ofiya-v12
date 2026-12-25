@@ -53,12 +53,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.SupabaseV23Client
 import com.example.data.V23Result
 import com.example.localization.TranslationStrings
+import com.example.v5.OfiYaV115Features
 import com.example.model.AdminAppVersionEntry
 import com.example.model.AdminSubscriptionEntry
 import com.example.model.CraftType
@@ -70,6 +73,7 @@ import com.example.ui.components.NotificationTestActionCard
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberDark
 import com.example.ui.theme.AmberPrimary
+import com.example.ui.theme.Charcoal950
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusWarning
@@ -440,7 +444,7 @@ fun LazyListScope.adminSubscriptionsTabContent(
                     Spacer(modifier = Modifier.height(6.dp))
                     val isProActive = craftsman.isProAccessAllowed()
                     val subBadgeText = when {
-                        craftsman.subscriptionStatus == "active" && isProActive -> strings.paidPlanActiveStatus
+                        (craftsman.subscriptionStatus == "active" || craftsman.subscriptionStatus == "paid") && isProActive -> strings.paidPlanActiveStatus
                         craftsman.subscriptionStatus == "trial" && isProActive ->
                             "${strings.trialDaysLeftPrefix}${craftsman.trialDaysRemaining}${strings.trialDaysLeftSuffix}"
                         craftsman.subscriptionStatus == "pending" -> strings.subscriptionPendingApprovalStatus
@@ -460,11 +464,39 @@ fun LazyListScope.adminSubscriptionsTabContent(
                         )
                     }
                     Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "${strings.ibanLabel}: ${if (craftsman.iban.isNotBlank()) craftsman.iban else strings.ibanPlaceholder}",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    var revealCraftsmanIban by remember(craftsman.id) { mutableStateOf(false) }
+                    val displayIban = when {
+                        craftsman.iban.isBlank() -> strings.ibanPlaceholder
+                        revealCraftsmanIban -> craftsman.iban
+                        else -> OfiYaV115Features.maskIban(craftsman.iban)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "${strings.ibanLabel}: $displayIban",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (craftsman.iban.isNotBlank()) {
+                            TextButton(
+                                onClick = { revealCraftsmanIban = !revealCraftsmanIban },
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("admin_craftsman_iban_toggle_${craftsman.id}")
+                            ) {
+                                Text(
+                                    text = if (revealCraftsmanIban) strings.adminIbanHideBtn else strings.adminIbanRevealBtn,
+                                    fontSize = 11.sp,
+                                    color = AmberPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -832,6 +864,11 @@ fun LazyListScope.adminConfigTabContent(
     isLoading: Boolean,
     errorMessage: String?,
     testPushFeedback: String?,
+    adminIbanValue: String = "",
+    adminIbanSaving: Boolean = false,
+    adminIbanFeedback: String? = null,
+    adminIbanFeedbackIsError: Boolean = false,
+    onSaveAdminIban: (String) -> Unit = {},
     strings: TranslationStrings,
     onRefreshVersions: () -> Unit,
     onSendTestPush: () -> Unit,
@@ -841,6 +878,17 @@ fun LazyListScope.adminConfigTabContent(
         NotificationTestActionCard(
             testFeedback = testPushFeedback,
             onSendTestPush = onSendTestPush
+        )
+    }
+
+    item(key = "admin_config_private_iban") {
+        AdminIbanConfigCard(
+            savedIban = adminIbanValue,
+            isSaving = adminIbanSaving,
+            feedback = adminIbanFeedback,
+            feedbackIsError = adminIbanFeedbackIsError,
+            strings = strings,
+            onSave = onSaveAdminIban
         )
     }
 
@@ -897,7 +945,7 @@ fun LazyListScope.adminConfigTabContent(
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "v${ver.versionName} (code ${ver.versionCode})${if (ver.forceUpdate) " · OBLIGATORIA" else ""}",
+                        text = "v${ver.versionName} (code ${ver.versionCode})${if (ver.forceUpdate) strings.adminMandatoryBadge else ""}",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -1016,3 +1064,113 @@ fun AdminBookingDetailDialog(
         }
     )
 }
+
+@Composable
+private fun AdminIbanConfigCard(
+    savedIban: String,
+    isSaving: Boolean,
+    feedback: String?,
+    feedbackIsError: Boolean,
+    strings: TranslationStrings,
+    onSave: (String) -> Unit
+) {
+    var draft by remember(savedIban) { mutableStateOf(savedIban) }
+    var reveal by remember { mutableStateOf(false) }
+
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("admin_iban_config_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = strings.adminIbanSectionTitle,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = strings.adminIbanMaskedHint,
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (savedIban.isNotBlank() && !reveal) {
+                Text(
+                    text = "${strings.ibanLabel}: ${OfiYaV115Features.maskIban(savedIban)}",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AmberDark
+                )
+            }
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                label = { Text(strings.ibanLabel, fontSize = 12.sp) },
+                placeholder = { Text(strings.ibanPlaceholder, fontSize = 12.sp) },
+                singleLine = true,
+                visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("admin_iban_input")
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = { reveal = !reveal },
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("admin_iban_reveal_toggle")
+                ) {
+                    Text(
+                        text = if (reveal) strings.adminIbanHideBtn else strings.adminIbanRevealBtn,
+                        fontSize = 12.sp,
+                        color = AmberPrimary
+                    )
+                }
+                Button(
+                    onClick = { onSave(draft) },
+                    enabled = !isSaving,
+                    colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("admin_iban_save_btn")
+                ) {
+                    if (isSaving) {
+                        CircularProgressIndicator(
+                            color = Charcoal950,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else {
+                        Text(
+                            text = strings.save,
+                            color = Charcoal950,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+            if (!feedback.isNullOrBlank()) {
+                Text(
+                    text = feedback,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (feedbackIsError) StatusError else StatusSuccess
+                )
+            }
+        }
+    }
+}
+

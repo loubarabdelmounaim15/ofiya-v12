@@ -104,7 +104,7 @@ fun CraftsmanSubscriptionScreen(
     val isProActive = craftsman.isProAccessAllowed()
     val isPendingApproval = craftsman.subscriptionStatus.equals("pending", ignoreCase = true)
     val statusText = when {
-        craftsman.subscriptionStatus == "active" && isProActive -> strings.paidPlanActiveStatus
+        (craftsman.subscriptionStatus == "active" || craftsman.subscriptionStatus == "paid") && isProActive -> strings.paidPlanActiveStatus
         craftsman.subscriptionStatus == "trial" && isProActive ->
             "${strings.trialDaysLeftPrefix}${craftsman.trialDaysRemaining}${strings.trialDaysLeftSuffix}"
         isPendingApproval -> strings.subscriptionPendingApprovalStatus

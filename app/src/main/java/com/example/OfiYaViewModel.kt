@@ -130,6 +130,7 @@ class OfiYaViewModel(
     val isCatalogLoading: StateFlow<Boolean> = repository.isLoading
     val hasCatalogError: StateFlow<Boolean> = repository.hasLoadError
     val isShowingCachedData: StateFlow<Boolean> = repository.isShowingCachedData
+    val isUsingSeedFallback: StateFlow<Boolean> = repository.isUsingSeedFallback
     val lastSyncMillis: StateFlow<Long> = repository.lastSyncMillis
 
     private val _selectedTab = MutableStateFlow(savedStateHandle.get<Int>(KEY_SELECTED_TAB) ?: 0)
@@ -681,6 +682,7 @@ class OfiYaViewModel(
         viewModelScope.launch {
             repository.refreshPublicCatalog()
             currentUser.value?.let { user ->
+                repository.flushPendingMessages(user.id)
                 repository.refreshUserWorkspace(user.id, user.role)
             }
         }
@@ -937,23 +939,10 @@ class OfiYaViewModel(
     }
 
     suspend fun completeRequestWithCode(requestId: String, enteredCode: String): Result<Unit> {
-        // Prefer server-side hashed RPC (pgcrypto, expiry, max 5 attempts); graceful fallback pre-migration.
-        val rpcPayload = org.json.JSONObject()
-            .put("p_request_id", requestId)
-            .put("p_code", enteredCode.trim())
-            .toString()
-        val rpcRes = supabaseClient.rpcResult("verify_completion_code", rpcPayload, requireAuth = true)
-        if (rpcRes.isSuccess && !rpcRes.body.isNullOrBlank()) {
-            val ok = runCatching { org.json.JSONObject(rpcRes.body).optBoolean("ok", false) }.getOrDefault(false)
-            return if (ok) {
-                refreshAll()
-                Result.success(Unit)
-            } else {
-                Result.failure(IllegalArgumentException("code_mismatch"))
-            }
-        }
         val res = repository.completeRequestWithCode(requestId, enteredCode)
-        if (res.isFailure) {
+        if (res.isSuccess) {
+            refreshAll()
+        } else {
             val msg = res.exceptionOrNull()?.message
             if (msg == "subscription_required") {
                 _actionErrorKey.value = "subscription_required"

@@ -219,7 +219,7 @@ jobs:
           fi
           sha256sum OfiYa.apk | tee OfiYa.apk.sha256
           {
-            echo "### OfiYa v1.18.0 Release APK"
+            echo "### OfiYa v1.19.0 Release APK"
             echo "- Size: \`$APK_HUMAN\` (\`$APK_BYTES\` bytes)"
             echo "- Rotated secret used: \`$USING_ROTATED_SECRET\`"
             echo "- APK signer SHA-1: \`$APK_SHA1\`"
@@ -232,24 +232,24 @@ jobs:
       - name: Upload APK and R8 mapping artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: OfiYa-v1.18.0-Release
+          name: OfiYa-v1.19.0-Release
           path: |
             OfiYa.apk
             OfiYa.apk.sha256
             app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: warn
 
-      - name: Publish or update GitHub Release v1.18.0
+      - name: Publish or update GitHub Release v1.19.0
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG_NAME="${GITHUB_REF_NAME}"
           if ! printf '%s' "$TAG_NAME" | grep -q '^v'; then
-            TAG_NAME="v1.18.0"
+            TAG_NAME="v1.19.0"
           fi
           gh release view "$TAG_NAME" >/dev/null 2>&1 || \
             gh release create "$TAG_NAME" \
               --title "OfiYa $TAG_NAME" \
-              --notes "OfiYa 1.18.0 (versionCode 20). Design-only visual upgrade: local Outfit & Plus Jakarta Sans typography, WCAG-compliant Charcoal/Amber/Cream palette, cold-start charcoal window background, custom Canvas empty-state illustrations & KPI tiles, true split-curtain before/after slider, connected booking timeline, reduced-motion animation optimizations, and dark-mode role dialog contrast fix. Auth, backend, pricing, IBAN blank, WhatsApp +34 604 384 136, and permanent signer unchanged."
+              --notes "OfiYa 1.19.0 (versionCode 21). Security, privacy & reliability fixes from v1.18.0 audit (DEF-01..DEF-13 & DEF-08b): send-fcm-push JWT/role enforcement + trade filtering, private admin-only payment IBAN config + UI masking, offline pending message queue flush, server-confirmed role conversion rollback, plain-language localized errors, landing placeholder defensive guards, paid subscription badge consistency, explicit seed fallback banner, deterministic 550-950m location fuzzing, canonical anon-safe public_catalog, and hashed-only completion codes. Identity, auth, pricing, WhatsApp +34 604 384 136, IBAN blank, and permanent signer unchanged."
           gh release upload "$TAG_NAME" OfiYa.apk OfiYa.apk.sha256 --clobber

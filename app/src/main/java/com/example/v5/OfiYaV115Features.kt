@@ -322,6 +322,18 @@ object OfiYaV115Features {
         hasDigit = password.any { it.isDigit() }
     )
 
+    // --- IBAN Masking (DEF-08b: never expose full IBAN by default or in logs/exports) ---
+    fun maskIban(raw: String): String {
+        val compact = raw.filter { !it.isWhitespace() }.uppercase(Locale.ROOT)
+        if (compact.isEmpty()) return ""
+        if (compact.length <= 4) return "•".repeat(compact.length)
+        val suffix = compact.takeLast(4)
+        val prefix = if (compact.length >= 8) compact.take(2) else ""
+        val maskedLen = (compact.length - prefix.length - suffix.length).coerceAtLeast(4)
+        val grouped = (prefix + "•".repeat(maskedLen) + suffix).chunked(4).joinToString(" ")
+        return grouped
+    }
+
     // --- Anti-fake Client Rate Limiter ---
     fun allowRateLimitedAction(
         timestampsMs: List<Long>,

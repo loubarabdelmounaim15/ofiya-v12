@@ -166,6 +166,12 @@ fun AdminPanelScreen(
     var appVersionsLoading by remember { mutableStateOf(false) }
     var appVersionsError by remember { mutableStateOf<String?>(null) }
 
+    // DEF-02 / DEF-08b: private admin-only payment IBAN (always blank until owner enters it)
+    var adminIbanValue by remember { mutableStateOf("") }
+    var adminIbanSaving by remember { mutableStateOf(false) }
+    var adminIbanFeedback by remember { mutableStateOf<String?>(null) }
+    var adminIbanFeedbackIsError by remember { mutableStateOf(false) }
+
     var landingUrlDraft by remember(landingBaseUrl) {
         mutableStateOf(
             if (OfiYaV116LandingHelper.isValidLandingBaseUrl(landingBaseUrl)) landingBaseUrl else ""
@@ -202,13 +208,21 @@ fun AdminPanelScreen(
                     is V23Result.Err -> Unit
                 }
             }
-            "config" -> if (onFetchAdminAppVersions != null) {
-                appVersionsLoading = true
-                appVersionsError = null
-                val res = onFetchAdminAppVersions()
-                appVersionsLoading = false
-                res.onSuccess { adminAppVersions = it }
-                    .onFailure { appVersionsError = it.message }
+            "config" -> {
+                if (onFetchAdminAppVersions != null) {
+                    appVersionsLoading = true
+                    appVersionsError = null
+                    val res = onFetchAdminAppVersions()
+                    appVersionsLoading = false
+                    res.onSuccess { adminAppVersions = it }
+                        .onFailure { appVersionsError = it.message }
+                }
+                if (v23Client != null) {
+                    when (val r = v23Client.fetchAdminPaymentIban()) {
+                        is V23Result.Ok -> adminIbanValue = r.data
+                        is V23Result.Err -> Unit
+                    }
+                }
             }
         }
     }
@@ -689,6 +703,30 @@ fun AdminPanelScreen(
                         isLoading = appVersionsLoading,
                         errorMessage = appVersionsError,
                         testPushFeedback = testPushFeedback,
+                        adminIbanValue = adminIbanValue,
+                        adminIbanSaving = adminIbanSaving,
+                        adminIbanFeedback = adminIbanFeedback,
+                        adminIbanFeedbackIsError = adminIbanFeedbackIsError,
+                        onSaveAdminIban = { raw ->
+                            val client = v23Client ?: return@adminConfigTabContent
+                            scope.launch {
+                                adminIbanSaving = true
+                                adminIbanFeedback = null
+                                when (val r = client.saveAdminPaymentIban(raw, currentUserId.ifBlank { null })) {
+                                    is V23Result.Ok -> {
+                                        val clean = raw.filter { !it.isWhitespace() }.uppercase()
+                                        adminIbanValue = clean
+                                        adminIbanFeedback = if (clean.isEmpty()) strings.adminIbanClearedMsg else strings.adminIbanSavedMsg
+                                        adminIbanFeedbackIsError = false
+                                    }
+                                    is V23Result.Err -> {
+                                        adminIbanFeedback = if (r.message == "invalid_iban") strings.errorInvalidIban else strings.errorSaveFailed
+                                        adminIbanFeedbackIsError = true
+                                    }
+                                }
+                                adminIbanSaving = false
+                            }
+                        },
                         strings = strings,
                         onRefreshVersions = {
                             val fetcher = onFetchAdminAppVersions ?: return@adminConfigTabContent
@@ -1369,11 +1407,19 @@ fun AdminPanelScreen(
                                                 modifier = Modifier.size(18.dp)
                                             )
                                             Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = strings.landingConfigWarningBanner,
-                                                fontSize = 12.sp,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
+                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    text = strings.landingConfigWarningBanner,
+                                                    fontSize = 12.sp,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = strings.landingBlockedPlaceholderNote,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = AmberDark
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1449,6 +1495,7 @@ fun AdminPanelScreen(
                                 ) {
                                     OutlinedButton(
                                         onClick = {
+                                            if (!isBaseConfigured) return@OutlinedButton
                                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                             cm?.setPrimaryClip(ClipData.newPlainText(variant.craftedTitle, variant.url))
                                             Toast.makeText(context, strings.landingCopiedMsg, Toast.LENGTH_SHORT).show()
@@ -1462,6 +1509,7 @@ fun AdminPanelScreen(
                                     }
                                     OutlinedButton(
                                         onClick = {
+                                            if (!isBaseConfigured) return@OutlinedButton
                                             val waUri = Uri.parse("https://wa.me/?text=${Uri.encode(variant.shareMessage)}")
                                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, waUri)) }
                                         },
@@ -1472,6 +1520,7 @@ fun AdminPanelScreen(
                                     }
                                     OutlinedButton(
                                         onClick = {
+                                            if (!isBaseConfigured) return@OutlinedButton
                                             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                                 type = "text/plain"
                                                 putExtra(Intent.EXTRA_SUBJECT, variant.craftedTitle)
@@ -1489,7 +1538,10 @@ fun AdminPanelScreen(
                                         Text(strings.landingShareBtn, fontSize = 12.sp)
                                     }
                                     Button(
-                                        onClick = { activeQrVariant = variant },
+                                        onClick = {
+                                            if (!isBaseConfigured) return@Button
+                                            activeQrVariant = variant
+                                        },
                                         enabled = isBaseConfigured,
                                         colors = ButtonDefaults.buttonColors(containerColor = AmberPrimary),
                                         modifier = Modifier
@@ -1502,6 +1554,7 @@ fun AdminPanelScreen(
                                     }
                                     OutlinedButton(
                                         onClick = {
+                                            if (!isBaseConfigured) return@OutlinedButton
                                             runCatching {
                                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(variant.url)))
                                             }
@@ -1522,7 +1575,7 @@ fun AdminPanelScreen(
         }
 
         val qrVariant = activeQrVariant
-        if (qrVariant != null) {
+        if (qrVariant != null && OfiYaV116LandingHelper.isValidLandingBaseUrl(landingBaseUrl)) {
             AlertDialog(
                 onDismissRequest = { activeQrVariant = null },
                 title = {

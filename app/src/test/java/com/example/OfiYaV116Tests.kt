@@ -163,8 +163,8 @@ class OfiYaV116Tests {
         assertTrue(sql.contains("ON CONFLICT (key) DO NOTHING"))
 
         val gradle = readRepoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 20"))
-        assertTrue(gradle.contains("""versionName = "1.18.0""""))
+        assertTrue(gradle.contains("versionCode = 21"))
+        assertTrue(gradle.contains("""versionName = "1.19.0""""))
         assertTrue(gradle.contains("""applicationId = "com.aistudio.ofiya.kxmpzq""""))
 
         val workflow = readRepoFile(".github/workflows/build-apk.yml")

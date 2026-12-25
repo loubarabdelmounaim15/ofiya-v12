@@ -105,7 +105,7 @@ object SupabaseConfig {
         const val PUSH_CAMPAIGNS = "push_campaigns"
         const val PARTNERS = "partners"
         const val ADMIN_AUDIT_LOGS = "admin_audit_logs"
-        const val CRAFTSMEN_PUBLIC_CATALOG = "craftsmen_public_catalog"
+        const val PUBLIC_CATALOG = "public_catalog" // Canonical anon-safe catalog view
         const val SUPPORT_TICKET_MESSAGES = "support_ticket_messages"
         const val SUPPORT_TICKET_ATTACHMENTS = "support_ticket_attachments"
         const val RATE_LIMIT_EVENTS = "rate_limit_events"
@@ -115,6 +115,8 @@ object SupabaseConfig {
         const val BLOCKED_USERS = "blocked_users"
         const val USER_REPORTS = "user_reports"
         const val APP_CONFIG = "app_config"
+        const val PUBLIC_APP_CONFIG = "public_app_config"
+        const val APP_ADMIN_CONFIG = "app_admin_config"
     }
 
     object Buckets {

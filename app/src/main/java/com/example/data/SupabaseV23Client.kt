@@ -673,11 +673,18 @@ class SupabaseV23Client(
     }
 
     suspend fun fetchLandingBaseUrl(): V23Result<String> {
-        val res = client.getResult(
-            SupabaseConfig.Tables.APP_CONFIG,
+        var res = client.getResult(
+            SupabaseConfig.Tables.PUBLIC_APP_CONFIG,
             "key=eq.landing_base_url&select=value&limit=1",
             requireAuth = false
         )
+        if (!res.isSuccess) {
+            res = client.getResult(
+                SupabaseConfig.Tables.APP_CONFIG,
+                "key=eq.landing_base_url&select=value&limit=1",
+                requireAuth = false
+            )
+        }
         if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
         val first = mapRows(res.body) { o -> o.optClean("value") }.firstOrNull().orEmpty()
         return V23Result.Ok(first)
@@ -707,6 +714,54 @@ class SupabaseV23Client(
             V23Result.Ok(Unit)
         } else {
             reportErr(res, "ERR_APP_CONFIG_SAVE_${res.statusCode}")
+        }
+    }
+
+    /**
+     * DEF-02 / DEF-08b: Admin-only private config access for payment_iban.
+     * Never logs, exports, or writes IBAN values into audit details.
+     */
+    suspend fun fetchAdminPaymentIban(): V23Result<String> {
+        val res = client.getResult(
+            SupabaseConfig.Tables.APP_ADMIN_CONFIG,
+            "key=eq.payment_iban&select=value&limit=1",
+            requireAuth = true
+        )
+        if (!res.isSuccess) return V23Result.Err(res.errorMessage ?: "HTTP ${res.statusCode}", res.statusCode)
+        val first = mapRows(res.body) { o -> o.optClean("value") }.firstOrNull().orEmpty()
+        return V23Result.Ok(first)
+    }
+
+    suspend fun saveAdminPaymentIban(rawIban: String, actorId: String? = null): V23Result<Unit> {
+        val clean = rawIban.filter { !it.isWhitespace() }.uppercase()
+        if (clean.isNotEmpty() && !com.example.v5.OfiYaV5Features.validateIban(clean).isValid) {
+            return V23Result.Err("invalid_iban", 400)
+        }
+        val payload = JSONObject().apply {
+            put("key", "payment_iban")
+            put("value", clean)
+            if (!actorId.isNullOrBlank()) put("updated_by", actorId)
+        }.toString()
+        val res = client.postResult(
+            table = SupabaseConfig.Tables.APP_ADMIN_CONFIG,
+            jsonPayload = payload,
+            upsert = true,
+            onConflict = "key",
+            requireAuth = true
+        )
+        return if (res.isSuccess) {
+            if (!actorId.isNullOrBlank()) {
+                // Never log the IBAN value itself — only whether it was set or cleared
+                createAuditLog(
+                    actorId,
+                    "update_payment_iban",
+                    SupabaseConfig.Tables.APP_ADMIN_CONFIG,
+                    if (clean.isEmpty()) "cleared" else "updated"
+                )
+            }
+            V23Result.Ok(Unit)
+        } else {
+            reportErr(res, "ERR_ADMIN_CONFIG_SAVE_${res.statusCode}")
         }
     }
 

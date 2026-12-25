@@ -1,18 +1,20 @@
-// OfiYa v1.16.0 — Canonical Supabase Edge Function: send-fcm-push (FCM HTTP v1)
+// OfiYa v1.19.0 — Canonical Supabase Edge Function: send-fcm-push (FCM HTTP v1)
 //
-// Reads FCM_SERVICE_ACCOUNT_JSON secret ONLY for Firebase Cloud Messaging OAuth2 (never legacy FCM Server Key).
-// NEVER commit service account JSON or private keys to this repository.
+// Security hardening (DEF-01, DEF-08):
+//   - Requires Authorization: Bearer <JWT> on every POST.
+//   - Rejects missing auth and anon-key-only callers with HTTP 401/403.
+//   - Verifies caller identity via Supabase Auth:
+//       * service_role (system/pg_net/webhook) -> allowed for all server paths
+//       * admin user (profiles.role == 'admin') -> allowed for campaigns/tests/targeted pushes
+//       * authenticated client/craftsman -> allowed ONLY for:
+//           (a) self-test push (isTest=true, target user_id === caller.id)
+//           (b) participant booking/message/review notification to a SINGLE peer linked by job_requests
+//   - Applies audience + city + trade filters when targeting segments.
+//   - Reads FCM_SERVICE_ACCOUNT_JSON secret ONLY for FCM OAuth2 (never legacy Server Key).
 //
 // Setup & Deploy:
 //   supabase secrets set FCM_SERVICE_ACCOUNT_JSON='<contents of service-account.json>'
 //   supabase functions deploy send-fcm-push
-//
-// Supported types (21+):
-//   message, booking_request, booking_offer, booking_accepted, booking_cancelled,
-//   booking_completed, review, trial_reminder, payment_pending, payment_approved,
-//   support_reply, dispute, error_admin_alert, new_craftsman_nearby, saved_search_match,
-//   price_drop_offer, launch_countdown, re_engagement, first_100_seats_remaining,
-//   update_available, marketing (+ legacy aliases: request, booking, subscription, support, ticket, error, admin_alert)
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
@@ -47,6 +49,18 @@ const SUPPORTED_TYPES = new Set([
   "error",
   "admin_alert",
   "system",
+]);
+
+const PARTICIPANT_ALLOWED_TYPES = new Set([
+  "message",
+  "booking_request",
+  "booking_offer",
+  "booking_accepted",
+  "booking_cancelled",
+  "booking_completed",
+  "review",
+  "request",
+  "booking",
 ]);
 
 interface PushRequestPayload {
@@ -104,10 +118,32 @@ const CORS_HEADERS = {
   "Content-Type": "application/json",
 };
 
+function jsonResponse(body: Record<string, unknown>, status: number): Response {
+  return new Response(JSON.stringify(body), { status, headers: CORS_HEADERS });
+}
+
 function normalizeLang(raw?: string | null): "es" | "ca" | "en" | "fr" {
   const code = (raw || "").trim().toLowerCase().slice(0, 2);
   if (code === "ca" || code === "en" || code === "fr") return code;
   return "es";
+}
+
+function decodeJwtPayload(token: string): Record<string, unknown> | null {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    return JSON.parse(atob(padded)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function extractBearerToken(req: Request): string {
+  const header = req.headers.get("authorization") || req.headers.get("Authorization") || "";
+  if (!header.toLowerCase().startsWith("bearer ")) return "";
+  return header.slice(7).trim();
 }
 
 function channelIdForType(rawType: string): string {
@@ -252,6 +288,17 @@ function resolveCopyForLocale(
   return { title, body };
 }
 
+function matchesTradeFilter(row: Record<string, unknown>, normalizedTrade: string): boolean {
+  if (!normalizedTrade) return true;
+  const direct = String(row.trade || "").trim().toLowerCase();
+  if (direct && (direct === normalizedTrade || direct.includes(normalizedTrade))) return true;
+  const tradeIds = row.trade_ids;
+  if (Array.isArray(tradeIds)) {
+    return tradeIds.some((t) => String(t || "").trim().toLowerCase().includes(normalizedTrade));
+  }
+  return false;
+}
+
 function base64UrlEncode(input: Uint8Array | string): string {
   const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
   let binary = "";
@@ -317,18 +364,62 @@ serve(async (req: Request) => {
     return new Response("ok", { status: 200, headers: CORS_HEADERS });
   }
   if (req.method !== "POST") {
-    return new Response(JSON.stringify({ error: "Method not allowed" }), {
-      status: 405,
-      headers: CORS_HEADERS,
-    });
+    return jsonResponse({ error: "Method not allowed" }, 405);
   }
 
-  const rawSa = Deno.env.get("FCM_SERVICE_ACCOUNT_JSON");
+  // DEF-01: Mandatory caller authentication & authorization
+  const bearer = extractBearerToken(req);
+  if (!bearer) {
+    return jsonResponse({ error: "Missing bearer token" }, 401);
+  }
+
+  const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  const anonKey = Deno.env.get("SUPABASE_ANON_KEY") || "";
+  const rawSa = Deno.env.get("FCM_SERVICE_ACCOUNT_JSON") || "";
+
+  if (!supabaseUrl || !serviceKey) {
+    return jsonResponse({ error: "Server configuration missing" }, 500);
+  }
+
+  // Explicitly reject anon-key-only callers
+  if (anonKey && bearer === anonKey) {
+    return jsonResponse({ error: "Anon callers are not allowed" }, 401);
+  }
+  const jwtClaims = decodeJwtPayload(bearer);
+  if (jwtClaims && String(jwtClaims.role || "").toLowerCase() === "anon") {
+    return jsonResponse({ error: "Anon JWT is not allowed" }, 401);
+  }
+
+  const isServiceRoleCaller =
+    bearer === serviceKey ||
+    (jwtClaims !== null && String(jwtClaims.role || "").toLowerCase() === "service_role" && !jwtClaims.sub);
+
+  const supabase = createClient(supabaseUrl, serviceKey, {
+    auth: { persistSession: false },
+  });
+
+  let callerUserId = "";
+  let callerRole = "";
+  let isAdminCaller = false;
+
+  if (!isServiceRoleCaller) {
+    const { data: userData, error: userErr } = await supabase.auth.getUser(bearer);
+    if (userErr || !userData?.user?.id) {
+      return jsonResponse({ error: "Invalid or expired user JWT" }, 401);
+    }
+    callerUserId = userData.user.id;
+    const { data: callerProfile } = await supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", callerUserId)
+      .maybeSingle();
+    callerRole = String(callerProfile?.role || "client").trim().toLowerCase();
+    isAdminCaller = callerRole === "admin";
+  }
+
   if (!rawSa) {
-    return new Response(
-      JSON.stringify({ error: "FCM_SERVICE_ACCOUNT_JSON secret is not configured" }),
-      { status: 500, headers: CORS_HEADERS },
-    );
+    return jsonResponse({ error: "FCM_SERVICE_ACCOUNT_JSON secret is not configured" }, 500);
   }
 
   try {
@@ -339,8 +430,71 @@ serve(async (req: Request) => {
     const isTest = Boolean(payload.isTest || payload.is_test);
     const defaultLang = normalizeLang(payload.language || payload.locale);
 
+    const requestedUserIds = Array.from(
+      new Set(
+        [
+          ...(payload.userId ? [payload.userId] : []),
+          ...(payload.user_id ? [payload.user_id] : []),
+          ...(Array.isArray(payload.userIds) ? payload.userIds : []),
+        ]
+          .filter((id) => typeof id === "string" && id.trim().length > 0)
+          .map((id) => id.trim()),
+      ),
+    );
+
+    const requestId = String(
+      payload.requestId || payload.request_id || payload.targetId || payload.target_id || "",
+    ).trim();
+
+    // Non-admin/non-service callers are strictly scoped
+    if (!isServiceRoleCaller && !isAdminCaller) {
+      if (payload.audience || (Array.isArray(payload.tokens) && payload.tokens.length > 0)) {
+        return jsonResponse({ error: "Forbidden: audience broadcast requires admin" }, 403);
+      }
+
+      if (isTest) {
+        // Self-test push: caller may only target their own userId
+        if (requestedUserIds.length !== 1 || requestedUserIds[0] !== callerUserId) {
+          return jsonResponse({ error: "Forbidden: test push can only target caller" }, 403);
+        }
+      } else {
+        // Legitimate participant path: single peer linked via job_requests / service_requests
+        if (
+          !PARTICIPANT_ALLOWED_TYPES.has(safeType) ||
+          requestedUserIds.length !== 1 ||
+          !requestId
+        ) {
+          return jsonResponse({ error: "Forbidden: insufficient permissions for push type" }, 403);
+        }
+        const peerId = requestedUserIds[0];
+        if (peerId === callerUserId) {
+          return jsonResponse({ error: "Forbidden: invalid peer target" }, 403);
+        }
+        const { data: reqRow } = await supabase
+          .from("job_requests")
+          .select("id, client_id, craftsman_id")
+          .eq("id", requestId)
+          .maybeSingle();
+
+        const isLinked =
+          reqRow &&
+          ((reqRow.client_id === callerUserId && reqRow.craftsman_id === peerId) ||
+            (reqRow.craftsman_id === callerUserId && reqRow.client_id === peerId));
+
+        if (!isLinked) {
+          return jsonResponse({ error: "Forbidden: caller is not a participant of this booking" }, 403);
+        }
+      }
+    }
+
     const targetsMap = new Map<string, RecipientTarget>();
-    const addToken = (token: string, userId?: string, locale?: string, role?: string, optOut?: boolean) => {
+    const addToken = (
+      token: string,
+      userId?: string,
+      locale?: string,
+      role?: string,
+      optOut?: boolean,
+    ) => {
       const clean = token.trim();
       if (clean.length <= 10 || clean === "null") return;
       if (!targetsMap.has(clean)) {
@@ -354,38 +508,91 @@ serve(async (req: Request) => {
       }
     };
 
-    if (payload.token) addToken(payload.token, payload.userId || payload.user_id, defaultLang);
-    if (Array.isArray(payload.tokens)) {
+    if (payload.token && (isServiceRoleCaller || isAdminCaller || isTest)) {
+      addToken(payload.token, requestedUserIds[0] || callerUserId || undefined, defaultLang);
+    }
+    if ((isServiceRoleCaller || isAdminCaller) && Array.isArray(payload.tokens)) {
       payload.tokens.forEach((t) => typeof t === "string" && addToken(t, undefined, defaultLang));
     }
 
-    const supabaseUrl = Deno.env.get("SUPABASE_URL");
-    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-    const supabase = supabaseUrl && serviceKey
-      ? createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } })
-      : null;
+    if (requestedUserIds.length > 0) {
+      const { data: tokenRows } = await supabase
+        .from("device_tokens")
+        .select("user_id, fcm_token, locale, is_active")
+        .in("user_id", requestedUserIds)
+        .neq("is_active", false);
 
-    if (supabase) {
-      const targetUserIds = [
-        ...(payload.userId ? [payload.userId] : []),
-        ...(payload.user_id ? [payload.user_id] : []),
-        ...(Array.isArray(payload.userIds) ? payload.userIds : []),
-      ].filter((id) => typeof id === "string" && id.trim().length > 0);
+      const { data: profileRows } = await supabase
+        .from("profiles")
+        .select("id, role, language, notifications_opt_out")
+        .in("id", requestedUserIds);
 
-      if (targetUserIds.length > 0) {
+      const profileById = new Map<string, { role?: string; language?: string; optOut?: boolean }>();
+      (profileRows || []).forEach((p: Record<string, unknown>) => {
+        profileById.set(String(p.id), {
+          role: typeof p.role === "string" ? p.role : undefined,
+          language: typeof p.language === "string" ? p.language : undefined,
+          optOut: Boolean(p.notifications_opt_out),
+        });
+      });
+
+      (tokenRows || []).forEach((row: Record<string, unknown>) => {
+        const uid = typeof row.user_id === "string" ? row.user_id : undefined;
+        const tok = typeof row.fcm_token === "string" ? row.fcm_token : "";
+        const prof = uid ? profileById.get(uid) : undefined;
+        const loc = (typeof row.locale === "string" && row.locale) || prof?.language || defaultLang;
+        addToken(tok, uid, loc, prof?.role, prof?.optOut);
+      });
+    } else if (payload.audience && targetsMap.size === 0) {
+      let profileQuery = supabase
+        .from("profiles")
+        .select("id, role, city, language, notifications_opt_out");
+
+      const tradeFilter = (payload.trade || "").trim().toLowerCase();
+      if (tradeFilter) {
+        // Trade filter applies to professionals/craftsmen
+        profileQuery = profileQuery.eq("role", "craftsman");
+      } else if (payload.audience === "client" || payload.audience === "clients") {
+        profileQuery = profileQuery.eq("role", "client");
+      } else if (payload.audience === "craftsman" || payload.audience === "craftsmen") {
+        profileQuery = profileQuery.eq("role", "craftsman");
+      } else if (payload.audience === "admin") {
+        profileQuery = profileQuery.eq("role", "admin");
+      }
+
+      if (payload.city && payload.city.trim()) {
+        profileQuery = profileQuery.ilike("city", `%${payload.city.trim()}%`);
+      }
+
+      const { data: profiles } = await profileQuery.limit(500);
+      let ids = (profiles || []).map((p: Record<string, unknown>) => String(p.id));
+
+      // DEF-08: Apply trade filter against professionals table when specified
+      if (tradeFilter && ids.length > 0) {
+        const { data: proRows } = await supabase
+          .from("professionals")
+          .select("id, user_id, trade, trade_ids")
+          .in("id", ids);
+
+        const allowedProIds = new Set<string>();
+        (proRows || []).forEach((pro: Record<string, unknown>) => {
+          if (matchesTradeFilter(pro, tradeFilter)) {
+            if (pro.id) allowedProIds.add(String(pro.id));
+            if (pro.user_id) allowedProIds.add(String(pro.user_id));
+          }
+        });
+        ids = ids.filter((id) => allowedProIds.has(id));
+      }
+
+      if (ids.length > 0) {
         const { data: tokenRows } = await supabase
           .from("device_tokens")
           .select("user_id, fcm_token, locale, is_active")
-          .in("user_id", targetUserIds)
+          .in("user_id", ids)
           .neq("is_active", false);
 
-        const { data: profileRows } = await supabase
-          .from("profiles")
-          .select("id, role, language, notifications_opt_out")
-          .in("id", targetUserIds);
-
         const profileById = new Map<string, { role?: string; language?: string; optOut?: boolean }>();
-        (profileRows || []).forEach((p: Record<string, unknown>) => {
+        (profiles || []).forEach((p: Record<string, unknown>) => {
           profileById.set(String(p.id), {
             role: typeof p.role === "string" ? p.role : undefined,
             language: typeof p.language === "string" ? p.language : undefined,
@@ -400,48 +607,6 @@ serve(async (req: Request) => {
           const loc = (typeof row.locale === "string" && row.locale) || prof?.language || defaultLang;
           addToken(tok, uid, loc, prof?.role, prof?.optOut);
         });
-      } else if (payload.audience && targetsMap.size === 0) {
-        let profileQuery = supabase
-          .from("profiles")
-          .select("id, role, city, language, notifications_opt_out");
-
-        if (payload.audience === "client" || payload.audience === "clients") {
-          profileQuery = profileQuery.eq("role", "client");
-        } else if (payload.audience === "craftsman" || payload.audience === "craftsmen") {
-          profileQuery = profileQuery.eq("role", "craftsman");
-        } else if (payload.audience === "admin") {
-          profileQuery = profileQuery.eq("role", "admin");
-        }
-        if (payload.city && payload.city.trim()) {
-          profileQuery = profileQuery.ilike("city", `%${payload.city.trim()}%`);
-        }
-
-        const { data: profiles } = await profileQuery.limit(500);
-        const ids = (profiles || []).map((p: Record<string, unknown>) => String(p.id));
-        if (ids.length > 0) {
-          const { data: tokenRows } = await supabase
-            .from("device_tokens")
-            .select("user_id, fcm_token, locale, is_active")
-            .in("user_id", ids)
-            .neq("is_active", false);
-
-          const profileById = new Map<string, { role?: string; language?: string; optOut?: boolean }>();
-          (profiles || []).forEach((p: Record<string, unknown>) => {
-            profileById.set(String(p.id), {
-              role: typeof p.role === "string" ? p.role : undefined,
-              language: typeof p.language === "string" ? p.language : undefined,
-              optOut: Boolean(p.notifications_opt_out),
-            });
-          });
-
-          (tokenRows || []).forEach((row: Record<string, unknown>) => {
-            const uid = typeof row.user_id === "string" ? row.user_id : undefined;
-            const tok = typeof row.fcm_token === "string" ? row.fcm_token : "";
-            const prof = uid ? profileById.get(uid) : undefined;
-            const loc = (typeof row.locale === "string" && row.locale) || prof?.language || defaultLang;
-            addToken(tok, uid, loc, prof?.role, prof?.optOut);
-          });
-        }
       }
     }
 
@@ -452,10 +617,7 @@ serve(async (req: Request) => {
     });
 
     if (filteredTargets.length === 0) {
-      return new Response(
-        JSON.stringify({ sent: 0, total: 0, reason: "no_active_device_tokens" }),
-        { status: 200, headers: CORS_HEADERS },
-      );
+      return jsonResponse({ sent: 0, total: 0, reason: "no_active_device_tokens" }, 200);
     }
 
     const accessToken = await getGoogleAccessToken(sa);
@@ -463,7 +625,6 @@ serve(async (req: Request) => {
     const channelId = channelIdForType(safeType);
     const category = categoryForType(safeType);
     const visibility = payload.hideOnLockScreen !== false ? "PRIVATE" : "PUBLIC";
-    const requestId = String(payload.requestId || payload.request_id || payload.targetId || payload.target_id || "");
     const craftsmanId = String(payload.craftsmanId || payload.craftsman_id || "");
 
     const staleTokens: string[] = [];
@@ -512,7 +673,7 @@ serve(async (req: Request) => {
       }),
     );
 
-    if (supabase && staleTokens.length > 0) {
+    if (staleTokens.length > 0) {
       await supabase
         .from("device_tokens")
         .update({ is_active: false })
@@ -520,20 +681,20 @@ serve(async (req: Request) => {
     }
 
     const sent = results.filter((r) => r.ok).length;
-    return new Response(
-      JSON.stringify({
+    return jsonResponse(
+      {
         sent,
         total: filteredTargets.length,
         deactivatedStale: staleTokens.length,
         channelId,
         results,
-      }),
-      { status: 200, headers: CORS_HEADERS },
+      },
+      200,
     );
   } catch (err) {
-    return new Response(
-      JSON.stringify({ error: err instanceof Error ? err.message : "Push failed" }),
-      { status: 500, headers: CORS_HEADERS },
+    return jsonResponse(
+      { error: err instanceof Error ? err.message : "Push failed" },
+      500,
     );
   }
 });

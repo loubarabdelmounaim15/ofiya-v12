@@ -26,13 +26,13 @@ class OfiYaV117Tests {
     @Test
     fun testV117MigrationAndVersionConfig() {
         val gradle = readRepoFile("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 20"))
-        assertTrue(gradle.contains("""versionName = "1.18.0""""))
+        assertTrue(gradle.contains("versionCode = 21"))
+        assertTrue(gradle.contains("""versionName = "1.19.0""""))
         assertTrue(gradle.contains("""applicationId = "com.aistudio.ofiya.kxmpzq""""))
 
         val workflow = readRepoFile(".github/workflows/build-apk.yml")
-        assertTrue(workflow.contains("OfiYa-v1.18.0-Release"))
-        assertTrue(workflow.contains("v1.18.0"))
+        assertTrue(workflow.contains("OfiYa-v1.19.0-Release"))
+        assertTrue(workflow.contains("v1.19.0"))
         assertTrue(workflow.contains("50:8F:4A:D1:81:36:C3:20:9B:64:00:1C:84:F2:A8:60:D3:F2:7E:42"))
 
         val migration = readRepoFile("supabase/migrations/20261224_v1170.sql")

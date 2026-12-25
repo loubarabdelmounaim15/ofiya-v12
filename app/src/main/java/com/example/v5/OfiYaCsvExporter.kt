@@ -21,7 +21,7 @@ object OfiYaCsvExporter {
     fun exportRequestsToCsv(requests: List<ServiceRequest>): String {
         val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT)
         val sb = StringBuilder()
-        sb.appendLine("id,created_at,status,craft,city,postal_code,client_name,craftsman_name,urgency,estimated_eur,completion_code")
+        sb.appendLine("id,created_at,status,craft,city,postal_code,client_name,craftsman_name,urgency,estimated_eur")
         requests.forEach { req ->
             val created = if (req.createdAtMillis > 0L) dateFmt.format(Date(req.createdAtMillis)) else ""
             val row = listOf(
@@ -34,8 +34,7 @@ object OfiYaCsvExporter {
                 req.clientName,
                 req.craftsmanName,
                 req.urgency,
-                String.format(Locale.ROOT, "%.2f", req.estimatedPrice),
-                req.completionCode
+                String.format(Locale.ROOT, "%.2f", req.estimatedPrice)
             ).joinToString(",") { escapeCsvField(it) }
             sb.appendLine(row)
         }

@@ -1023,7 +1023,9 @@ fun CraftsmanDashboardScreen(
                             } else {
                                 completionError = when (res.exceptionOrNull()?.message) {
                                     "subscription_required" -> strings.subscriptionBlockedAcceptError
-                                    "invalid_completion_code" -> strings.invalidConfirmationCodeError
+                                    "completion_code_expired" -> strings.completionCodeExpiredError
+                                    "completion_code_locked" -> strings.completionCodeLockedError
+                                    "invalid_completion_code", "code_mismatch" -> strings.invalidConfirmationCodeError
                                     else -> strings.errorNetwork
                                 }
                             }

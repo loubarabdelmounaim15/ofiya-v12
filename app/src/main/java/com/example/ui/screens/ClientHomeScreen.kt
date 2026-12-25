@@ -211,6 +211,7 @@ fun ClientHomeScreen(
     isLoading: Boolean = false,
     hasError: Boolean = false,
     isShowingCachedData: Boolean = false,
+    isUsingSeedFallback: Boolean = false,
     onRefresh: () -> Unit = {},
     onLanguageChange: (AppLanguage) -> Unit = {},
     onSignInClick: () -> Unit = {},
@@ -894,7 +895,7 @@ fun ClientHomeScreen(
                     }
                 }
 
-                if (isShowingCachedData) {
+                if (isUsingSeedFallback || isShowingCachedData) {
                     item(key = "offline_cached_banner", contentType = "banner") {
                         Surface(
                             color = AmberContainer,
@@ -902,6 +903,7 @@ fun ClientHomeScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .testTag(if (isUsingSeedFallback) "offline_seed_banner" else "offline_cached_banner")
                         ) {
                             Row(
                                 modifier = Modifier
@@ -910,7 +912,7 @@ fun ClientHomeScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = strings.offlineCachedBanner,
+                                    text = if (isUsingSeedFallback) strings.offlineSeedDemoBanner else strings.offlineCachedBanner,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = AmberDark,
